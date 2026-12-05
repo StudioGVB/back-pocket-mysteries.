@@ -8,6 +8,11 @@ import type {
   MysteryQaSuiteState,
   QaSingleRunResult,
 } from '@/lib/mystery-qa-store';
+import {
+  QA_GUEST_SETS,
+  DEFAULT_QA_SET_IDS,
+  pickRandomGuestSetIds,
+} from '@/lib/qa-synthetic-guests';
 
 interface MysteryPreLaunchQaPanelProps {
   mysteryId: string;
@@ -29,6 +34,8 @@ export function MysteryPreLaunchQaPanel({
   const [generatingVisualsForPack, setGeneratingVisualsForPack] = useState<number | null>(
     null
   );
+  const [swappingPackNumber, setSwappingPackNumber] = useState<number | null>(null);
+  const [selectedSetIds, setSelectedSetIds] = useState<string[]>(DEFAULT_QA_SET_IDS);
   const [patchingFixId, setPatchingFixId] = useState<string | null>(null);
   const [applyingCalibration, setApplyingCalibration] = useState<boolean>(false);
   const [mode, setMode] = useState<'smart' | 'full_visual'>('smart');
@@ -38,7 +45,7 @@ export function MysteryPreLaunchQaPanel({
     'checklist' | 'pacing' | 'screentime' | 'timeline' | 'clues'
   >('checklist');
 
-  // 4-Pack Filter & Selected Pack Inspector
+  // Pack Filter & Selected Pack Inspector
   const [versionFilter, setVersionFilter] = useState<'all' | 'flagged' | 'canary'>('all');
   const [selectedRunNumber, setSelectedRunNumber] = useState<number | null>(1);
   const [inspectorRoundFilter, setInspectorRoundFilter] = useState<'all' | 1 | 2 | 3>('all');
@@ -71,6 +78,9 @@ export function MysteryPreLaunchQaPanel({
         if (active && json?.suite) {
           setSuite(json.suite);
           if (json.suite.mode) setMode(json.suite.mode);
+          if (Array.isArray(json.suite.selectedSetIds) && json.suite.selectedSetIds.length > 0) {
+            setSelectedSetIds(json.suite.selectedSetIds);
+          }
           notifyCertification(json.suite);
         }
       } catch {
@@ -114,10 +124,15 @@ export function MysteryPreLaunchQaPanel({
     [mysteryId, notifyCertification]
   );
 
-  const handleStartStressTest = async (simulateCanaryFailure = false) => {
+  const handleStartStressTest = async (
+    simulateCanaryFailure = false,
+    overrideSetIds?: string[]
+  ) => {
     if (isRunningBatch) return;
     setIsRunningBatch(true);
     setErrorMsg(null);
+    const setsToRun =
+      overrideSetIds && overrideSetIds.length > 0 ? overrideSetIds : selectedSetIds;
 
     try {
       const res = await fetch('/api/admin/mystery-qa-runner', {
@@ -128,15 +143,17 @@ export function MysteryPreLaunchQaPanel({
           action: 'start',
           mode,
           simulateCanaryFailure,
+          selectedSetIds: setsToRun,
         }),
       });
       const json = await res.json();
       if (!res.ok || !json?.suite) {
-        throw new Error(json?.error || 'Failed to start 4-Pack Deep QA Critic suite');
+        throw new Error(json?.error || 'Failed to start Deep QA Critic suite');
       }
 
       const afterCanary: MysteryQaSuiteState = json.suite;
       setSuite(afterCanary);
+      setSelectedRunNumber(1);
       notifyCertification(afterCanary);
 
       if (afterCanary.status === 'running_scale') {
@@ -146,6 +163,42 @@ export function MysteryPreLaunchQaPanel({
       setErrorMsg(err?.message || 'Error running pre-launch QA suite');
     } finally {
       setIsRunningBatch(false);
+    }
+  };
+
+  const handleSwapPackGuestSet = async (runNumber: number, swapSetId: string) => {
+    if (isRunningBatch || generatingVisualsForPack !== null || swappingPackNumber !== null) {
+      return;
+    }
+    setSwappingPackNumber(runNumber);
+    setErrorMsg(null);
+
+    try {
+      const res = await fetch('/api/admin/mystery-qa-runner', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mysteryId,
+          action: 'swap_pack_set',
+          runNumber,
+          swapSetId,
+          withVisuals: false,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.suite) {
+        throw new Error(json?.error || `Failed to swap guest set for Pack #${runNumber}`);
+      }
+      setSuite(json.suite);
+      if (Array.isArray(json.suite.selectedSetIds) && json.suite.selectedSetIds.length > 0) {
+        setSelectedSetIds(json.suite.selectedSetIds);
+      }
+      setSelectedRunNumber(runNumber);
+      notifyCertification(json.suite);
+    } catch (err: any) {
+      setErrorMsg(err?.message || `Failed to swap guest set for Pack #${runNumber}`);
+    } finally {
+      setSwappingPackNumber(null);
     }
   };
 
@@ -394,11 +447,11 @@ export function MysteryPreLaunchQaPanel({
 
           <div className="space-y-1">
             <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-white leading-tight">
-              4-Pack Deep AI Critic &amp; Visual Stress-Test{' '}
+              Pre-Launch Deep AI Critic &amp; Random Guest Stress-Test{' '}
               <span className="text-brand-pink">· {mysteryTitle}</span>
             </h2>
             <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-4xl">
-              Generates 4 distinct full mystery packs (Real Friends, Diverse Physical Anchors &amp; Punctuation, Lookalike Suspects, and All-Female / Gender-Flex), runs a Gemini Blind-Detective &amp; Multimodal Vision Critic, and flags any customer-facing defects before launch.
+              Tests your mystery against <strong className="text-white">8 completely random synthetic guest sets (48 real photorealistic headshots — zero personal friend photos)</strong> covering mixed dinner parties, glasses &amp; beards, lookalike suspects, all-female 6F, all-male 6M, uneven 4F/2M, multi-generational ages 24–64, and bold casual selfies.
             </p>
           </div>
         </div>
@@ -417,7 +470,7 @@ export function MysteryPreLaunchQaPanel({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              🧠 AI Story + Cached Visuals
+              🧠 AI Story + Base Selfies
             </button>
             <button
               type="button"
@@ -451,11 +504,112 @@ export function MysteryPreLaunchQaPanel({
               className="px-5 py-2 rounded-xl bg-brand-pink hover:bg-pink-500 text-white text-[11px] font-black uppercase tracking-widest shadow-lg shadow-brand-pink/20 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               {isRunningBatch
-                ? `Running AI Critic (${suite?.completedRunsCount || 0}/${suite?.totalPlannedRuns || 4})…`
+                ? `Running AI Critic (${suite?.completedRunsCount || 0}/${suite?.totalPlannedRuns || selectedSetIds.length})…`
                 : suite?.status === 'completed'
-                ? '🔄 Re-Run 4-Pack AI Critic'
-                : '🚀 Run 4-Pack AI Critic'}
+                ? `🔄 Re-Run ${selectedSetIds.length}-Pack AI Critic`
+                : `🚀 Run ${selectedSetIds.length}-Pack AI Critic`}
             </button>
+          </div>
+        </div>
+
+        {/* Band 3: 8-Set Photorealistic Random Guest Library Picker & Shuffle Bar */}
+        <div className="bg-slate-950/90 px-6 py-3 sm:px-7 border-t border-slate-800/80 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                👥 Random Guest Sets ({selectedSetIds.length} of {QA_GUEST_SETS.length} Selected)
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[9px] font-black uppercase tracking-wider">
+                ✓ 48 Synthetic Photorealistic Headshots
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isRunningBatch}
+                onClick={() => setSelectedSetIds(pickRandomGuestSetIds(4, selectedSetIds))}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50"
+              >
+                🎲 Shuffle 4 Random Sets
+              </button>
+              <button
+                type="button"
+                disabled={isRunningBatch}
+                onClick={() => setSelectedSetIds(DEFAULT_QA_SET_IDS)}
+                className={`px-2.5 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50 ${
+                  selectedSetIds.length === 4 &&
+                  DEFAULT_QA_SET_IDS.every((id) => selectedSetIds.includes(id))
+                    ? 'bg-white/15 border-white/30 text-white'
+                    : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                Default 4
+              </button>
+              <button
+                type="button"
+                disabled={isRunningBatch}
+                onClick={() => setSelectedSetIds(QA_GUEST_SETS.map((s) => s.id))}
+                className={`px-2.5 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50 ${
+                  selectedSetIds.length === QA_GUEST_SETS.length
+                    ? 'bg-brand-pink border-brand-pink text-white'
+                    : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                All 8 Sets (48 Guests)
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {QA_GUEST_SETS.map((guestSet) => {
+              const isActive = selectedSetIds.includes(guestSet.id);
+              return (
+                <button
+                  key={guestSet.id}
+                  type="button"
+                  disabled={isRunningBatch}
+                  onClick={() => {
+                    setSelectedSetIds((prev) => {
+                      if (prev.includes(guestSet.id)) {
+                        return prev.length > 1
+                          ? prev.filter((id) => id !== guestSet.id)
+                          : prev;
+                      }
+                      return [...prev, guestSet.id];
+                    });
+                  }}
+                  title={guestSet.description}
+                  className={`inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-xl border text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50 ${
+                    isActive
+                      ? 'bg-slate-800 border-brand-pink/80 text-white shadow-xs'
+                      : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex -space-x-1.5 shrink-0">
+                    {guestSet.guests.slice(0, 3).map((g) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        key={g.id}
+                        src={g.avatar_url}
+                        alt={g.name}
+                        className="w-4 h-4 rounded-full object-cover object-top border border-slate-950"
+                      />
+                    ))}
+                  </div>
+                  <span>{guestSet.shortLabel}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded text-[8px] font-black uppercase ${
+                      isActive
+                        ? 'bg-brand-pink/25 text-pink-200'
+                        : 'bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    {guestSet.badge}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -1662,37 +1816,77 @@ export function MysteryPreLaunchQaPanel({
 
                 {/* Band 2: Clean Dedicated Inspector Toolbar */}
                 <div className="bg-slate-900/90 border-y border-slate-800 px-5 py-3 sm:px-6 flex flex-wrap items-center justify-between gap-3">
-                  {/* Toggle Visual Cards vs Compact Audit */}
-                  <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-950 p-1 border border-slate-800 gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setInspectorViewMode('visual_cards')}
-                      className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer whitespace-nowrap transition-all ${
-                        inspectorViewMode === 'visual_cards'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      🎨 Live Visual Cards
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInspectorViewMode('compact_audit')}
-                      className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer whitespace-nowrap transition-all ${
-                        inspectorViewMode === 'compact_audit'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      📋 Compact Text Audit
-                    </button>
+                  {/* Toggle Visual Cards vs Compact Audit + Per-Pack Guest Set Swapper */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-950 p-1 border border-slate-800 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setInspectorViewMode('visual_cards')}
+                        className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer whitespace-nowrap transition-all ${
+                          inspectorViewMode === 'visual_cards'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        🎨 Live Visual Cards
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInspectorViewMode('compact_audit')}
+                        className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer whitespace-nowrap transition-all ${
+                          inspectorViewMode === 'compact_audit'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        📋 Compact Text Audit
+                      </button>
+                    </div>
+
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-[10px] font-bold text-slate-300">
+                      <span className="text-slate-400 uppercase font-black tracking-wider">
+                        👥 Guest Set:
+                      </span>
+                      <select
+                        value={selectedRun.guestSetId || ''}
+                        disabled={
+                          isRunningBatch ||
+                          generatingVisualsForPack !== null ||
+                          swappingPackNumber !== null
+                        }
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            void handleSwapPackGuestSet(selectedRun.runNumber, e.target.value);
+                          }
+                        }}
+                        className="bg-transparent text-white font-black text-[10px] outline-none cursor-pointer disabled:opacity-50"
+                      >
+                        {!selectedRun.guestSetId && (
+                          <option value="" className="bg-slate-900 text-slate-300">
+                            Legacy Cast (Swap to Random Set)
+                          </option>
+                        )}
+                        {QA_GUEST_SETS.map((s) => (
+                          <option key={s.id} value={s.id} className="bg-slate-900 text-white">
+                            {s.shortLabel} ({s.badge})
+                          </option>
+                        ))}
+                      </select>
+                      {swappingPackNumber === selectedRun.runNumber && (
+                        <span className="text-amber-300 animate-pulse font-black">Swapping…</span>
+                      )}
+                    </label>
                   </div>
 
                   {/* Export & Screen Pack Actions */}
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={isRunningBatch || generatingVisualsForPack !== null}
+                      disabled={
+                        isRunningBatch ||
+                        generatingVisualsForPack !== null ||
+                        swappingPackNumber !== null
+                      }
                       onClick={() =>
                         handleGeneratePackVisuals(
                           selectedRun.runNumber,
@@ -1766,61 +1960,92 @@ export function MysteryPreLaunchQaPanel({
                     </div>
                   )}
 
-                  {/* 1. Assigned Cast Strip (With Real Costume Portraits) + AI Blind-Detective Verdict */}
+                  {/* 1. Assigned Cast Strip (Input Base Selfie + Generated In-Costume Portrait) + AI Blind-Detective Verdict */}
                   <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
                     <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 min-w-0">
-                      {selectedRun.castAssignments.map((ca) => (
-                        <div
-                          key={ca.characterId}
-                          className={`rounded-xl p-2.5 border text-xs flex items-center gap-2.5 min-w-0 ${
-                            ca.isDroppedOptional
-                              ? 'bg-slate-950/40 border-slate-800 text-slate-500'
-                              : ca.plotRole === 'killer'
-                              ? 'bg-rose-950/40 border-rose-500/40'
-                              : 'bg-slate-950/90 border-slate-800'
-                          }`}
-                        >
-                          {!ca.isDroppedOptional &&
-                            (ca.portraitUrl || ca.guest?.avatar_url) && (
-                              <img
-                                src={ca.portraitUrl || ca.guest?.avatar_url}
-                                alt={ca.guest?.name || ca.roleTitle}
-                                onError={(e) => {
-                                  const target = e.currentTarget;
-                                  const fallback = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(
-                                    ca.guest?.name || ca.roleTitle
-                                  )}`;
-                                  if (target.src !== fallback) target.src = fallback;
-                                }}
-                                className="w-11 h-11 rounded-xl object-cover object-top border border-white/20 shrink-0 bg-slate-800"
-                              />
-                            )}
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="font-black text-white truncate">
-                                {ca.isDroppedOptional
-                                  ? `${ca.roleTitle} (Dropped)`
-                                  : `${ca.guest?.name}`}
-                              </span>
-                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
-                                {ca.plotRole === 'killer'
-                                  ? '🔪 Killer'
-                                  : ca.isVictim
-                                  ? '💀 Victim'
-                                  : ca.guest?.gender}
-                              </span>
-                            </div>
-                            <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                              {ca.roleTitle} • {ca.guest?.hairColor} hair
-                            </div>
-                            {ca.guest?.facialFeature && (
-                              <div className="text-[9px] text-slate-500 truncate">
-                                {ca.guest.facialFeature}
+                      {selectedRun.castAssignments.map((ca) => {
+                        const hasGeneratedCostume = Boolean(
+                          ca.portraitUrl && ca.portraitUrl.includes('/qa-packs/')
+                        );
+                        const primaryPhoto = ca.portraitUrl || ca.guest?.avatar_url;
+                        const baseSelfie = ca.guest?.avatar_url;
+                        return (
+                          <div
+                            key={ca.characterId}
+                            className={`rounded-xl p-2.5 border text-xs flex items-center gap-2.5 min-w-0 ${
+                              ca.isDroppedOptional
+                                ? 'bg-slate-950/40 border-slate-800 text-slate-500'
+                                : ca.plotRole === 'killer'
+                                ? 'bg-rose-950/40 border-rose-500/40'
+                                : 'bg-slate-950/90 border-slate-800'
+                            }`}
+                          >
+                            {!ca.isDroppedOptional && primaryPhoto && (
+                              <div className="relative shrink-0">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={primaryPhoto}
+                                  alt={ca.guest?.name || ca.roleTitle}
+                                  title={
+                                    hasGeneratedCostume
+                                      ? `Generated In-Costume Portrait for ${ca.guest?.name}`
+                                      : `Uploaded Base Selfie for ${ca.guest?.name}`
+                                  }
+                                  className="w-12 h-12 rounded-xl object-cover object-top border border-white/20 bg-slate-800"
+                                />
+                                {hasGeneratedCostume &&
+                                  baseSelfie &&
+                                  baseSelfie !== primaryPhoto && (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      src={baseSelfie}
+                                      alt={`${ca.guest?.name} base selfie`}
+                                      title={`Input Guest Selfie: ${ca.guest?.name}`}
+                                      className="w-5 h-5 rounded-full object-cover object-top border-2 border-slate-950 ring-1 ring-emerald-400 absolute -bottom-1 -right-1 shadow-md"
+                                    />
+                                  )}
                               </div>
                             )}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-black text-white truncate">
+                                  {ca.isDroppedOptional
+                                    ? `${ca.roleTitle} (Dropped)`
+                                    : `${ca.guest?.name}`}
+                                </span>
+                                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
+                                  {ca.plotRole === 'killer'
+                                    ? '🔪 Killer'
+                                    : ca.isVictim
+                                    ? '💀 Victim'
+                                    : ca.guest?.gender}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                                {ca.roleTitle} • {ca.guest?.hairColor} hair
+                              </div>
+                              {!ca.isDroppedOptional && (
+                                <div className="flex items-center gap-1.5 mt-0.5">
+                                  <span
+                                    className={`text-[8px] font-black uppercase px-1.5 py-0.2 rounded ${
+                                      hasGeneratedCostume
+                                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                                        : 'bg-sky-500/15 text-sky-300 border border-sky-400/30'
+                                    }`}
+                                  >
+                                    {hasGeneratedCostume ? '🎨 Costume Portrait' : '📷 Base Selfie'}
+                                  </span>
+                                  {ca.guest?.facialFeature && (
+                                    <span className="text-[9px] text-slate-500 truncate">
+                                      {ca.guest.facialFeature}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     <div className="xl:col-span-5 rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-3 min-w-0">

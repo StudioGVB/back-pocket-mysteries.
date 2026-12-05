@@ -1571,56 +1571,30 @@ export async function executeSingleQaRun(
       return;
     }
 
-    const slotGuestId = spec.guestIdsBySlot[idx];
-    let candidate =
-      SYNTHETIC_GUEST_POOL.find((g) => g.id === slotGuestId && !usedGuestIds.has(g.id)) ||
-      null;
-
     const roleGender = String(c.gender || 'adaptable').toLowerCase();
-
-    if (!candidate) {
-      if (spec.genderFilter === 'all_female') {
-        candidate =
-          SYNTHETIC_GUEST_POOL.find((g) => g.gender === 'female' && !usedGuestIds.has(g.id)) ||
-          SYNTHETIC_GUEST_POOL[1];
-      } else if (spec.genderFilter === 'all_male') {
-        candidate =
-          SYNTHETIC_GUEST_POOL.find((g) => g.gender === 'male' && !usedGuestIds.has(g.id)) ||
-          SYNTHETIC_GUEST_POOL[0];
-      } else {
-        // Role-matched gender! Never put a female guest into a fixed male role or vice versa on normal casts
-        candidate =
-          SYNTHETIC_GUEST_POOL.find(
-            (g) =>
-              !usedGuestIds.has(g.id) &&
-              (roleGender === 'adaptable' || g.gender === roleGender)
-          ) || SYNTHETIC_GUEST_POOL[idx % SYNTHETIC_GUEST_POOL.length];
-      }
-    }
+    const candidate = pickGuestFromSpecForCharacter(spec, roleGender, idx, usedGuestIds);
 
     usedGuestIds.add(candidate.id);
 
-    const existingPortraitFromRun = existingRun?.castAssignments?.find(
-      (ca) => String(ca.characterId) === String(c.id)
-    )?.portraitUrl;
+    const existingAssignForChar =
+      existingRun?.guestSetId === spec.guestSetId
+        ? existingRun?.castAssignments?.find(
+            (ca) => String(ca.characterId) === String(c.id) && ca.guest?.id === candidate.id
+          )
+        : null;
+    const existingPortraitFromRun = existingAssignForChar?.portraitUrl || null;
 
-    const customPortrait =
-      (isLocalPublicAssetAvailable(resolvedAssets?.characterPortraits?.[c.id])
+    // Strictly use QA-generated in-costume portrait (/qa-packs/...) when present — NEVER fall back to live DB personal photos!
+    const generatedCostumePortrait =
+      (isGeneratedQaCostumePortraitUrl(resolvedAssets?.characterPortraits?.[c.id])
         ? resolvedAssets?.characterPortraits?.[c.id]
         : null) ||
-      (isRealPhotorealisticPortraitUrl(existingPortraitFromRun)
+      (isGeneratedQaCostumePortraitUrl(existingPortraitFromRun)
         ? existingPortraitFromRun
-        : null) ||
-      (spec.runNumber === 1 &&
-      isLocalPublicAssetAvailable(c.profile_data?.standard_character_photo_url)
-        ? c.profile_data.standard_character_photo_url
-        : null) ||
-      (isLocalPublicAssetAvailable(candidate.avatar_url) ? candidate.avatar_url : null) ||
-      (isLocalPublicAssetAvailable(c.profile_data?.outfit_reference_images?.[0])
-        ? c.profile_data.outfit_reference_images[0]
         : null) ||
       null;
 
+    const displayAvatarUrl = generatedCostumePortrait || candidate.avatar_url || null;
     const adaptedRoleTitle = adaptRoleTitleForGuestGender(roleTitle, candidate.gender);
 
     const charObj = {
@@ -1634,8 +1608,8 @@ export async function executeSingleQaRun(
         id: candidate.id,
         name: candidate.name,
         gender: candidate.gender,
-        avatar_url: customPortrait || candidate.avatar_url,
-        photoUrl: customPortrait || candidate.avatar_url,
+        avatar_url: displayAvatarUrl,
+        photoUrl: displayAvatarUrl,
       },
       profile_data: {
         ...(c.profile_data || {}),
@@ -1643,9 +1617,9 @@ export async function executeSingleQaRun(
         gender: candidate.gender,
         guest_id: candidate.id,
         guest_name: candidate.name,
-        avatar_url: customPortrait || candidate.avatar_url,
-        standard_character_photo_url: customPortrait,
-        outfit_image_url: customPortrait,
+        avatar_url: displayAvatarUrl,
+        standard_character_photo_url: generatedCostumePortrait,
+        outfit_image_url: generatedCostumePortrait,
         eye_color: candidate.eyeColor,
         height: candidate.height,
         ethnicity: candidate.ethnicity,
@@ -1674,7 +1648,8 @@ export async function executeSingleQaRun(
       isMandatory: Boolean(c.is_mandatory),
       isDroppedOptional: false,
       guest,
-      portraitUrl: hChar?.profile_data?.standard_character_photo_url || guest?.avatar_url || null,
+      // portraitUrl stays null until Stage 1 generates an actual QA costume portrait (UI shows guest.avatar_url as Base Selfie)
+      portraitUrl: hChar?.profile_data?.standard_character_photo_url || null,
       hydratedBio: hydrate(c?.profile_data?.bio || ''),
     });
   });
@@ -1752,10 +1727,17 @@ export async function executeSingleQaRun(
     const hydratedPrompt = hydrate(rawPrompt);
 
     const isRenderedPhotoClue = fmt === 'physical_prop' || fmt === 'cctv';
-    const existingClueImgFromRun = existingRun?.evaluatedClues?.find(
-      (ec) => String(ec.clueId) === String(clue.id)
-    )?.staticImageUrl;
+    const { needsCastSpecificPhoto } = isRenderedPhotoClue
+      ? findDepictedCharactersInClue(clue, hydratedChars)
+      : { needsCastSpecificPhoto: false };
 
+    const existingClueImgFromRun =
+      existingRun?.guestSetId === spec.guestSetId
+        ? existingRun?.evaluatedClues?.find((ec) => String(ec.clueId) === String(clue.id))
+            ?.staticImageUrl
+        : null;
+
+    // Never leak live DB clue.static_image_url into cast-depicting QA clues (only pure inanimate-object props may reuse it)
     const packSpecificImageUrl = isRenderedPhotoClue
       ? (isLocalPublicAssetAvailable(resolvedAssets?.clueImages?.[clue.id])
           ? resolvedAssets?.clueImages?.[clue.id]
@@ -1765,7 +1747,7 @@ export async function executeSingleQaRun(
         isLocalPublicAssetAvailable(existingClueImgFromRun)
           ? existingClueImgFromRun
           : null) ||
-        (isLocalPublicAssetAvailable(clue.static_image_url)
+        (!needsCastSpecificPhoto && isLocalPublicAssetAvailable(clue.static_image_url)
           ? clue.static_image_url
           : null) ||
         null
@@ -2072,14 +2054,16 @@ export async function executeSingleQaRun(
     (resolvedAssets?.visualGenerationCostUsd || 0);
 
   const activeCast = castAssignments.filter((ca) => !ca.isDroppedOptional);
-  const allCastHaveRealPortraits =
+  const allCastHaveGeneratedCostumePortraits =
     activeCast.length > 0 &&
-    activeCast.every((ca) => isRealPhotorealisticPortraitUrl(ca.portraitUrl));
-  const hasPackVisuals = allCastHaveRealPortraits && missingPhotoCluesCount === 0;
+    activeCast.every((ca) => isGeneratedQaCostumePortraitUrl(ca.portraitUrl));
+  const hasPackVisuals = allCastHaveGeneratedCostumePortraits && missingPhotoCluesCount === 0;
 
   return {
     runNumber: spec.runNumber,
     id: `run-${spec.runNumber}`,
+    guestSetId: spec.guestSetId,
+    guestSetName: spec.guestSetName,
     scenarioName: spec.scenarioName,
     scenarioCategory: spec.scenarioCategory,
     castSummary: activeNamesSummary,

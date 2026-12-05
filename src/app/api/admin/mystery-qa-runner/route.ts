@@ -9,7 +9,10 @@ import {
   cacheMysterySnapshot,
 } from '@/lib/live-session-store';
 import {
-  TWENTY_RUN_PERMUTATIONS,
+  DEFAULT_QA_SET_IDS,
+  buildPermutationsFromSetIds,
+  buildPermutationFromGuestSet,
+  getGuestSetById,
   MysteryQaSuiteState,
   QaSingleRunResult,
   QaFixSuggestion,
@@ -28,7 +31,21 @@ import {
 
 export const maxDuration = 300;
 
-const TOTAL_PLANNED_PACKS = TWENTY_RUN_PERMUTATIONS.length; // 4 Deep Pre-Launch Test Packs
+function resolveSuiteSpecs(suite?: MysteryQaSuiteState | null, overrideSetIds?: string[] | null) {
+  if (Array.isArray(overrideSetIds) && overrideSetIds.length > 0) {
+    return buildPermutationsFromSetIds(overrideSetIds);
+  }
+  if (suite?.selectedSetIds && suite.selectedSetIds.length > 0) {
+    return buildPermutationsFromSetIds(suite.selectedSetIds);
+  }
+  const existingRunSetIds = (suite?.runs || [])
+    .map((r) => r.guestSetId)
+    .filter((id): id is string => Boolean(id && getGuestSetById(id)));
+  if (existingRunSetIds.length > 0) {
+    return buildPermutationsFromSetIds(existingRunSetIds);
+  }
+  return buildPermutationsFromSetIds(DEFAULT_QA_SET_IDS);
+}
 
 async function loadDurableSuite(mysteryId: string): Promise<MysteryQaSuiteState | null> {
   // Prefer Supabase (durable across Vercel lambdas), falling back to local disk
@@ -132,11 +149,14 @@ export async function GET(req: NextRequest) {
       if (mutated) needsPersist = true;
     }
 
+    const activeSpecs = resolveSuiteSpecs(existing);
+    const totalPlanned = activeSpecs.length;
+
     // If invoked by cron trigger while running_scale, automatically advance the remaining packs
     if (
       isCron &&
       existing.status === 'running_scale' &&
-      existing.completedRunsCount < TOTAL_PLANNED_PACKS &&
+      existing.completedRunsCount < totalPlanned &&
       mystery
     ) {
       const [subplots, supabase] = await Promise.all([
@@ -147,7 +167,7 @@ export async function GET(req: NextRequest) {
         existing.fixSuggestions.filter((f) => f.applied).map((f) => f.id)
       );
       const startIdx = existing.completedRunsCount;
-      const specsToRun = TWENTY_RUN_PERMUTATIONS.slice(startIdx, TOTAL_PLANNED_PACKS);
+      const specsToRun = activeSpecs.slice(startIdx, totalPlanned);
       for (const spec of specsToRun) {
         const runRes = await executeSingleQaRun(
           mystery,
@@ -166,7 +186,7 @@ export async function GET(req: NextRequest) {
           (existing.totalCostUsd + runRes.costUsd).toFixed(4)
         );
       }
-      if (existing.completedRunsCount >= TOTAL_PLANNED_PACKS) {
+      if (existing.completedRunsCount >= totalPlanned) {
         existing.status = 'completed';
       }
       existing.performanceReview = buildPerformanceReviewFromRuns(mystery, existing.runs);
@@ -212,6 +232,9 @@ export async function POST(req: NextRequest) {
       fixId,
       runNumber,
       forceRegenerate = false,
+      selectedSetIds,
+      swapSetId,
+      withVisuals = false,
     } = body || {};
 
     if (!mysteryId) {
@@ -228,21 +251,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Mystery not found' }, { status: 404 });
     }
 
-    // ACTION 1: Start a fresh 4-Pack Deep Pre-Launch QA & AI Critic Job
+    // ACTION 1: Start a fresh Deep Pre-Launch QA & AI Critic Job (4 or 8 random synthetic guest sets)
     if (action === 'start') {
       const previousSuite = await loadDurableSuite(mysteryId);
-      const budgetCapUsd = mode === 'full_visual' ? 3.0 : 0.5;
-      // In full_visual mode OR canary simulation, run Pack #1 first so Packs #2–#4 stream one-by-one without timeouts
+      const activeSpecs = resolveSuiteSpecs(null, selectedSetIds);
+      const totalPlanned = activeSpecs.length;
+      const chosenSetIds = activeSpecs.map((s) => s.guestSetId);
+      const budgetCapUsd =
+        mode === 'full_visual'
+          ? Number((totalPlanned * 0.75).toFixed(2))
+          : Number((totalPlanned * 0.12).toFixed(2));
+
+      // In full_visual mode OR canary simulation, run Pack #1 first so remaining packs stream one-by-one without timeouts
       const initialSpecs =
         simulateCanaryFailure || mode === 'full_visual'
-          ? TWENTY_RUN_PERMUTATIONS.slice(0, 1)
-          : TWENTY_RUN_PERMUTATIONS;
+          ? activeSpecs.slice(0, 1)
+          : activeSpecs.slice(0, Math.min(4, totalPlanned));
       const runs: QaSingleRunResult[] = [];
       let totalCostUsd = 0;
 
       for (const spec of initialSpecs) {
+        // Only reuse cached run visuals when it used the EXACT same synthetic guest set
         const prevRun = !forceRegenerate
-          ? previousSuite?.runs?.find((r) => r.runNumber === spec.runNumber) || null
+          ? previousSuite?.runs?.find((r) => r.guestSetId === spec.guestSetId) || null
           : null;
         const res = await executeSingleQaRun(
           mystery,
@@ -268,7 +299,6 @@ export async function POST(req: NextRequest) {
 
       const fixSuggestions: QaFixSuggestion[] = [];
 
-      // 1. If Canary Circuit Breaker tripped, add the critical R3 Alibi & Token Fix
       if (anyCanaryFailed) {
         const r3FakeClue = (mystery.clues || []).find(
           (c: any) =>
@@ -297,7 +327,6 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // 2. Real Story Audit: Check if any clue hardcodes "Male Voice:" / "Female Voice:"
       const hardcodedGenderClue = (mystery.clues || []).find((c: any) =>
         /\b(Male|Female) Voice:/i.test(String(c.description || ''))
       );
@@ -314,7 +343,7 @@ export async function POST(req: NextRequest) {
           targetTitle: `R${hardcodedGenderClue.round_number || 1} • ${hardcodedGenderClue.title}`,
           fieldToPatch: 'description',
           issueSummary:
-            'Gender-Flexibility Improvement Spotted on Test Pack #4 (All-Female Bachelorette Group): Audio transcript hardcodes "Male Voice:" and "Female Voice:" instead of dynamic character tokens.',
+            'Gender-Flexibility Improvement Spotted on All-Female / All-Male Stress Test: Audio transcript hardcodes "Male Voice:" and "Female Voice:" instead of dynamic character tokens.',
           currentText: origDesc,
           suggestedText: upgradedDesc,
           previousText: origDesc,
@@ -324,7 +353,7 @@ export async function POST(req: NextRequest) {
       }
 
       const perRunScaleCost = mode === 'full_visual' ? 0.55 : 0.015;
-      const savedRunsCount = anyCanaryFailed ? TOTAL_PLANNED_PACKS - runs.length : 0;
+      const savedRunsCount = anyCanaryFailed ? Math.max(0, totalPlanned - runs.length) : 0;
       const estimatedSavedUsd = Number((savedRunsCount * perRunScaleCost).toFixed(2));
 
       const initialState: MysteryQaSuiteState = {
@@ -333,10 +362,11 @@ export async function POST(req: NextRequest) {
         mode,
         status: anyCanaryFailed
           ? 'paused_circuit_breaker'
-          : runs.length >= TOTAL_PLANNED_PACKS
+          : runs.length >= totalPlanned
           ? 'completed'
           : 'running_scale',
-        totalPlannedRuns: TOTAL_PLANNED_PACKS,
+        selectedSetIds: chosenSetIds,
+        totalPlannedRuns: totalPlanned,
         completedRunsCount: runs.length,
         totalCostUsd,
         budgetCapUsd,
@@ -346,7 +376,7 @@ export async function POST(req: NextRequest) {
           evaluatedAtRun: 1,
           triggered: anyCanaryFailed,
           reason: anyCanaryFailed
-            ? `Paused automatically after Canary Test Pack #1 (Health: ${canaryAvgHealth}%) to protect your AI credits. Fix the flagged Round 3 alibi & token leak below before running Test Packs #2–#4.`
+            ? `Paused automatically after Canary Test Pack #1 (Health: ${canaryAvgHealth}%) to protect your AI credits. Fix the flagged Round 3 alibi & token leak below before running remaining Test Packs.`
             : null,
           canaryAvgHealth,
           savedRunsCount,
@@ -370,21 +400,86 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ACTION 1B: Generate / Refresh Real Stage 1 + Stage 2 Photos & Multimodal Vision Audit for a Test Pack (#1..#4)
-    if (action === 'generate_pack_visuals') {
-      const targetSpec =
-        TWENTY_RUN_PERMUTATIONS.find((s) => s.runNumber === Number(runNumber)) ||
-        TWENTY_RUN_PERMUTATIONS[0];
+    const activeSpecs = resolveSuiteSpecs(suite);
+    const totalPlanned = activeSpecs.length;
+
+    // ACTION 1A: Swap a single Test Pack to a different synthetic guest set (Set 1–Set 8)
+    if (action === 'swap_pack_set') {
+      const targetRunNum = Number(runNumber || 1);
+      const nextSet = getGuestSetById(swapSetId);
+      if (!nextSet) {
+        return NextResponse.json(
+          { error: `Unknown guest set "${swapSetId}"` },
+          { status: 400 }
+        );
+      }
+
+      const targetSpec = buildPermutationFromGuestSet(nextSet, targetRunNum);
       const appliedIds = new Set(
         suite.fixSuggestions.filter((f) => f.applied).map((f) => f.id)
       );
+
+      let customAssets = undefined;
+      if (withVisuals) {
+        customAssets = await generateTestPackVisualAssets(
+          mystery,
+          targetSpec,
+          true,
+          null,
+          supabase
+        );
+      }
+
+      const updatedRun = await executeSingleQaRun(
+        mystery,
+        subplots || [],
+        targetSpec,
+        withVisuals ? 'full_visual' : 'smart',
+        appliedIds,
+        false,
+        customAssets,
+        null,
+        supabase
+      );
+
+      const existingIdx = suite.runs.findIndex((r) => r.runNumber === targetRunNum);
+      if (existingIdx >= 0) {
+        suite.runs[existingIdx] = updatedRun;
+      } else {
+        suite.runs.push(updatedRun);
+      }
+
+      const nextSelectedIds = [...(suite.selectedSetIds || activeSpecs.map((s) => s.guestSetId))];
+      nextSelectedIds[targetRunNum - 1] = nextSet.id;
+      suite.selectedSetIds = nextSelectedIds;
+      suite.completedRunsCount = suite.runs.length;
+      suite.totalCostUsd = Number((suite.totalCostUsd + updatedRun.costUsd).toFixed(4));
+      suite.performanceReview = buildPerformanceReviewFromRuns(mystery, suite.runs);
+      await persistDurableSuite(suite);
+      return NextResponse.json({ suite, updatedRun });
+    }
+
+    // ACTION 1B: Generate / Refresh Real Stage 1 + Stage 2 Photos & Multimodal Vision Audit for a Test Pack
+    if (action === 'generate_pack_visuals') {
+      const targetRunNum = Number(runNumber || 1);
       const existingRun =
-        suite.runs.find((r) => r.runNumber === targetSpec.runNumber) || null;
+        suite.runs.find((r) => r.runNumber === targetRunNum) || null;
+      const requestedSet =
+        getGuestSetById(swapSetId) ||
+        getGuestSetById(existingRun?.guestSetId) ||
+        null;
+      const targetSpec = requestedSet
+        ? buildPermutationFromGuestSet(requestedSet, targetRunNum)
+        : activeSpecs.find((s) => s.runNumber === targetRunNum) || activeSpecs[0];
+
+      const appliedIds = new Set(
+        suite.fixSuggestions.filter((f) => f.applied).map((f) => f.id)
+      );
 
       const customAssets = await generateTestPackVisualAssets(
         mystery,
         targetSpec,
-        Boolean(forceRegenerate),
+        Boolean(forceRegenerate || (swapSetId && swapSetId !== existingRun?.guestSetId)),
         existingRun,
         supabase
       );
@@ -408,6 +503,11 @@ export async function POST(req: NextRequest) {
       } else {
         suite.runs.push(updatedRun);
       }
+      if (requestedSet) {
+        const nextSelectedIds = [...(suite.selectedSetIds || activeSpecs.map((s) => s.guestSetId))];
+        nextSelectedIds[targetRunNum - 1] = requestedSet.id;
+        suite.selectedSetIds = nextSelectedIds;
+      }
       suite.completedRunsCount = suite.runs.length;
       suite.totalCostUsd = Number(
         (suite.totalCostUsd + updatedRun.costUsd).toFixed(4)
@@ -429,7 +529,6 @@ export async function POST(req: NextRequest) {
             f.suggestedText
           );
           f.persistedToDb = dbSaved;
-          // Also update local mystery object for immediate re-evaluation
           const targetClue = (mystery.clues || []).find(
             (c: any) => c.id === f.targetId
           );
@@ -443,10 +542,13 @@ export async function POST(req: NextRequest) {
         suite.fixSuggestions.filter((f) => f.applied).map((f) => f.id)
       );
 
-      // Re-evaluate all 4 test packs with the patched clue text (preserving existing valid visuals)
+      // Re-evaluate all selected test packs with the patched clue text (preserving existing valid visuals)
       const refreshedRuns: QaSingleRunResult[] = [];
-      for (const spec of TWENTY_RUN_PERMUTATIONS) {
-        const prevRun = suite.runs.find((r) => r.runNumber === spec.runNumber) || null;
+      for (const spec of activeSpecs) {
+        const prevRun =
+          suite.runs.find(
+            (r) => r.runNumber === spec.runNumber && r.guestSetId === spec.guestSetId
+          ) || null;
         const res = await executeSingleQaRun(
           mystery,
           subplots || [],
@@ -463,7 +565,7 @@ export async function POST(req: NextRequest) {
 
       suite.runs = refreshedRuns;
       suite.completedRunsCount = refreshedRuns.length;
-      suite.totalPlannedRuns = TOTAL_PLANNED_PACKS;
+      suite.totalPlannedRuns = totalPlanned;
       suite.circuitBreaker.triggered = false;
       suite.circuitBreaker.reason = null;
       suite.circuitBreaker.canaryAvgHealth = Math.round(
@@ -503,13 +605,13 @@ export async function POST(req: NextRequest) {
         suite.fixSuggestions.filter((f) => f.applied).map((f) => f.id)
       );
 
-      const specsToRefresh = TWENTY_RUN_PERMUTATIONS.slice(
-        0,
-        suite.completedRunsCount
-      );
+      const specsToRefresh = activeSpecs.slice(0, suite.completedRunsCount);
       const refreshedRuns: QaSingleRunResult[] = [];
       for (const spec of specsToRefresh) {
-        const prevRun = suite.runs.find((r) => r.runNumber === spec.runNumber) || null;
+        const prevRun =
+          suite.runs.find(
+            (r) => r.runNumber === spec.runNumber && r.guestSetId === spec.guestSetId
+          ) || null;
         const res = await executeSingleQaRun(
           mystery,
           subplots || [],
@@ -530,9 +632,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ suite });
     }
 
-    // ACTION 3: Run Remaining Test Packs (#2 -> #4)
+    // ACTION 3: Run Remaining Test Packs
     if (action === 'run_next_batch') {
-      if (suite.completedRunsCount >= TOTAL_PLANNED_PACKS) {
+      if (suite.completedRunsCount >= totalPlanned) {
         suite.status = 'completed';
         suite.performanceReview = buildPerformanceReviewFromRuns(mystery, suite.runs);
         await persistDurableSuite(suite);
@@ -544,13 +646,16 @@ export async function POST(req: NextRequest) {
       );
       const startIdx = suite.completedRunsCount;
       const effectiveBatchSize = suite.mode === 'full_visual' ? 1 : Number(batchSize || 4);
-      const nextSpecs = TWENTY_RUN_PERMUTATIONS.slice(
+      const nextSpecs = activeSpecs.slice(
         startIdx,
-        Math.min(TOTAL_PLANNED_PACKS, startIdx + effectiveBatchSize)
+        Math.min(totalPlanned, startIdx + effectiveBatchSize)
       );
 
       for (const spec of nextSpecs) {
-        const prevRun = suite.runs.find((r) => r.runNumber === spec.runNumber) || null;
+        const prevRun =
+          suite.runs.find(
+            (r) => r.runNumber === spec.runNumber && r.guestSetId === spec.guestSetId
+          ) || null;
         const runRes = await executeSingleQaRun(
           mystery,
           subplots || [],
@@ -569,7 +674,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (suite.completedRunsCount >= TOTAL_PLANNED_PACKS) {
+      if (suite.completedRunsCount >= totalPlanned) {
         suite.status = 'completed';
       } else {
         suite.status = 'running_scale';
