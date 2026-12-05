@@ -4,8 +4,9 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { GuestModal } from '@/components/account/GuestModal';
 import { sendGuestInvitation, createShareableInviteLink, cancelInvitation, removeGuestConnection } from '@/app/actions/guest-invitations';
-import { saveGuestAction, updateGuestAction, removeGuestAction } from '@/app/actions/guests';
+import { saveGuestAction, updateGuestAction, removeGuestAction, archiveGuestAction, unarchiveGuestAction, checkGuestUsageAction } from '@/app/actions/guests';
 import { buildAvatarUrl, extractAccentFromAvatarUrl, resolveDisplayAvatarUrl } from '@/utils/avatar';
+import { isGuestArchived, type GuestMysteryUsage } from '@/utils/guest-archive';
 
 interface ManualGuest {
   id: string;
@@ -16,6 +17,7 @@ interface ManualGuest {
   ethnicity?: string | null;
   traits?: string[] | null;
   bio?: string | null;
+  archived_at?: string | null;
 }
 
 interface LinkedGuest {
@@ -48,6 +50,8 @@ interface GuestsClientProps {
   initialGuests: ManualGuest[];
   linkedGuests: LinkedGuest[];
   pendingInvites: PendingInvite[];
+  initialArchivedGuestIds?: string[];
+  initialGuestUsageMap?: Record<string, GuestMysteryUsage[]>;
   locale: string;
 }
 
@@ -706,11 +710,225 @@ function InviteModal({
   );
 }
 
+interface PendingRemovalTarget {
+  type: 'manual' | 'linked';
+  id: string;
+  name: string;
+  connectionId?: string;
+  guestUserId?: string;
+  usedInMysteries: GuestMysteryUsage[];
+  checkingUsage: boolean;
+}
+
+function ConfirmGuestRemovalModal({
+  target,
+  isSubmitting,
+  actionError,
+  onClose,
+  onConfirmDelete,
+  onConfirmArchive,
+}: {
+  target: PendingRemovalTarget | null;
+  isSubmitting: boolean;
+  actionError: string | null;
+  onClose: () => void;
+  onConfirmDelete: () => void;
+  onConfirmArchive: () => void;
+}) {
+  if (!target) return null;
+
+  const isUsedInMystery = target.usedInMysteries.length > 0;
+  const mysteryTitleList = target.usedInMysteries.map((m) => m.title);
+  const formattedMysteryNames =
+    mysteryTitleList.length === 1
+      ? `"${mysteryTitleList[0]}"`
+      : mysteryTitleList.length === 2
+      ? `"${mysteryTitleList[0]}" and "${mysteryTitleList[1]}"`
+      : `"${mysteryTitleList.slice(0, -1).join('", "')}", and "${mysteryTitleList[mysteryTitleList.length - 1]}"`;
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-6">
+      <div
+        className="absolute inset-0 bg-slate-900/55 backdrop-blur-sm"
+        onClick={() => !isSubmitting && onClose()}
+      />
+      <div className="relative bg-white rounded-t-[2rem] sm:rounded-[2rem] p-6 sm:p-8 w-full max-w-md shadow-2xl border border-slate-100">
+        {target.checkingUsage ? (
+          <div className="py-8 flex flex-col items-center justify-center text-center gap-3">
+            <svg
+              className="animate-spin h-7 w-7 text-brand-pink"
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+            >
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+            </svg>
+            <p className="text-sm font-bold text-slate-700">
+              Checking if {target.name} is cast in any mysteries...
+            </p>
+          </div>
+        ) : isUsedInMystery ? (
+          <>
+            <div className="flex items-start gap-3.5 mb-4">
+              <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-600 flex items-center justify-center shrink-0">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect width="20" height="5" x="2" y="3" rx="1" />
+                  <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+                  <path d="M10 12h4" />
+                </svg>
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-black text-slate-900 leading-snug">
+                  Archive {target.name} instead?
+                </h3>
+                <p className="text-sm font-semibold text-amber-800 mt-1 leading-relaxed">
+                  They are used in {formattedMysteryNames} — archive them instead so your existing {mysteryTitleList.length === 1 ? 'mystery stays' : 'mysteries stay'} intact.
+                </p>
+              </div>
+            </div>
+
+            {/* Mystery badges */}
+            <div className="mb-4 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                Currently Cast In ({target.usedInMysteries.length})
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {target.usedInMysteries.map((m) => (
+                  <span
+                    key={m.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-800 shadow-2xs"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-brand-pink shrink-0" />
+                    <span className="truncate max-w-[240px]">{m.title}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-500 leading-relaxed mb-5">
+              Archiving hides <strong>{target.name}</strong> from your active guest list and future casting menus, while preserving all portraits, character dossiers, and clues inside your existing {mysteryTitleList.length === 1 ? 'mystery' : 'mysteries'}. You can restore them anytime from <strong>Archived Guests</strong>.
+            </p>
+
+            {actionError && (
+              <p className="text-xs font-bold text-red-600 mb-4">{actionError}</p>
+            )}
+
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onClose}
+                className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onConfirmArchive}
+                className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black text-white bg-slate-900 hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-2"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect width="20" height="5" x="2" y="3" rx="1" />
+                  <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+                  <path d="M10 12h4" />
+                </svg>
+                <span>{isSubmitting ? 'Archiving...' : `Archive ${target.name}`}</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-start gap-3.5 mb-4">
+              <div className="w-11 h-11 rounded-2xl bg-red-50 border border-red-200/80 text-red-600 flex items-center justify-center shrink-0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 6h18" />
+                  <path d="M19 6v14c0 1.1-.9 2-2 2H7c-1.1 0-2-.9-2-2V6" />
+                  <path d="M8 6V4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2v2" />
+                  <line x1="10" y1="11" x2="10" y2="17" />
+                  <line x1="14" y1="11" x2="14" y2="17" />
+                </svg>
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-black text-slate-900 leading-snug">
+                  {target.type === 'linked'
+                    ? `Unlink ${target.name}?`
+                    : `Delete ${target.name}?`}
+                </h3>
+                <p className="text-sm text-slate-500 mt-1 leading-relaxed">
+                  {target.type === 'linked' ? (
+                    <>
+                      Are you sure you want to unlink <strong>{target.name}</strong> from your guest roster? You can always invite them again later.
+                    </>
+                  ) : (
+                    <>
+                      Are you sure you want to permanently delete <strong>{target.name}</strong> from your guest roster? This cannot be undone.
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {actionError && (
+              <p className="text-xs font-bold text-red-600 mb-4">{actionError}</p>
+            )}
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onClose}
+                className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onConfirmDelete}
+                className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isSubmitting
+                  ? target.type === 'linked'
+                    ? 'Unlinking...'
+                    : 'Deleting...'
+                  : target.type === 'linked'
+                  ? 'Yes, Unlink Guest'
+                  : 'Yes, Delete Guest'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // --- Main Component ---
-export default function GuestsClient({ initialGuests, linkedGuests: initialLinked, pendingInvites: initialPending, locale }: GuestsClientProps) {
+export default function GuestsClient({
+  initialGuests,
+  linkedGuests: initialLinked,
+  pendingInvites: initialPending,
+  initialArchivedGuestIds = [],
+  initialGuestUsageMap = {},
+  locale,
+}: GuestsClientProps) {
   const [guests, setGuests] = useState<ManualGuest[]>(initialGuests);
   const [linkedGuests, setLinkedGuests] = useState<LinkedGuest[]>(initialLinked);
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>(initialPending);
+  const [archivedGuestIds, setArchivedGuestIds] = useState<Set<string>>(
+    () => new Set(initialArchivedGuestIds)
+  );
+  const [guestUsageMap, setGuestUsageMap] = useState<Record<string, GuestMysteryUsage[]>>(
+    initialGuestUsageMap
+  );
+  const [showArchivedSection, setShowArchivedSection] = useState(false);
+  const [pendingRemoval, setPendingRemoval] = useState<PendingRemovalTarget | null>(null);
+  const [isRemovingOrArchiving, setIsRemovingOrArchiving] = useState(false);
+  const [removalModalError, setRemovalModalError] = useState<string | null>(null);
+  const [restoringGuestId, setRestoringGuestId] = useState<string | null>(null);
+
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingGuest, setEditingGuest] = useState<ManualGuest | null>(null);
   const [sharingGuest, setSharingGuest] = useState<ManualGuest | null>(null);
@@ -761,10 +979,14 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
     }
   }, []);
 
-  // Auto-generate AI standard profile pic for any existing guest missing aiPhotoUrl
+  // Auto-generate AI standard profile pic for any active existing guest missing aiPhotoUrl
   useEffect(() => {
+    const initialArchivedSet = new Set(initialArchivedGuestIds);
     const missing = initialGuests.filter(
-      g => g.id && !(g.avatar_url || '').includes('aiPhotoUrl=')
+      (g) =>
+        g.id &&
+        !isGuestArchived(g, initialArchivedSet) &&
+        !(g.avatar_url || '').includes('aiPhotoUrl=')
     );
     if (missing.length === 0) return;
 
@@ -789,7 +1011,7 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
           });
       });
     });
-  }, [initialGuests]);
+  }, [initialGuests, initialArchivedGuestIds]);
 
   const handleSaveGuest = async (newGuest: any) => {
     setError(null);
@@ -860,21 +1082,140 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
     setPendingInvites(pendingInvites.filter(i => i.id !== id));
   };
 
-  const handleUnlink = async (connectionId: string) => {
-    await removeGuestConnection(connectionId);
-    setLinkedGuests(linkedGuests.filter(g => g.connectionId !== connectionId));
-  };
+  const openRemovalConfirmation = async (params: {
+    type: 'manual' | 'linked';
+    id: string;
+    name: string;
+    connectionId?: string;
+    guestUserId?: string;
+  }) => {
+    setRemovalModalError(null);
+    const hasPreloadedUsage = Object.prototype.hasOwnProperty.call(guestUsageMap, params.id);
+    const preloadedUsage = guestUsageMap[params.id] || [];
 
-  const handleRemoveManualGuest = async (id: string) => {
-    const result = await removeGuestAction(id);
-    if (!result.error) {
-      setGuests(guests.filter(g => g.id !== id));
-    } else {
-      setError(result.error);
+    setPendingRemoval({
+      ...params,
+      usedInMysteries: preloadedUsage,
+      checkingUsage: !hasPreloadedUsage,
+    });
+
+    if (!hasPreloadedUsage) {
+      const res = await checkGuestUsageAction({
+        id: params.id,
+        name: params.name,
+        connectionId: params.connectionId,
+        guestUserId: params.guestUserId,
+      });
+      const found = res.usedInMysteries || [];
+      setGuestUsageMap((prev) => ({ ...prev, [params.id]: found }));
+      setPendingRemoval((prev) =>
+        prev && prev.id === params.id
+          ? { ...prev, usedInMysteries: found, checkingUsage: false }
+          : prev
+      );
     }
   };
 
+  const handleConfirmDeleteTarget = async () => {
+    if (!pendingRemoval) return;
+    setIsRemovingOrArchiving(true);
+    setRemovalModalError(null);
+
+    if (pendingRemoval.type === 'linked') {
+      await removeGuestConnection(pendingRemoval.connectionId || pendingRemoval.id);
+      setLinkedGuests((prev) =>
+        prev.filter((g) => g.connectionId !== (pendingRemoval.connectionId || pendingRemoval.id))
+      );
+      setIsRemovingOrArchiving(false);
+      setPendingRemoval(null);
+      return;
+    }
+
+    const result: any = await removeGuestAction(pendingRemoval.id);
+    setIsRemovingOrArchiving(false);
+
+    if (result?.code === 'USED_IN_MYSTERY' && Array.isArray(result.usedInMysteries)) {
+      // Server detected mystery usage — immediately switch modal into Archive mode
+      setGuestUsageMap((prev) => ({
+        ...prev,
+        [pendingRemoval.id]: result.usedInMysteries,
+      }));
+      setPendingRemoval((prev) =>
+        prev ? { ...prev, usedInMysteries: result.usedInMysteries, checkingUsage: false } : null
+      );
+      return;
+    }
+
+    if (result?.error) {
+      setRemovalModalError(result.error);
+      return;
+    }
+
+    setGuests((prev) => prev.filter((g) => g.id !== pendingRemoval.id));
+    setArchivedGuestIds((prev) => {
+      const next = new Set(prev);
+      next.delete(pendingRemoval.id);
+      return next;
+    });
+    setPendingRemoval(null);
+  };
+
+  const handleConfirmArchiveTarget = async () => {
+    if (!pendingRemoval) return;
+    setIsRemovingOrArchiving(true);
+    setRemovalModalError(null);
+
+    const idsToArchive = [
+      pendingRemoval.id,
+      pendingRemoval.connectionId,
+      pendingRemoval.guestUserId,
+    ].filter(Boolean) as string[];
+
+    const result = await archiveGuestAction(idsToArchive);
+    setIsRemovingOrArchiving(false);
+
+    if (result?.error) {
+      setRemovalModalError(result.error);
+      return;
+    }
+
+    setArchivedGuestIds((prev) => {
+      const next = new Set(prev);
+      idsToArchive.forEach((id) => next.add(id));
+      return next;
+    });
+    setPendingRemoval(null);
+  };
+
+  const handleRestoreArchivedGuest = async (ids: string[]) => {
+    const cleanIds = ids.filter(Boolean);
+    if (cleanIds.length === 0) return;
+    setRestoringGuestId(cleanIds[0]);
+    const result = await unarchiveGuestAction(cleanIds);
+    setRestoringGuestId(null);
+
+    if (result?.error) {
+      setError(result.error);
+      return;
+    }
+
+    setArchivedGuestIds((prev) => {
+      const next = new Set(prev);
+      cleanIds.forEach((id) => next.delete(id));
+      return next;
+    });
+    setGuests((prev) =>
+      prev.map((g) => (cleanIds.includes(g.id) ? { ...g, archived_at: null } : g))
+    );
+  };
+
   const [isBatchRegenerating, setIsBatchRegenerating] = useState(false);
+
+  const activeGuests = guests.filter((g) => !isGuestArchived(g, archivedGuestIds));
+  const archivedManualGuests = guests.filter((g) => isGuestArchived(g, archivedGuestIds));
+  const activeLinkedGuests = linkedGuests.filter((g) => !isGuestArchived(g, archivedGuestIds));
+  const archivedLinkedGuests = linkedGuests.filter((g) => isGuestArchived(g, archivedGuestIds));
+  const archivedTotalCount = archivedManualGuests.length + archivedLinkedGuests.length;
 
   const handleRegenerateSingleGuestAvatar = async (guest: ManualGuest) => {
     if (!guest.id || generatingAvatars.has(guest.id)) return;
@@ -899,13 +1240,13 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
   };
 
   const handleRegenerateAllGuestAvatars = async () => {
-    if (isBatchRegenerating || guests.length === 0) return;
+    if (isBatchRegenerating || activeGuests.length === 0) return;
     setIsBatchRegenerating(true);
     try {
       const { generateGuestAvatarAction } = await import('@/app/actions/ai-guests');
       const batchSize = 3;
-      for (let i = 0; i < guests.length; i += batchSize) {
-        const slice = guests.slice(i, i + batchSize);
+      for (let i = 0; i < activeGuests.length; i += batchSize) {
+        const slice = activeGuests.slice(i, i + batchSize);
         setGeneratingAvatars(prev => {
           const next = new Set(prev);
           slice.forEach(g => next.add(g.id));
@@ -937,8 +1278,8 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
     }
   };
 
-  const totalCount = guests.length + linkedGuests.length + pendingInvites.length;
-  const isEmpty = totalCount === 0;
+  const activeTotalCount = activeGuests.length + activeLinkedGuests.length + pendingInvites.length;
+  const isEmpty = activeTotalCount === 0 && archivedTotalCount === 0;
 
   return (
     <div className="w-full">
@@ -967,6 +1308,19 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
         </div>
       )}
 
+      {error && (
+        <div className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-between gap-3">
+          <p className="text-xs sm:text-sm font-bold text-red-700">{error}</p>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-xs font-bold text-red-400 hover:text-red-700 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 sm:gap-6 mb-8 sm:mb-12">
         <div>
@@ -983,7 +1337,7 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
         <div className="grid grid-cols-2 sm:flex items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
           <button
             onClick={() => setIsInviteModalOpen(true)}
-            className="flex items-center justify-center gap-2 px-4 sm:px-5 py-3 rounded-xl text-xs sm:text-sm font-bold border-2 transition-all"
+            className="flex items-center justify-center gap-2 px-4 sm:px-5 py-3 rounded-xl text-xs sm:text-sm font-bold border-2 transition-all cursor-pointer"
             style={{ borderColor: '#fe04c6', color: '#fe04c6' }}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
@@ -991,7 +1345,7 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
           </button>
           <button
             onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center justify-center gap-2 px-4 sm:px-5 py-3 bg-slate-900 text-white rounded-xl text-xs sm:text-sm font-bold hover:bg-slate-700 transition-all"
+            className="flex items-center justify-center gap-2 px-4 sm:px-5 py-3 bg-slate-900 text-white rounded-xl text-xs sm:text-sm font-bold hover:bg-slate-700 transition-all cursor-pointer"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             Add Guest
@@ -1012,14 +1366,14 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
           <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
             <button
               onClick={() => setIsInviteModalOpen(true)}
-              className="w-full sm:w-auto px-8 py-4 rounded-full font-black text-sm border-2 transition-all"
+              className="w-full sm:w-auto px-8 py-4 rounded-full font-black text-sm border-2 transition-all cursor-pointer"
               style={{ borderColor: '#fe04c6', color: '#fe04c6' }}
             >
               Invite a Friend
             </button>
             <button
               onClick={() => setIsAddModalOpen(true)}
-              className="w-full sm:w-auto px-8 py-4 rounded-full font-black text-sm text-white transition-all"
+              className="w-full sm:w-auto px-8 py-4 rounded-full font-black text-sm text-white transition-all cursor-pointer"
               style={{ background: '#fe04c6' }}
             >
               Add Guest Manually
@@ -1029,15 +1383,27 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
       ) : (
         <div className="space-y-10">
           {/* Linked guests */}
-          {linkedGuests.length > 0 && (
+          {activeLinkedGuests.length > 0 && (
             <section>
               <div className="flex items-center gap-3 mb-5">
                 <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">Linked Accounts</h2>
-                <span className="text-xs font-black px-2 py-0.5 rounded-full" style={{ background: 'rgba(254,4,198,0.1)', color: '#fe04c6' }}>{linkedGuests.length}</span>
+                <span className="text-xs font-black px-2 py-0.5 rounded-full" style={{ background: 'rgba(254,4,198,0.1)', color: '#fe04c6' }}>{activeLinkedGuests.length}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-4 sm:gap-5">
-                {linkedGuests.map(g => (
-                  <LinkedGuestCard key={g.id} guest={g} onUnlink={() => handleUnlink(g.connectionId)} />
+                {activeLinkedGuests.map(g => (
+                  <LinkedGuestCard
+                    key={g.id}
+                    guest={g}
+                    onUnlink={() =>
+                      openRemovalConfirmation({
+                        type: 'linked',
+                        id: g.id,
+                        name: g.name,
+                        connectionId: g.connectionId,
+                        guestUserId: g.guestUserId,
+                      })
+                    }
+                  />
                 ))}
               </div>
             </section>
@@ -1059,12 +1425,12 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
           )}
 
           {/* Manual guests */}
-          {guests.length > 0 && (
+          {activeGuests.length > 0 && (
             <section>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                 <div className="flex items-center gap-3">
                   <h2 className="text-xs font-black uppercase tracking-widest text-slate-400">Saved Guests</h2>
-                  <span className="text-xs font-black px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">{guests.length}</span>
+                  <span className="text-xs font-black px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">{activeGuests.length}</span>
                 </div>
                 <button
                   type="button"
@@ -1095,7 +1461,7 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
                 </button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-4 sm:gap-5">
-                {guests.map(g => {
+                {activeGuests.map(g => {
                   const pendingInvite = pendingInvites.find(inv => inv.manual_guest_id === g.id);
                   return (
                     <GuestCard 
@@ -1104,7 +1470,13 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
                       locale={locale}
                       pendingInvite={pendingInvite}
                       onCancelInvite={pendingInvite ? () => handleCancelInvite(pendingInvite.id) : undefined}
-                      onRemove={() => handleRemoveManualGuest(g.id)} 
+                      onRemove={() =>
+                        openRemovalConfirmation({
+                          type: 'manual',
+                          id: g.id,
+                          name: g.name,
+                        })
+                      }
                       onEdit={() => setEditingGuest(g)}
                       onRegenerateAvatar={() => handleRegenerateSingleGuestAvatar(g)}
                       onShare={() => {
@@ -1116,6 +1488,145 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
                   );
                 })}
               </div>
+            </section>
+          )}
+
+          {/* Empty active roster notice when all guests are archived */}
+          {activeTotalCount === 0 && archivedTotalCount > 0 && (
+            <div className="bg-white border border-dashed border-slate-200 rounded-3xl p-8 text-center">
+              <p className="text-base font-black text-slate-800 mb-1">All guests are currently archived</p>
+              <p className="text-xs sm:text-sm text-slate-500">
+                Add a new guest above or restore someone from your archived list below.
+              </p>
+            </div>
+          )}
+
+          {/* Collapsible Archived Guests Section */}
+          {archivedTotalCount > 0 && (
+            <section className="pt-4 border-t border-slate-200/70">
+              <button
+                type="button"
+                onClick={() => setShowArchivedSection((prev) => !prev)}
+                className="flex items-center justify-between w-full px-4 py-3 rounded-2xl bg-white/80 hover:bg-white border border-slate-200/80 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="text-slate-400">
+                    <rect width="20" height="5" x="2" y="3" rx="1" />
+                    <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+                    <path d="M10 12h4" />
+                  </svg>
+                  <span className="text-xs font-black uppercase tracking-widest text-slate-500">
+                    Archived Guests
+                  </span>
+                  <span className="text-xs font-black px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                    {archivedTotalCount}
+                  </span>
+                </div>
+                <span className="text-xs font-bold text-slate-400 flex items-center gap-1">
+                  {showArchivedSection ? 'Hide' : 'Show'}
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    className={`transition-transform ${showArchivedSection ? 'rotate-180' : ''}`}
+                  >
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </span>
+              </button>
+
+              {showArchivedSection && (
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-4">
+                  {archivedManualGuests.map((g) => {
+                    const usage = guestUsageMap[g.id] || [];
+                    const rawDisplay = g.avatar_url && !g.avatar_url.startsWith('data:image/')
+                      ? resolveDisplayAvatarUrl(g.avatar_url) || g.avatar_url
+                      : '';
+                    const isAi = Boolean(rawDisplay) && !rawDisplay.includes('api.dicebear.com');
+
+                    return (
+                      <div
+                        key={g.id}
+                        className="bg-white/75 border border-slate-200/80 p-4 rounded-2xl flex items-center justify-between gap-3.5"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {rawDisplay ? (
+                            <div className="w-12 h-12 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 grayscale opacity-80">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={rawDisplay}
+                                alt={g.name}
+                                className={isAi ? 'w-full h-full object-cover object-top' : 'w-full h-full object-cover'}
+                              />
+                            </div>
+                          ) : (
+                            <div className="w-12 h-12 rounded-xl bg-slate-200 text-slate-500 font-black flex items-center justify-center shrink-0">
+                              {g.name.charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-sm font-black text-slate-700 truncate">{g.name}</p>
+                            {usage.length > 0 ? (
+                              <p className="text-[11px] font-semibold text-amber-700 truncate">
+                                Used in {usage.map((u) => u.title).join(', ')}
+                              </p>
+                            ) : (
+                              <p className="text-[11px] font-medium text-slate-400">Archived</p>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={restoringGuestId === g.id}
+                          onClick={() => handleRestoreArchivedGuest([g.id])}
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {restoringGuestId === g.id ? 'Restoring...' : 'Restore'}
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {archivedLinkedGuests.map((g) => {
+                    const usage = guestUsageMap[g.id] || [];
+                    return (
+                      <div
+                        key={g.id}
+                        className="bg-white/75 border border-slate-200/80 p-4 rounded-2xl flex items-center justify-between gap-3.5"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-12 h-12 rounded-xl bg-slate-200 text-slate-500 font-black flex items-center justify-center shrink-0">
+                            {g.name.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-black text-slate-700 truncate">{g.name}</p>
+                            {usage.length > 0 ? (
+                              <p className="text-[11px] font-semibold text-amber-700 truncate">
+                                Used in {usage.map((u) => u.title).join(', ')}
+                              </p>
+                            ) : (
+                              <p className="text-[11px] font-medium text-slate-400">Archived Linked Account</p>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={restoringGuestId === g.id}
+                          onClick={() =>
+                            handleRestoreArchivedGuest([g.id, g.connectionId, g.guestUserId])
+                          }
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          {restoringGuestId === g.id ? 'Restoring...' : 'Restore'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           )}
         </div>
@@ -1134,9 +1645,16 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
         onClose={() => { setIsAddModalOpen(false); setEditingGuest(null); }} 
         onSave={handleSaveGuest}
         onDelete={(id) => {
-          handleRemoveManualGuest(id);
+          const targetGuest = guests.find((g) => g.id === id) || editingGuest;
           setIsAddModalOpen(false);
           setEditingGuest(null);
+          if (targetGuest) {
+            openRemovalConfirmation({
+              type: 'manual',
+              id: targetGuest.id,
+              name: targetGuest.name,
+            });
+          }
         }}
         initialData={editingGuest}
       />
@@ -1147,6 +1665,17 @@ export default function GuestsClient({ initialGuests, linkedGuests: initialLinke
         sharingGuest={sharingGuest}
         existingInvite={sharingGuest ? pendingInvites.find(inv => inv.manual_guest_id === sharingGuest.id) : undefined}
         locale={locale}
+      />
+      <ConfirmGuestRemovalModal
+        target={pendingRemoval}
+        isSubmitting={isRemovingOrArchiving}
+        actionError={removalModalError}
+        onClose={() => {
+          setPendingRemoval(null);
+          setRemovalModalError(null);
+        }}
+        onConfirmDelete={handleConfirmDeleteTarget}
+        onConfirmArchive={handleConfirmArchiveTarget}
       />
     </div>
   );

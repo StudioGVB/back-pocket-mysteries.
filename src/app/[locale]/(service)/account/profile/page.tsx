@@ -4,6 +4,8 @@ import { cookies } from 'next/headers';
 import { createClient } from '@/utils/supabase/server';
 import { acceptInvitation } from '@/app/actions/guest-invitations';
 import { getAllCachedMysteries } from '@/lib/live-session-store';
+import { getGuestMysteryUsageMapForUser } from '@/lib/guest-usage';
+import { getArchivedGuestIdSet } from '@/utils/guest-archive';
 import ProfileAndGuestsClient from './ProfileAndGuestsClient';
 
 export const metadata = { title: 'My Roster - Back Pocket Mysteries' };
@@ -190,6 +192,17 @@ async function ProfileContent({
       ? 'Gabriella Blyth'
       : user.email?.split('@')[0] || 'Gabriella Blyth');
 
+  const archivedGuestIds = Array.from(getArchivedGuestIdSet(user, profile));
+  const guestUsageMap = await getGuestMysteryUsageMapForUser(supabase, user, [
+    ...(manualGuests ?? []).map((mg: any) => ({ id: mg.id, name: mg.name })),
+    ...linkedGuests.map((lg: any) => ({
+      id: lg.id,
+      name: lg.name,
+      connectionId: lg.connectionId,
+      guestUserId: lg.guestUserId,
+    })),
+  ]);
+
   return (
     <ProfileAndGuestsClient
       user={{
@@ -200,6 +213,8 @@ async function ProfileContent({
       initialGuests={manualGuests ?? []}
       linkedGuests={linkedGuests}
       pendingInvites={pendingInvites ?? []}
+      initialArchivedGuestIds={archivedGuestIds}
+      initialGuestUsageMap={guestUsageMap}
       locale={locale}
     />
   );

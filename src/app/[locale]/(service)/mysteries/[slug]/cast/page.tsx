@@ -23,6 +23,7 @@ import { checkAndFinalizeGenerationIfDue } from '@/lib/background-mystery-genera
 import { getTierForPlayerCount } from '@/utils/localization';
 import { getCleanCharacterPresentation } from '@/utils/character-display';
 import { isUserAdmin } from '@/utils/admin-auth';
+import { getArchivedGuestIdSet, isGuestArchived } from '@/utils/guest-archive';
 import CustomerCastClient from './CustomerCastClient';
 
 function inferRoleGender(char: any, rawBio: string): 'male' | 'female' | 'adaptable' {
@@ -362,32 +363,48 @@ export default async function CustomerMysteryCastPage({
       isHost: true,
     };
 
+    const archivedGuestIds = getArchivedGuestIdSet(user, hostProfile);
+    const alreadyCastIdsInThisMystery = new Set<string>(
+      ((mystery.characters as any[]) || [])
+        .map((ch: any) => String(ch?.profile_data?.guest_id || '').trim())
+        .filter(Boolean)
+    );
+
     const otherGuests = [
       ...hydratedManualGuests.filter(
         (mg: any) =>
           mg.id !== hostGuest.id &&
-          String(mg.name || '').trim().toLowerCase() !== resolvedHostName.toLowerCase()
+          String(mg.name || '').trim().toLowerCase() !== resolvedHostName.toLowerCase() &&
+          (!isGuestArchived(mg, archivedGuestIds) || alreadyCastIdsInThisMystery.has(String(mg.id)))
       ),
-      ...(connections || []).map((c: any) => ({
-        id: c.guest_user_id,
-        name: linkedGuestNames[c.guest_user_id] || 'Linked Guest',
-        gender:
-          c.profiles?.pronouns === 'he/him'
-            ? 'male'
-            : c.profiles?.pronouns === 'she/her'
-            ? 'female'
-            : 'adaptable',
-        accent: c.profiles?.avatar_config?.accent || 'Australian',
-        eye_color: '',
-        height: '',
-        avatar_url: c.profiles?.avatar_config
-          ? buildAvatarUrl(c.profiles.avatar_config, linkedGuestNames[c.guest_user_id] || 'Guest')
-          : '',
-        traits: c.profiles?.character_preferences || [],
-        bio: c.profiles?.bio || '',
-        isLinked: true,
-        isHost: false,
-      })),
+      ...(connections || [])
+        .filter(
+          (c: any) =>
+            !isGuestArchived(
+              { id: c.id, connectionId: c.id, guestUserId: c.guest_user_id },
+              archivedGuestIds
+            ) || alreadyCastIdsInThisMystery.has(String(c.guest_user_id))
+        )
+        .map((c: any) => ({
+          id: c.guest_user_id,
+          name: linkedGuestNames[c.guest_user_id] || 'Linked Guest',
+          gender:
+            c.profiles?.pronouns === 'he/him'
+              ? 'male'
+              : c.profiles?.pronouns === 'she/her'
+              ? 'female'
+              : 'adaptable',
+          accent: c.profiles?.avatar_config?.accent || 'Australian',
+          eye_color: '',
+          height: '',
+          avatar_url: c.profiles?.avatar_config
+            ? buildAvatarUrl(c.profiles.avatar_config, linkedGuestNames[c.guest_user_id] || 'Guest')
+            : '',
+          traits: c.profiles?.character_preferences || [],
+          bio: c.profiles?.bio || '',
+          isLinked: true,
+          isHost: false,
+        })),
     ];
 
     // Place the Host Profile FIRST (#1) so the host is always visible at the top and auto-selected

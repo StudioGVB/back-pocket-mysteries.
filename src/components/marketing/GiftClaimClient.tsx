@@ -152,12 +152,12 @@ export default function GiftClaimClient({
   // Stage 3: Successfully Claimed!
   if (claimedSuccess) {
     return (
-      <div className="max-w-xl mx-auto bg-white rounded-[2.25rem] border-2 border-emerald-200 p-8 sm:p-10 shadow-xl text-center space-y-6">
-        <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 text-3xl flex items-center justify-center mx-auto">
+      <div className="max-w-xl mx-auto bg-white rounded-[2.25rem] border-2 border-brand-pink/30 p-8 sm:p-10 shadow-xl text-center space-y-6">
+        <div className="w-16 h-16 rounded-full bg-brand-pink/15 text-brand-pink text-3xl flex items-center justify-center mx-auto">
           🎉
         </div>
         <div className="space-y-2">
-          <span className="inline-block px-3.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-widest">
+          <span className="inline-block px-3.5 py-1 rounded-full bg-brand-pink/10 border border-brand-pink/25 text-brand-pink text-[10px] font-black uppercase tracking-widest">
             ✓ Gift Added to Your Account
           </span>
           <h1 className="text-3xl font-black uppercase text-brand-dark">
@@ -237,7 +237,7 @@ export default function GiftClaimClient({
         {/* Status / Claim Action Panel */}
         {!preview.isClaimable ? (
           <div className="rounded-2xl bg-black/50 border border-white/15 p-5 text-center space-y-2">
-            <p className="text-sm font-black uppercase text-amber-300">
+            <p className="text-sm font-black uppercase text-brand-pink">
               {preview.status === 'claimed'
                 ? '✓ This gift has already been claimed!'
                 : '🔒 This gift link is no longer active.'}
@@ -265,7 +265,7 @@ export default function GiftClaimClient({
         ) : (
           <div className="space-y-4 pt-2">
             {!preview.emailMatchesSignedInUser && !needsOtp && (
-              <div className="p-3.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-xs text-amber-200 font-medium">
+              <div className="p-3.5 rounded-xl bg-brand-pink/15 border border-brand-pink/40 text-xs text-white/90 font-medium">
                 You&apos;re signed in as <strong>{preview.signedInUserEmail}</strong>, while this gift was emailed to{' '}
                 <strong>{preview.maskedRecipientEmail}</strong>. We&apos;ll send a quick 6-digit code to confirm it&apos;s yours!
               </div>
@@ -320,7 +320,7 @@ export default function GiftClaimClient({
               type="button"
               onClick={handleClaim}
               disabled={isClaiming || (needsOtp && otpCode.length !== 6)}
-              className="w-full py-4 px-6 rounded-full bg-emerald-400 hover:bg-white disabled:opacity-50 text-brand-dark font-black uppercase tracking-widest text-sm transition-all shadow-xl cursor-pointer"
+              className="w-full py-4 px-6 rounded-full bg-brand-pink hover:bg-white disabled:opacity-50 text-white hover:text-brand-dark font-black uppercase tracking-widest text-sm transition-all shadow-xl cursor-pointer"
             >
               {isClaiming
                 ? 'Adding Gift to Your Account...'

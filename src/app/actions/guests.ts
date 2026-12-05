@@ -2,7 +2,9 @@
 
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { revalidatePath } from 'next/cache';
 import { Database } from '@/types/database';
+import { createClient } from '@/utils/supabase/server';
 import { generateGuestAvatarAction } from '@/app/actions/ai-guests';
 import {
   extractAccentFromAvatarUrl,
@@ -12,6 +14,8 @@ import {
 } from '@/utils/avatar';
 import { getAllCachedMysteries, updateCachedMysteryCharacters } from '@/lib/live-session-store';
 import { splitGuestNameParts } from '@/utils/hydration';
+import { getGuestMysteryUsageMapForUser } from '@/lib/guest-usage';
+import { getArchivedGuestIdSet, type GuestMysteryUsage } from '@/utils/guest-archive';
 
 export async function saveGuestAction(guestData: {
   name: string;
@@ -349,21 +353,200 @@ export async function updateGuestAction(
   }
 }
 
+async function persistArchivedGuestIds(
+  supabase: any,
+  user: any,
+  nextArchivedIds: string[]
+) {
+  const uniqueIds = Array.from(new Set(nextArchivedIds.filter(Boolean)));
+
+  // 1. Persist in profiles.avatar_config (read fresh from DB on every render, zero JWT cache delay)
+  try {
+    const { data: existingProfile } = await supabase
+      .from('profiles')
+      .select('avatar_config')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    const prevConfig =
+      existingProfile?.avatar_config && typeof existingProfile.avatar_config === 'object'
+        ? existingProfile.avatar_config
+        : {};
+
+    await supabase
+      .from('profiles')
+      .update({
+        avatar_config: {
+          ...prevConfig,
+          archived_guest_ids: uniqueIds,
+        },
+      })
+      .eq('id', user.id);
+  } catch (profileErr) {
+    console.error('Non-fatal error persisting archived_guest_ids to profiles:', profileErr);
+  }
+
+  // 2. Also persist in Supabase auth user_metadata for instant access anywhere auth.getUser() is called
+  try {
+    await supabase.auth.updateUser({
+      data: {
+        archived_guest_ids: uniqueIds,
+      },
+    });
+    const g = globalThis as unknown as {
+      __bpmVerifiedUserCache?: Map<string, { user: any; expiresAt: number }>;
+    };
+    g.__bpmVerifiedUserCache?.clear();
+  } catch (metaErr) {
+    console.error('Non-fatal error persisting archived_guest_ids to user_metadata:', metaErr);
+  }
+
+  return uniqueIds;
+}
+
+export async function checkGuestUsageAction(params: {
+  id: string;
+  name?: string | null;
+  connectionId?: string | null;
+  guestUserId?: string | null;
+}): Promise<{ usedInMysteries: GuestMysteryUsage[]; error?: string }> {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return { usedInMysteries: [], error: 'Not authenticated' };
+    }
+
+    const usageMap = await getGuestMysteryUsageMapForUser(supabase, user, [
+      {
+        id: params.id,
+        name: params.name,
+        connectionId: params.connectionId,
+        guestUserId: params.guestUserId,
+      },
+    ]);
+
+    return { usedInMysteries: usageMap[String(params.id)] || [] };
+  } catch (error: any) {
+    console.error('Error checking guest usage:', error);
+    return { usedInMysteries: [], error: error.message || 'Unknown error' };
+  }
+}
+
+export async function archiveGuestAction(guestIdOrIds: string | string[]) {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return { error: 'Not authenticated' };
+    }
+
+    const idsToArchive = (Array.isArray(guestIdOrIds) ? guestIdOrIds : [guestIdOrIds])
+      .map((id) => String(id || '').trim())
+      .filter(Boolean);
+
+    if (idsToArchive.length === 0) {
+      return { error: 'Missing guest ID' };
+    }
+
+    const { data: profile } = await (supabase as any)
+      .from('profiles')
+      .select('avatar_config')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    const currentArchived = getArchivedGuestIdSet(user, profile);
+    idsToArchive.forEach((id) => currentArchived.add(id));
+
+    const nextIds = await persistArchivedGuestIds(
+      supabase,
+      user,
+      Array.from(currentArchived)
+    );
+
+    // Best-effort sync to optional `guests.archived_at` column if migrated
+    try {
+      await (supabase as any)
+        .from('guests')
+        .update({ archived_at: new Date().toISOString() })
+        .in('id', idsToArchive)
+        .eq('user_id', user.id);
+    } catch {
+      // Column may not exist yet in DB; profiles.avatar_config & user_metadata hold the archive state
+    }
+
+    revalidatePath('/[locale]/account/profile', 'page');
+    revalidatePath('/[locale]/account', 'page');
+
+    return { success: true, archivedGuestIds: nextIds };
+  } catch (error: any) {
+    console.error('Unexpected error archiving guest:', error);
+    return { error: error.message || 'Unknown error' };
+  }
+}
+
+export async function unarchiveGuestAction(guestIdOrIds: string | string[]) {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return { error: 'Not authenticated' };
+    }
+
+    const idsToRestore = new Set(
+      (Array.isArray(guestIdOrIds) ? guestIdOrIds : [guestIdOrIds])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    );
+
+    const { data: profile } = await (supabase as any)
+      .from('profiles')
+      .select('avatar_config')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    const currentArchived = getArchivedGuestIdSet(user, profile);
+    idsToRestore.forEach((id) => currentArchived.delete(id));
+
+    const nextIds = await persistArchivedGuestIds(
+      supabase,
+      user,
+      Array.from(currentArchived)
+    );
+
+    // Best-effort sync to optional `guests.archived_at` column if migrated
+    try {
+      await (supabase as any)
+        .from('guests')
+        .update({ archived_at: null })
+        .in('id', Array.from(idsToRestore))
+        .eq('user_id', user.id);
+    } catch {
+      // Ignore if column not migrated yet
+    }
+
+    revalidatePath('/[locale]/account/profile', 'page');
+    revalidatePath('/[locale]/account', 'page');
+
+    return { success: true, archivedGuestIds: nextIds };
+  } catch (error: any) {
+    console.error('Unexpected error restoring guest:', error);
+    return { error: error.message || 'Unknown error' };
+  }
+}
+
 export async function removeGuestAction(id: string) {
   try {
-    const cookieStore = await cookies();
-    const supabase = createServerClient<Database>(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          getAll() {
-            return cookieStore.getAll();
-          },
-          setAll() {},
-        },
-      }
-    );
+    const supabase = await createClient();
 
     const {
       data: { user },
@@ -371,6 +554,28 @@ export async function removeGuestAction(id: string) {
 
     if (!user) {
       return { error: 'Not authenticated' };
+    }
+
+    // Check if this guest is cast in any mystery created/purchased by the host
+    const { data: guestRow } = await supabase
+      .from('guests')
+      .select('id, name')
+      .eq('id', id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    const usageMap = await getGuestMysteryUsageMapForUser(supabase, user, [
+      { id, name: guestRow?.name || null },
+    ]);
+    const usedInMysteries = usageMap[String(id)] || [];
+
+    if (usedInMysteries.length > 0) {
+      const mysteryNames = usedInMysteries.map((m) => m.title).join(', ');
+      return {
+        error: `This guest is used in ${mysteryNames}. Archive them instead so your existing mystery stays intact.`,
+        code: 'USED_IN_MYSTERY' as const,
+        usedInMysteries,
+      };
     }
 
     const { error } = await supabase
@@ -383,6 +588,25 @@ export async function removeGuestAction(id: string) {
       console.error('Error removing guest:', error);
       return { error: error.message };
     }
+
+    // Clean up archived_guest_ids if this ID was previously archived
+    try {
+      const { data: profile } = await (supabase as any)
+        .from('profiles')
+        .select('avatar_config')
+        .eq('id', user.id)
+        .maybeSingle();
+      const currentArchived = getArchivedGuestIdSet(user, profile);
+      if (currentArchived.has(String(id))) {
+        currentArchived.delete(String(id));
+        await persistArchivedGuestIds(supabase, user, Array.from(currentArchived));
+      }
+    } catch {
+      // non-fatal
+    }
+
+    revalidatePath('/[locale]/account/profile', 'page');
+    revalidatePath('/[locale]/account', 'page');
 
     return { success: true };
   } catch (error: any) {

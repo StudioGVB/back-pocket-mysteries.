@@ -2,6 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/utils/supabase/server';
 import { getPublishedMysteries } from '@/services/mysteries';
+import { getArchivedGuestIdSet, isGuestArchived } from '@/utils/guest-archive';
 import DashboardClient from './DashboardClient';
 
 export default async function AccountDashboardPage({
@@ -17,24 +18,24 @@ export default async function AccountDashboardPage({
     redirect(`/${locale}/login`);
   }
 
-  // Run all 5 dashboard queries in parallel instead of sequentially
+  // Run dashboard queries in parallel
   const [
-    { count: guestCount },
-    { data: guests },
+    { data: profile },
+    { data: allUserGuests },
     { count: orderCount },
     publishedMysteries,
     { data: allSales },
   ] = await Promise.all([
-    supabase
-      .from('guests')
-      .select('*', { count: 'exact', head: true })
-      .eq('user_id', user.id),
+    (supabase as any)
+      .from('profiles')
+      .select('avatar_config')
+      .eq('id', user.id)
+      .maybeSingle(),
     supabase
       .from('guests')
       .select('id, name, gender, avatar_url, traits')
       .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(8),
+      .order('created_at', { ascending: false }),
     supabase
       .from('orders')
       .select('*', { count: 'exact', head: true })
@@ -45,6 +46,13 @@ export default async function AccountDashboardPage({
       .select('mystery_id')
       .eq('status', 'succeeded'),
   ]);
+
+  const archivedGuestIds = getArchivedGuestIdSet(user, profile);
+  const activeGuests = (allUserGuests ?? []).filter(
+    (g: any) => !isGuestArchived(g, archivedGuestIds)
+  );
+  const guestCount = activeGuests.length;
+  const guests = activeGuests.slice(0, 8);
 
   const salesCountMap = (allSales ?? []).reduce<Record<string, number>>((acc, sale: any) => {
     if (sale.mystery_id) {
@@ -64,9 +72,9 @@ export default async function AccountDashboardPage({
         email: user.email ?? '',
         emailVerified: !!user.email_confirmed_at,
       }}
-      guestCount={guestCount ?? 0}
+      guestCount={guestCount}
       orderCount={orderCount ?? 0}
-      guests={(guests ?? []).map(g => ({ ...g, gender: g.gender ?? undefined, avatar_url: g.avatar_url ?? undefined, traits: g.traits ?? undefined }))}
+      guests={guests.map((g: any) => ({ ...g, gender: g.gender ?? undefined, avatar_url: g.avatar_url ?? undefined, traits: g.traits ?? undefined }))}
       popularMysteries={popularMysteries}
       locale={locale}
     />

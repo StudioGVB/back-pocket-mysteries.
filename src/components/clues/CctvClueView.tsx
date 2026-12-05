@@ -15,13 +15,13 @@ function resolveCctvImageUrl(clue: {
 }): string | null {
   if (clue.static_image_url) return clue.static_image_url;
   const combined = `${clue.title || ''} ${clue.description || ''}`.toLowerCase();
-  if (combined.includes('4875') || combined.includes('behind closed doors')) {
+  if (combined.includes('4875') && combined.includes('behind closed doors')) {
     return '/clues/doa/cctv-r1-embrace.jpg';
   }
-  if (combined.includes('5:38') || combined.includes('hooded figure')) {
+  if (combined.includes('5:38') && combined.includes('hooded figure')) {
     return '/clues/doa/cctv-r2-hooded-table.jpg';
   }
-  if (combined.includes('5:52') || combined.includes('face-to-face confrontation')) {
+  if (combined.includes('5:52') && combined.includes('face-to-face confrontation')) {
     return '/clues/doa/cctv-r3-confrontation.jpg';
   }
   return null;

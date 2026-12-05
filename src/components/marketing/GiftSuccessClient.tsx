@@ -164,7 +164,7 @@ export default function GiftSuccessClient({
       <div className="print:hidden bg-white rounded-3xl border-2 border-gray-100 p-6 sm:p-8 shadow-sm space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-widest mb-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-pink/10 border border-brand-pink/25 text-brand-pink text-[10px] font-black uppercase tracking-widest mb-2">
               ✓ Payment Confirmed &amp; Held Safely in Escrow
             </span>
             <h1 className="text-2xl sm:text-3xl font-black uppercase text-brand-dark">

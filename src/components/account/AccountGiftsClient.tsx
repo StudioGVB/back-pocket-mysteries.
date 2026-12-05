@@ -150,7 +150,7 @@ export default function AccountGiftsClient({
       </div>
 
       {statusBanner && (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+        <div className="p-4 rounded-2xl bg-brand-pink/10 border border-brand-pink/25 text-brand-dark text-xs font-bold">
           {statusBanner}
         </div>
       )}
@@ -167,7 +167,7 @@ export default function AccountGiftsClient({
             <span className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
               My Spendable Gift Wallet
             </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase">
+            <span className="px-2.5 py-0.5 rounded-full bg-brand-pink/20 text-brand-pink text-[10px] font-black uppercase">
               Auto-Applies at Checkout
             </span>
           </div>
@@ -195,7 +195,7 @@ export default function AccountGiftsClient({
               <p className="text-[10px] font-black uppercase tracking-widest text-white/60">
                 Gift Store Credit Balance
               </p>
-              <p className="text-3xl font-black mt-1 text-emerald-300">
+              <p className="text-3xl font-black mt-1 text-brand-pink">
                 £{giftCreditBalanceGbp.toFixed(2)}
               </p>
               <p className="text-[11px] text-white/70 mt-0.5">
@@ -417,10 +417,10 @@ export default function AccountGiftsClient({
               return (
                 <div
                   key={gift.id}
-                  className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 flex flex-wrap items-center justify-between gap-3"
+                  className="p-4 rounded-2xl bg-[#faf5fc] border border-brand-pink/25 flex flex-wrap items-center justify-between gap-3"
                 >
                   <div>
-                    <p className="text-xs font-black uppercase text-emerald-800">
+                    <p className="text-xs font-black uppercase text-brand-pink">
                       {theme.emoji} Gifted by {gift.purchaser_name}
                     </p>
                     <p className="text-sm font-black text-brand-dark">{gift.giftLabel}</p>
@@ -428,7 +428,7 @@ export default function AccountGiftsClient({
                       <p className="text-xs text-slate-600 italic mt-0.5">&ldquo;{gift.custom_message}&rdquo;</p>
                     )}
                   </div>
-                  <span className="px-3 py-1 rounded-full bg-emerald-200/70 text-emerald-900 text-[10px] font-black uppercase">
+                  <span className="px-3 py-1 rounded-full bg-brand-pink/15 text-brand-pink text-[10px] font-black uppercase">
                     ✓ Added to Wallet
                   </span>
                 </div>

@@ -58,7 +58,7 @@ export default async function MarketingLayout(props: {
             <Link href={`/${locale}/how-it-works`} className="hover:text-brand-pink transition-all whitespace-nowrap">{dict.common.howItWorks}</Link>
             <Link href={`/${locale}/themes`} className="hover:text-brand-pink transition-all whitespace-nowrap">{dict.common.themes}</Link>
             <Link href={`/${locale}/pricing`} className="hover:text-brand-pink transition-all whitespace-nowrap">{dict.common.pricing}</Link>
-            <Link href={`/${locale}/gift`} className="text-emerald-700 hover:text-brand-pink transition-all whitespace-nowrap">🎄 Gift</Link>
+            <Link href={`/${locale}/gift`} className="text-brand-pink hover:text-brand-dark transition-all whitespace-nowrap">🎁 Gift</Link>
             <Link href={`/${locale}/faq`} className="hover:text-brand-pink transition-all whitespace-nowrap">{dict.common.faq}</Link>
             <Link href={`/${locale}/contact`} className="hover:text-brand-pink transition-all whitespace-nowrap">{dict.common.contact}</Link>
             <Link
@@ -111,8 +111,8 @@ export default async function MarketingLayout(props: {
             <div>
               <h4 className="font-black text-white mb-8 uppercase tracking-[0.2em] text-[10px]">{dict.common.product}</h4>
               <ul className="space-y-4 text-sm font-bold text-gray-400">
-                <li><Link href={`/${locale}/gift`} className="text-emerald-400 hover:text-white transition-colors">🎄 Gift a Murder Mystery</Link></li>
-                <li><Link href={`/${locale}/gift/claim`} className="text-amber-300 hover:text-white transition-colors">🎟️ Claim a Gift Code</Link></li>
+                <li><Link href={`/${locale}/gift`} className="text-brand-pink hover:text-white transition-colors">🎁 Gift a Murder Mystery</Link></li>
+                <li><Link href={`/${locale}/gift/claim`} className="text-white/90 hover:text-brand-pink transition-colors">🎟️ Claim a Gift Code</Link></li>
                 <li><Link href={`/${locale}/custom-murder-mystery`} className="text-brand-pink hover:text-white transition-colors">Custom Murder Mystery</Link></li>
                 <li><Link href={`/${locale}/play-online`} className="text-sky-400 hover:text-white transition-colors">🌍 Play Online (Zoom &amp; FaceTime)</Link></li>
                 <li><Link href={`/${locale}/free-murder-mystery-game`} className="text-white hover:text-brand-pink transition-colors">🎁 Free Murder Mystery Game</Link></li>

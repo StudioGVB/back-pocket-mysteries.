@@ -88,15 +88,53 @@ export function AudioClueView({
   }, [rawTranscript, rawTitle, clue.voice_region, clue.internal_notes, characters]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const instanceIdRef = useRef<string>(
+    `audio-${clue.id || 'clue'}-${Math.random().toString(36).slice(2, 8)}`
+  );
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState<number>(0);
+  const [playbackRate, setPlaybackRate] = useState<1 | 1.25 | 1.5>(1);
   const [eqTick, setEqTick] = useState(0);
 
   // Keep transcript drawer open by default when not in compact mode or when no audio is cached yet
   const [showTranscript, setShowTranscript] = useState<boolean>(
     !hasAudio || !compact
   );
+
+  // Pause this audio player whenever another voice note starts or user navigates clues/tabs
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOtherPlay = (e: Event) => {
+      const detail = (e as CustomEvent<{ id?: string }>).detail;
+      if (detail?.id && detail.id === instanceIdRef.current) return;
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+      }
+    };
+    const handlePauseAll = () => {
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+      }
+    };
+    window.addEventListener('bpm-audio-play', handleOtherPlay);
+    window.addEventListener('bpm-audio-pause-all', handlePauseAll);
+    return () => {
+      window.removeEventListener('bpm-audio-play', handleOtherPlay);
+      window.removeEventListener('bpm-audio-pause-all', handlePauseAll);
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, localAudioUrl]);
 
   const durationMatch =
     rawTranscript.match(/Recording Duration:\s*(\d+(?:\.\d+)?)\s*s/i) ||
@@ -121,6 +159,14 @@ export function AudioClueView({
       const timer = setTimeout(() => {
         const el = audioRef.current;
         if (el) {
+          el.playbackRate = playbackRate;
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('bpm-audio-play', {
+                detail: { id: instanceIdRef.current },
+              })
+            );
+          }
           el.play()
             .then(() => setIsPlaying(true))
             .catch((err) => {
@@ -131,7 +177,7 @@ export function AudioClueView({
       }, 80);
       return () => clearTimeout(timer);
     }
-  }, [localAudioUrl]);
+  }, [localAudioUrl, playbackRate]);
 
   // Animate CSS waveform equalizer bars while playing
   useEffect(() => {
@@ -157,6 +203,14 @@ export function AudioClueView({
         return;
       } else {
         try {
+          el.playbackRate = playbackRate;
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('bpm-audio-play', {
+                detail: { id: instanceIdRef.current },
+              })
+            );
+          }
           await el.play();
           setIsPlaying(true);
           return;
@@ -195,6 +249,20 @@ export function AudioClueView({
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleRewind5s = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const el = audioRef.current;
+    if (!el || !hasAudio) return;
+    const nextTime = Math.max(0, el.currentTime - 5);
+    el.currentTime = nextTime;
+    setCurrentTime(nextTime);
+  };
+
+  const handleCycleSpeed = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setPlaybackRate((prev) => (prev === 1 ? 1.25 : prev === 1.25 ? 1.5 : 1));
   };
 
   const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -579,8 +647,36 @@ export function AudioClueView({
             />
           </div>
 
+          {/* Quick Rewind & Playback Speed Controls */}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={handleRewind5s}
+              disabled={!hasAudio || currentTime <= 0}
+              aria-label="Rewind 5 seconds"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700/80 text-[10px] font-mono font-bold text-slate-200 transition-colors cursor-pointer"
+            >
+              <span>↺</span>
+              <span>5s</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCycleSpeed}
+              aria-label={`Playback speed ${playbackRate}x`}
+              title="Tap to change playback speed (1× / 1.25× / 1.5×)"
+              className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-black transition-colors cursor-pointer ${
+                playbackRate !== 1
+                  ? 'bg-blue-500/20 border-blue-400/50 text-blue-300'
+                  : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700/80 text-slate-300'
+              }`}
+            >
+              {playbackRate}×
+            </button>
+          </div>
+
           {genError && (
-            <div className="text-[10px] font-semibold text-rose-400 pt-1">
+            <div className="text-[11px] font-semibold text-rose-400 pt-1">
               ⚠️ {genError}
             </div>
           )}

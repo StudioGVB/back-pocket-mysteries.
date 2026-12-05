@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import ProfileClient from './ProfileClient';
 import GuestsClient from '../guests/GuestsClient';
 import { ProfileCard } from '@/components/account/ProfileCard';
+import type { GuestMysteryUsage } from '@/utils/guest-archive';
 
 interface ProfileAndGuestsClientProps {
   user: { name: string; email: string };
@@ -11,6 +12,8 @@ interface ProfileAndGuestsClientProps {
   initialGuests: any[];
   linkedGuests: any[];
   pendingInvites: any[];
+  initialArchivedGuestIds?: string[];
+  initialGuestUsageMap?: Record<string, GuestMysteryUsage[]>;
   locale: string;
 }
 
@@ -20,6 +23,8 @@ export default function ProfileAndGuestsClient({
   initialGuests,
   linkedGuests,
   pendingInvites,
+  initialArchivedGuestIds = [],
+  initialGuestUsageMap = {},
   locale
 }: ProfileAndGuestsClientProps) {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -58,6 +63,8 @@ export default function ProfileAndGuestsClient({
         initialGuests={initialGuests}
         linkedGuests={linkedGuests}
         pendingInvites={pendingInvites}
+        initialArchivedGuestIds={initialArchivedGuestIds}
+        initialGuestUsageMap={initialGuestUsageMap}
         locale={locale}
       />
 

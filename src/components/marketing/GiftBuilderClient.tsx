@@ -450,8 +450,8 @@ export default function GiftBuilderClient({
                     }}
                     className={`px-3 py-1 rounded-full text-[11px] font-black transition-all cursor-pointer ${
                       scheduledDate === christmasDate
-                        ? 'bg-emerald-700 text-white'
-                        : 'bg-white border border-gray-200 text-brand-dark hover:border-emerald-600'
+                        ? 'bg-brand-pink text-white shadow-sm'
+                        : 'bg-white border border-gray-200 text-brand-dark hover:border-brand-pink'
                     }`}
                   >
                     🎄 Christmas Day (Dec 25)
@@ -535,7 +535,7 @@ export default function GiftBuilderClient({
 
           {/* Live Themed Gift Card */}
           <div
-            className={`rounded-2xl bg-gradient-to-br ${theme.cardGradient} text-white p-6 border-2 border-white/15 shadow-2xl space-y-5`}
+            className={`rounded-2xl bg-gradient-to-br ${theme.cardGradient} text-white p-6 border-2 border-brand-pink/50 shadow-2xl space-y-5`}
           >
             <div className="flex items-center justify-between gap-2">
               <span
@@ -591,23 +591,23 @@ export default function GiftBuilderClient({
           </div>
 
           {/* Escrow & Security Guarantee Card */}
-          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-2">
-            <p className="text-[11px] font-black uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-              <span>🔒</span>
+          <div className="rounded-2xl bg-[#faf5fc] border-2 border-brand-pink/20 p-4 space-y-2">
+            <p className="text-[11px] font-black uppercase tracking-wider text-brand-dark flex items-center gap-1.5">
+              <span className="text-brand-pink">🔒</span>
               <span>100% Protected Gift Escrow</span>
             </p>
-            <ul className="text-xs text-emerald-900/80 space-y-1.5 font-medium">
+            <ul className="text-xs text-brand-dark/80 space-y-1.5 font-medium">
               <li>
-                ✓ <strong>Tracked under your account until claimed:</strong> Never lose track of an unclaimed gift.
+                <span className="text-brand-pink font-black">✓</span> <strong>Tracked under your account until claimed:</strong> Never lose track of an unclaimed gift.
               </li>
               <li>
-                ✓ <strong>Fix typos anytime:</strong> Change the recipient&apos;s email or delivery date before they open it (old link auto-revokes!).
+                <span className="text-brand-pink font-black">✓</span> <strong>Fix typos anytime:</strong> Change the recipient&apos;s email or delivery date before they open it (old link auto-revokes!).
               </li>
               <li>
-                ✓ <strong>Printable Keepsake Card included:</strong> Print a physical card with a QR code right after checkout for under the tree.
+                <span className="text-brand-pink font-black">✓</span> <strong>Printable Keepsake Card included:</strong> Print a physical card with a QR code right after checkout for under the tree.
               </li>
               <li>
-                ✓ <strong>Cryptographic 256-bit single-use tokens:</strong> Email-verified &amp; impossible to hack or double-redeem.
+                <span className="text-brand-pink font-black">✓</span> <strong>Cryptographic 256-bit single-use tokens:</strong> Email-verified &amp; impossible to hack or double-redeem.
               </li>
             </ul>
           </div>
