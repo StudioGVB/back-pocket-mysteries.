@@ -13,6 +13,7 @@ import {
   getGiftReceiptAndPrintableCardAction,
   updateUnclaimedGiftAction,
 } from '@/app/actions/gifts';
+import BespokeGiftCard from '@/components/marketing/BespokeGiftCard';
 
 interface VoucherReceiptData {
   id: string;
@@ -339,79 +340,22 @@ export default function GiftSuccessClient({
         )}
       </div>
 
-      {/* PRINTABLE KEEPSAKE GIFT CARD (Looks gorgeous printed on A4/Letter or folded into a Christmas Card!) */}
-      <div
-        className={`rounded-[2rem] bg-gradient-to-br ${theme.cardGradient} text-white p-8 sm:p-10 border-4 border-brand-pink shadow-2xl space-y-6`}
-      >
-        <div className="flex items-center justify-between gap-4 border-b border-white/15 pb-4">
-          <div>
-            <span
-              className="inline-block px-3.5 py-1 rounded-full text-[11px] font-black uppercase tracking-widest"
-              style={{ backgroundColor: theme.emailBadgeBg, color: theme.emailBadgeText }}
-            >
-              {theme.emoji} {theme.badge}
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-tight mt-2">
-              {theme.headline}
-            </h2>
-          </div>
-          <div className="text-right hidden sm:block">
-            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
-              Back Pocket Mysteries
-            </p>
-            <p className="text-xs text-white/70 font-bold">Official Gift Pass</p>
-          </div>
-        </div>
-
-        <div className="grid sm:grid-cols-12 gap-6 items-center">
-          <div className="sm:col-span-8 space-y-4">
-            <p className="text-sm font-bold text-white/80">
-              To: <strong className="text-white text-base">{voucher.recipientName}</strong> · From:{' '}
-              <strong className="text-white text-base">{voucher.purchaserName}</strong>
-            </p>
-            <div className="rounded-2xl bg-black/45 border border-brand-pink/50 p-4">
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
-                You&apos;ve Been Gifted
-              </p>
-              <p className="text-xl font-black text-white mt-0.5">{voucher.giftLabel}</p>
-              <p className="text-xs text-white/70 mt-1">
-                Pick any murder mystery theme, customise with your real friends&apos; names, AI suspect portraits &amp; voice clues — never expires.
-              </p>
-            </div>
-            {voucher.customMessage && (
-              <div className="rounded-xl bg-white/10 border-l-4 border-brand-pink p-4">
-                <p className="text-sm text-white italic leading-relaxed">
-                  &ldquo;{voucher.customMessage}&rdquo;
-                </p>
-              </div>
-            )}
-          </div>
-
-          <div className="sm:col-span-4 flex flex-col items-center justify-center bg-white rounded-2xl p-4 text-brand-dark text-center space-y-2">
-            {qrUrl ? (
-              <>
-                <img src={qrUrl} alt="Scan to unwrap gift" className="w-32 h-32 rounded-lg" />
-                <p className="text-[10px] font-black uppercase tracking-widest text-brand-pink">
-                  Scan to Unwrap
-                </p>
-                {voucher.printableBackupCode && (
-                  <p className="text-xs font-mono font-black bg-gray-100 px-2.5 py-1 rounded-md">
-                    {voucher.printableBackupCode}
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                <p className="text-3xl">✉️</p>
-                <p className="text-xs font-black uppercase">Check Your Inbox!</p>
-                <p className="text-[11px] text-gray-500">
-                  Your private claim link was emailed securely to {voucher.recipientEmail}.
-                </p>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
+      {/* PRINTABLE KEEPSAKE GIFT CARD */}
+      <BespokeGiftCard
+        occasionTheme={voucher.occasionTheme}
+        recipientName={voucher.recipientName}
+        purchaserName={voucher.purchaserName}
+        giftHeadlineValue={voucher.giftLabel}
+        customMessage={voucher.customMessage}
+        deliveryLabel={
+          voucher.deliveryMode === 'instant'
+            ? 'Sent immediately'
+            : voucher.scheduledSendAt.slice(0, 10)
+        }
+        maskedEmail={voucher.recipientEmail}
+        qrUrl={qrUrl}
+        backupCode={voucher.printableBackupCode}
+      />
     </div>
   );
 }

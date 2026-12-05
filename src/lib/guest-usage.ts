@@ -166,8 +166,12 @@ export async function getGuestMysteryUsageMapForUser(
     for (const m of cachedMysteries || []) {
       if (!m?.id) continue;
       const mId = String(m.id);
+      const sess = getStoredGameSession(mId);
       const belongsToUser =
-        m.created_by === user.id || paidIds.has(mId);
+        m.created_by === user.id ||
+        paidIds.has(mId) ||
+        sess?.hostUserId === user.id ||
+        sess?.paidByUserId === user.id;
       if (!belongsToUser) continue;
 
       inspectCharactersForMystery(
