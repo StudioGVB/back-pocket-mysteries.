@@ -1791,7 +1791,9 @@ export async function executeSingleQaRun(
         cachedVisualCritics?.[clue.id]
       : undefined;
 
-    if (isRenderedPhotoClue && !packSpecificImageUrl) {
+    const visualsExpectedInThisRun = mode === 'full_visual' || Boolean(resolvedAssets);
+
+    if (isRenderedPhotoClue && !packSpecificImageUrl && visualsExpectedInThisRun) {
       issues.push({
         severity: 'warning',
         code: 'MISSING_VISUAL_ASSET',
@@ -1877,10 +1879,17 @@ export async function executeSingleQaRun(
     }
 
     // Check 5: Format structure validation
+    // In quick `smart` mode, cast-depicting photo clues intentionally wait for on-demand visual generation
+    // (never falling back to personal-friend DB photos), so validate prompt readiness instead of penalizing null image.
+    const imageUrlForFormatCheck =
+      packSpecificImageUrl ||
+      (!visualsExpectedInThisRun && isRenderedPhotoClue && hydratedPrompt.trim().length > 10
+        ? 'pending-qa-visual'
+        : null);
     const formatParseValid = validateStructuredClueFormat(
       fmt,
       hydratedDescription,
-      packSpecificImageUrl,
+      imageUrlForFormatCheck,
       clue.audio_url
     );
     if (!formatParseValid) {
@@ -2043,6 +2052,7 @@ export async function executeSingleQaRun(
   const missingPhotoCluesCount = evaluatedClues.filter(
     (c) => (c.format === 'physical_prop' || c.format === 'cctv') && !c.staticImageUrl
   ).length;
+  const visualsExpectedForScoring = mode === 'full_visual' || Boolean(resolvedAssets);
   const visualPromptScore = Math.max(
     0,
     (visualEvaluated.length > 0
@@ -2053,7 +2063,7 @@ export async function executeSingleQaRun(
       : leakCount > 0
       ? 70
       : 100 - warningIssuesCount * 3) -
-      missingPhotoCluesCount * 15
+      (visualsExpectedForScoring ? missingPhotoCluesCount * 15 : 0)
   );
 
   const clueTagAccuracyPct = Math.round((correctTagsCount / totalClues) * 100);
