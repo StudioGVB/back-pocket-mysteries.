@@ -12,6 +12,11 @@ import {
 } from '@/utils/hydration';
 import { inferClueFormat } from '@/utils/clue-format';
 import { formatDate } from '@/utils/date';
+import { loadPackQaAuditFromSupabase } from '@/lib/pack-qa-persistence';
+import {
+  extractClueVerificationStamp,
+  runDeterministicPackAudit,
+} from '@/utils/clue-verification';
 import AdminPackQaInspectorClient from './AdminPackQaInspectorClient';
 
 export const unstable_instant = false;
@@ -79,17 +84,18 @@ export default async function AdminTransactionMysteryInspectPage({
     customerProfile = pRow;
   }
 
-  // Fetch characters & clues
-  const { data: dbCharacters } = await supabase
-    .from('characters')
-    .select('*')
-    .eq('mystery_id', mysteryId);
-
-  const { data: dbClues } = await supabase
-    .from('clues')
-    .select('*')
-    .eq('mystery_id', mysteryId)
-    .order('round_number', { ascending: true });
+  // Fetch characters, clues, plot beats & durable QA audit from Supabase
+  const [{ data: dbCharacters }, { data: dbClues }, { data: dbPlotBeats }, persistedAudit] =
+    await Promise.all([
+      supabase.from('characters').select('*').eq('mystery_id', mysteryId),
+      supabase
+        .from('clues')
+        .select('*')
+        .eq('mystery_id', mysteryId)
+        .order('round_number', { ascending: true }),
+      supabase.from('plot_beats').select('*').eq('mystery_id', mysteryId),
+      loadPackQaAuditFromSupabase(mysteryId, supabase),
+    ]);
 
   const rawCharacters: any[] =
     dbCharacters && dbCharacters.length > 0
@@ -98,6 +104,9 @@ export default async function AdminTransactionMysteryInspectPage({
 
   const rawClues: any[] =
     dbClues && dbClues.length > 0 ? dbClues : cachedMystery?.clues || [];
+
+  const rawPlotBeats: any[] =
+    dbPlotBeats && dbPlotBeats.length > 0 ? dbPlotBeats : cachedMystery?.plot_beats || [];
 
   // Hydrate characters with owner's guest roster if available
   let guestRoster: any[] = [];
@@ -211,8 +220,20 @@ export default async function AdminTransactionMysteryInspectPage({
       audioUrl,
       hydratedDescription,
       generationPrompt: c.generation_prompt || null,
+      verificationStamp: extractClueVerificationStamp(c.internal_notes),
     };
   });
+
+  const liveDeterministicAudit = runDeterministicPackAudit({
+    mystery,
+    characters: hydratedCharacters,
+    clues: rawClues,
+    plotBeats: rawPlotBeats,
+  });
+
+  const resolvedQaReport = persistedAudit?.qaReport || liveSession?.qaReport || null;
+  const resolvedDeterministicAudit =
+    liveDeterministicAudit || persistedAudit?.deterministicAudit || null;
 
   const rawAmount = (orderRow as any)?.amount ?? 19;
   const currency = (orderRow as any)?.currency || 'GBP';
@@ -256,7 +277,8 @@ export default async function AdminTransactionMysteryInspectPage({
         generationStatus: liveSession?.generationStatus || 'ready',
         generationProgress: liveSession?.generationProgress ?? 100,
       }}
-      initialQaReport={liveSession?.qaReport || null}
+      initialQaReport={resolvedQaReport}
+      initialDeterministicAudit={resolvedDeterministicAudit}
       characters={inspectCharacters}
       clues={inspectClues}
     />

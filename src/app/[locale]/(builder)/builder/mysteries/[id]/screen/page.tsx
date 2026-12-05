@@ -9,6 +9,7 @@ import { getAllCachedMysteries } from '@/lib/live-session-store';
 import { getStaticMockGuests } from '@/utils/mock-guests';
 import { resolveDisplayAvatarUrl } from '@/utils/avatar';
 import { generateGuestAvatarAction } from '@/app/actions/ai-guests';
+import { loadPackQaAuditFromSupabase } from '@/lib/pack-qa-persistence';
 import { PackScreenerClient, FriendRosterItem } from './_components/PackScreenerClient';
 
 function hasValidAiHeadshot(avatarUrl?: string | null): boolean {
@@ -59,11 +60,13 @@ export default async function ScreenMysteryPackPage({
     mystery,
     relationships,
     subplots,
+    persistedAudit,
   ] = await Promise.all([
     supabase.auth.getUser(),
     getMysteryById(id),
     getRelationshipsByMysteryId(id),
     getSubplotsByMysteryId(id),
+    loadPackQaAuditFromSupabase(id, supabase),
   ]);
 
   if (!mystery) return null;
@@ -166,6 +169,7 @@ export default async function ScreenMysteryPackPage({
         relationships={relationships || []}
         subplots={subplots || []}
         friendRoster={friendRoster}
+        initialQaReport={persistedAudit?.qaReport || null}
       />
     </div>
   );

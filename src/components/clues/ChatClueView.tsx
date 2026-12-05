@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { parseChatClue, stripCustomerFacingTitle } from '@/utils/clue-format';
+import { buildCharacterAvatarIndex } from '@/utils/clue-speaker-avatar';
 
 export interface ClueViewProps {
   clue: {
@@ -28,6 +29,7 @@ export function ChatClueView({
   clue,
   hydratedTitle,
   hydratedDescription,
+  characters = [],
   compact = false,
   showImage = true,
 }: ClueViewProps) {
@@ -36,6 +38,11 @@ export function ChatClueView({
   const rawText = hydratedDescription ?? clue.description ?? '';
   const parsed = parseChatClue(title, rawText);
   const displayHeaderTitle = parsed.headerTitle || title || '🔒 Unknown Number';
+
+  const lookupSpeakerAvatar = useMemo(
+    () => buildCharacterAvatarIndex(characters),
+    [characters]
+  );
 
   return (
     <div className="w-full rounded-2xl overflow-hidden bg-[#0b101b] border border-slate-800/90 text-slate-100 shadow-xl font-sans">
@@ -50,16 +57,26 @@ export function ChatClueView({
                 p === '?'
                   ? '?'
                   : cleaned || (emojiMatch ? emojiMatch[0] : '?');
+              const av = p !== '?' ? lookupSpeakerAvatar(p) : null;
               return (
                 <div
                   key={i}
-                  className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-black border border-slate-900 shadow-sm ${
+                  className={`w-7 h-7 rounded-full overflow-hidden flex items-center justify-center text-[10px] font-black border border-slate-900 shadow-sm ${
                     i === 0
                       ? 'bg-slate-700 text-slate-200'
                       : 'bg-emerald-600 text-white'
                   }`}
                 >
-                  {initials}
+                  {av?.photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={av.photoUrl}
+                      alt={p}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    initials
+                  )}
                 </div>
               );
             })}
@@ -101,6 +118,9 @@ export function ChatClueView({
           const showSenderLabel = !/^(sender|unknown|me|you|self|outgoing)$/i.test(
             bubble.sender.trim()
           );
+          const senderAvatar = showSenderLabel
+            ? lookupSpeakerAvatar(bubble.sender)
+            : null;
 
           return (
             <div
@@ -109,16 +129,25 @@ export function ChatClueView({
                 bubble.isPrimary ? 'flex-row-reverse' : 'flex-row'
               }`}
             >
-              {/* Sender Initial Avatar Pill */}
+              {/* Sender Character Portrait / Initials Fallback */}
               <div
-                className={`w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-black shrink-0 shadow-md ${
+                className={`w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-[10px] font-black shrink-0 shadow-md ${
                   bubble.isPrimary
-                    ? 'bg-emerald-600 text-white border border-emerald-400/30'
-                    : 'bg-slate-800 text-slate-300 border border-slate-700'
+                    ? 'bg-emerald-600 text-white border-2 border-emerald-400/50'
+                    : 'bg-slate-800 text-slate-300 border-2 border-slate-700'
                 }`}
                 title={showSenderLabel ? bubble.sender : 'Message'}
               >
-                {bubble.initials}
+                {senderAvatar?.photoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={senderAvatar.photoUrl}
+                    alt={bubble.sender}
+                    className="w-full h-full object-cover object-top"
+                  />
+                ) : (
+                  bubble.initials
+                )}
               </div>
 
               {/* Bubble + Metadata */}

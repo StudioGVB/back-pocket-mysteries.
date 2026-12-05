@@ -1761,6 +1761,7 @@ export function PlayroomClient({
       clue,
       hydratedTitle,
       hydratedDescription: hydratedDesc,
+      characters,
       compact,
       showImage: true,
     };

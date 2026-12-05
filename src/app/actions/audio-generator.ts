@@ -28,10 +28,14 @@ import { extractAccentFromAvatarUrl, extractAgeFromAvatarUrl } from '@/utils/ava
 import { isUserAdmin, requireAdmin } from '@/utils/admin-auth';
 import { getCachedMysterySnapshot, getAllCachedMysteries } from '@/lib/live-session-store';
 import {
+  AuditTrailEntry,
   ClueVerificationStamp,
   embedClueVerificationStamp,
   extractClueVerificationStamp,
+  resolveStampStatus,
+  runDeterministicClueChecks,
 } from '@/utils/clue-verification';
+import { getCharacterDisplayName, getCharacterRoleTitle } from '@/utils/hydration';
 import {
   verifyAndHealClueText,
   verifyGeneratedAudioMp3WithGemini,
@@ -295,19 +299,65 @@ export async function generateAudioClueAction({
       };
     }
 
-    // Collect distinct speakers and verify their gender & accent lock against the cast roster
+    // MULTI-SPEAKER VOICE CONTRAST LOCK:
+    // Ensure NO two distinct characters in the same recording share the exact same ElevenLabs voiceId
+    const allVoiceProfiles = Object.values(VOICE_PROFILES);
+    const speakerToVoiceProfile = new Map<string, (typeof allVoiceProfiles)[number]>();
+    const claimedVoiceIds = new Set<string>();
+
+    for (const line of parsedLines) {
+      const speakerLabel = line.speaker || line.displaySpeaker || line.rawSpeaker || 'Speaker';
+      const key = speakerLabel.trim().toLowerCase();
+
+      if (!speakerToVoiceProfile.has(key)) {
+        let chosen = line.voiceProfile;
+        if (claimedVoiceIds.has(chosen.id)) {
+          const targetGender = chosen.gender;
+          const targetAccent = (chosen as any).accent || resolvedRegion;
+          const contrasting =
+            allVoiceProfiles.find(
+              (vp) =>
+                !claimedVoiceIds.has(vp.id) &&
+                vp.gender === targetGender &&
+                vp.accent === targetAccent
+            ) ||
+            allVoiceProfiles.find(
+              (vp) => !claimedVoiceIds.has(vp.id) && vp.gender === targetGender
+            );
+          if (contrasting) {
+            chosen = contrasting;
+          }
+        }
+        claimedVoiceIds.add(chosen.id);
+        speakerToVoiceProfile.set(key, chosen);
+      }
+
+      const lockedProfile = speakerToVoiceProfile.get(key)!;
+      line.voiceProfile = lockedProfile;
+      line.voiceId = lockedProfile.id;
+    }
+
+    // Collect distinct speakers and verify their gender, accent & portrait thumbnails against the cast roster
     const speakerMap = new Map<string, { speaker: string; voiceName: string; tone: string }>();
     const speakersVerified: Array<{
       speaker: string;
       gender: string;
       accent: string;
       voiceName: string;
+      portraitUrl?: string | null;
     }> = [];
+    const audioVoicePairs: Array<{ speaker: string; voiceId: string }> = [];
 
     for (const line of parsedLines) {
       const speakerLabel = line.speaker || line.displaySpeaker || line.rawSpeaker || 'Speaker';
-      const key = speakerLabel.toLowerCase();
+      const key = speakerLabel.trim().toLowerCase();
       if (!speakerMap.has(key)) {
+        const matchedChar = characters.find((c: any) => {
+          const r = getCharacterRoleTitle(c).toLowerCase();
+          const n = getCharacterDisplayName(c).toLowerCase();
+          return key === r || key === n || r.includes(key) || key.includes(r.replace(/^the\s+/, ''));
+        });
+        const pd = (matchedChar?.profile_data || {}) as Record<string, any>;
         speakerMap.set(key, {
           speaker: speakerLabel,
           voiceName: line.voiceProfile.name,
@@ -318,9 +368,29 @@ export async function generateAudioClueAction({
           gender: line.voiceProfile.gender,
           accent: (line.voiceProfile as any).accent || resolvedRegion,
           voiceName: line.voiceProfile.name,
+          portraitUrl:
+            pd.standard_character_photo_url ||
+            pd.outfit_image_url ||
+            matchedChar?.image_url ||
+            pd.avatar_url ||
+            null,
         });
+        audioVoicePairs.push({ speaker: speakerLabel, voiceId: line.voiceId });
       }
     }
+
+    const auditTrail: AuditTrailEntry[] = [
+      {
+        attempt: 1,
+        stage: 'text',
+        passed: textVerification.passed,
+        healed: textVerification.healed,
+        note: textVerification.healed
+          ? `Auto-healed audio transcript: ${textVerification.summary}`
+          : textVerification.summary,
+        timestamp: new Date().toISOString(),
+      },
+    ];
 
     // 2. Sequential line generation via ElevenLabs TTS (with emotional acting guidance & conversational context)
     const lineBuffers: ArrayBuffer[] = [];
@@ -361,27 +431,46 @@ export async function generateAudioClueAction({
       expectedTranscript: activeTranscript,
       speakersManifest: speakersVerified,
     });
+    let audioRetriedCount = 0;
 
-    if (!audioListenVerification.passed) {
+    auditTrail.push({
+      attempt: 1,
+      stage: 'audio',
+      passed: audioListenVerification.passed,
+      note: audioListenVerification.summary,
+      timestamp: new Date().toISOString(),
+    });
+
+    if (!audioListenVerification.passed && !audioListenVerification.unverified) {
       console.warn(
         `[POST-GEN AUDIO VERIFIER] Audio clue ${clueId} flagged by listener ("${audioListenVerification.summary}"). Auto-retrying with alternate gender/accent-locked voice profiles...`
       );
       try {
-        const allProfiles = Object.values(VOICE_PROFILES);
+        const retryClaimedIds = new Set<string>();
+        const retrySpeakerMap = new Map<string, (typeof allVoiceProfiles)[number]>();
         const retryBuffers: ArrayBuffer[] = [];
 
         for (let i = 0; i < parsedLines.length; i++) {
           const line = parsedLines[i];
-          const targetGender = line.voiceProfile.gender;
-          const targetAccent = (line.voiceProfile as any).accent || resolvedRegion;
-          const altVoice =
-            allProfiles.find(
-              (vp) =>
-                vp.id !== line.voiceId &&
-                vp.gender === targetGender &&
-                vp.accent === targetAccent
-            ) || line.voiceProfile;
+          const spKey = (line.speaker || line.displaySpeaker || line.rawSpeaker || 'Speaker')
+            .trim()
+            .toLowerCase();
+          if (!retrySpeakerMap.has(spKey)) {
+            const targetGender = line.voiceProfile.gender;
+            const targetAccent = (line.voiceProfile as any).accent || resolvedRegion;
+            const altVoice =
+              allVoiceProfiles.find(
+                (vp) =>
+                  vp.id !== line.voiceId &&
+                  !retryClaimedIds.has(vp.id) &&
+                  vp.gender === targetGender &&
+                  vp.accent === targetAccent
+              ) || line.voiceProfile;
+            retryClaimedIds.add(altVoice.id);
+            retrySpeakerMap.set(spKey, altVoice);
+          }
 
+          const altVoice = retrySpeakerMap.get(spKey)!;
           const cleanSpoken = String(line.spokenDialogue || line.dialogue || '')
             .replace(/\[[^\]]*\]/g, '')
             .replace(/\([^)]*\)/g, '')
@@ -399,10 +488,21 @@ export async function generateAudioClueAction({
         const retriedMerged = concatenateMp3Buffers(retryBuffers, 350);
         if (retriedMerged.length > 200) {
           mergedMp3Buffer = retriedMerged;
+          audioRetriedCount = 1;
           audioListenVerification = await verifyGeneratedAudioMp3WithGemini({
             mp3Buffer: mergedMp3Buffer,
             expectedTranscript: activeTranscript,
             speakersManifest: speakersVerified,
+          });
+          auditTrail.push({
+            attempt: 2,
+            stage: 'audio',
+            passed: audioListenVerification.passed,
+            healed: audioListenVerification.passed,
+            note: audioListenVerification.passed
+              ? `Post-retry audio listen PASSED: ${audioListenVerification.summary}`
+              : `Post-retry audio listen still flagged: ${audioListenVerification.summary}`,
+            timestamp: new Date().toISOString(),
           });
         }
       } catch (retryAudioErr) {
@@ -410,29 +510,54 @@ export async function generateAudioClueAction({
       }
     }
 
+    const detCheck = runDeterministicClueChecks({
+      clue: {
+        id: clueId,
+        title: resolvedTitle,
+        description: activeTranscript,
+        format: 'audio',
+        audio_url: 'pending',
+        internal_notes: resolvedInternalNotes,
+      },
+      characters,
+      audioVoiceIds: audioVoicePairs,
+    });
+
     const existingStamp = extractClueVerificationStamp(resolvedInternalNotes);
     const verificationStamp: ClueVerificationStamp = {
       verifiedAt: new Date().toISOString(),
-      passed: textVerification.passed && audioListenVerification.passed,
+      passed:
+        detCheck.passed &&
+        textVerification.passed &&
+        audioListenVerification.passed,
+      deterministicCheck: detCheck,
+      auditTrail,
       textCheck: {
         passed: textVerification.passed,
+        unverified: textVerification.unverified,
         namesValid: textVerification.namesValid,
         pronounsValid: textVerification.pronounsValid,
+        physicalTraitsValid: textVerification.physicalTraitsValid,
         plotAligned: textVerification.plotAligned,
         healed: textVerification.healed,
         summary: textVerification.summary,
       },
       photoCheck: existingStamp?.photoCheck,
       audioCheck: {
-        passed: audioListenVerification.passed,
+        passed: audioListenVerification.passed && detCheck.audioVoicesDistinct,
+        unverified: audioListenVerification.unverified,
         speakerIdentityMatch: audioListenVerification.speakerIdentityMatch,
         genderMatch: audioListenVerification.genderMatch,
         accentMatch: audioListenVerification.accentMatch,
+        voicesDistinct: detCheck.audioVoicesDistinct,
         audioClear: audioListenVerification.audioClear,
+        retriedCount: audioRetriedCount,
         speakersVerified,
         summary: audioListenVerification.summary,
       },
     };
+    verificationStamp.status = resolveStampStatus(verificationStamp);
+
     const updatedInternalNotes = embedClueVerificationStamp(
       resolvedInternalNotes,
       verificationStamp

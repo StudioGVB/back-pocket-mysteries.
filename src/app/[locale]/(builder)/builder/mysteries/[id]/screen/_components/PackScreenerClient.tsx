@@ -45,6 +45,7 @@ interface PackScreenerClientProps {
   relationships: any[];
   subplots: any[];
   friendRoster: FriendRosterItem[];
+  initialQaReport?: any;
 }
 
 type ScreenerStep =

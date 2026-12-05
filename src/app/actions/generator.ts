@@ -29,15 +29,22 @@ import {
 } from '@/lib/live-session-store';
 import { generateAudioClueAction } from '@/app/actions/audio-generator';
 import {
+  AuditTrailEntry,
   ClueVerificationStamp,
+  DeterministicPackAudit,
+  ReferenceProfileSnapshot,
   embedClueVerificationStamp,
   extractClueVerificationStamp,
+  resolveStampStatus,
+  runDeterministicClueChecks,
+  runDeterministicPackAudit,
 } from '@/utils/clue-verification';
 import {
   verifyAndHealClueText,
   verifyCluePhotoWithProfileReferences,
   verifyPackBookletsAndBlindDetectiveSolvabilityAction,
 } from '@/app/actions/clue-verifier';
+import { savePackQaAuditToSupabase } from '@/lib/pack-qa-persistence';
 import {
   sanitizePromptForImageSafety,
   buildSafetyFallbackImagePrompt,
@@ -1929,15 +1936,32 @@ You are provided ${referenceImages.length} canonical Standard Character Referenc
       // MANDATORY POST-GENERATION MULTIMODAL PHOTO RESCAN & AUTO-HEAL LOOP:
       // Rescans every generated clue photo side-by-side against each cast member's Reference Profile Photo
       // to verify: 1) Right people casted, 2) Exact outfit match to profile photo, 3) Physical traits match, 4) Logical scene sense.
-      let photoCheckResult = {
-        passed: true,
-        castMatch: true,
-        outfitMatch: true,
-        physicalMatch: true,
-        sceneSense: true,
+      const photoRefProfiles: ReferenceProfileSnapshot[] = referenceImages.map((ref) => ({
+        characterId: ref.char.id,
+        roleTitle: getCharacterRoleTitle(ref.char),
+        guestName: getCharacterDisplayName(ref.char),
+        gender: String(
+          ref.char?.profile_data?.selected_gender ||
+            ref.char?.profile_data?.gender ||
+            ref.char?.gender ||
+            'adaptable'
+        ),
+        outfit: ref.standardPhoto.outfit || 'signature costume',
+        portraitUrl: ref.standardPhoto.photoUrl || null,
+      }));
+
+      let photoCheckResult: NonNullable<ClueVerificationStamp['photoCheck']> = {
+        passed: false,
+        unverified: true,
+        castMatch: false,
+        outfitMatch: false,
+        physicalMatch: false,
+        sceneSense: false,
         retriedCount: 0,
-        summary: 'Verified cast, profile outfits, and scene logic.',
+        referenceProfiles: photoRefProfiles,
+        summary: 'Pending photo vision verification.',
       };
+      const photoAuditTrail: AuditTrailEntry[] = [];
       let harmonizedPhotoCaption = '';
 
       if (base64Image && !qaCorrectionDirective) {
@@ -1954,18 +1978,31 @@ You are provided ${referenceImages.length} canonical Standard Character Referenc
 
           photoCheckResult = {
             passed: audit.passed,
+            unverified: audit.unverified,
             castMatch: audit.castMatch,
             outfitMatch: audit.outfitMatch,
             physicalMatch: audit.physicalMatch,
             sceneSense: audit.sceneSense,
             retriedCount: criticAttempt - 1,
+            referenceProfiles: photoRefProfiles,
             summary: audit.summary,
           };
+          photoAuditTrail.push({
+            attempt: criticAttempt,
+            stage: 'photo',
+            passed: audit.passed,
+            healed: criticAttempt > 1 && audit.passed,
+            note: audit.passed
+              ? audit.summary
+              : `Attempt ${criticAttempt} failed: ${audit.correctionDirective || audit.summary}`,
+            timestamp: new Date().toISOString(),
+          });
+
           if (audit.passed && audit.harmonizedCaption) {
             harmonizedPhotoCaption = audit.harmonizedCaption;
           }
 
-          if (audit.passed || !audit.correctionDirective) {
+          if (audit.passed || audit.unverified || !audit.correctionDirective) {
             break;
           }
 
@@ -1981,10 +2018,75 @@ You are provided ${referenceImages.length} canonical Standard Character Referenc
             base64Image = retryGen.outB64;
             imageUsageMetadata = retryGen.outUsage || imageUsageMetadata;
             photoCheckResult.retriedCount = criticAttempt;
+
+            // If this was the final retry attempt (attempt 2), run a closing verification pass on the retried image!
+            if (criticAttempt === 2) {
+              const finalAudit = await verifyCluePhotoWithProfileReferences({
+                base64Image,
+                referenceImages,
+                hydratedPrompt,
+                clueTitle: clue.title,
+                clueDescription: clue.description || '',
+                explicitlyMentionsDeadBody,
+              });
+              photoCheckResult = {
+                passed: finalAudit.passed,
+                unverified: finalAudit.unverified,
+                castMatch: finalAudit.castMatch,
+                outfitMatch: finalAudit.outfitMatch,
+                physicalMatch: finalAudit.physicalMatch,
+                sceneSense: finalAudit.sceneSense,
+                retriedCount: 2,
+                referenceProfiles: photoRefProfiles,
+                summary: finalAudit.summary,
+              };
+              if (finalAudit.passed && finalAudit.harmonizedCaption) {
+                harmonizedPhotoCaption = finalAudit.harmonizedCaption;
+              }
+              photoAuditTrail.push({
+                attempt: 3,
+                stage: 'photo',
+                passed: finalAudit.passed,
+                healed: finalAudit.passed,
+                note: finalAudit.passed
+                  ? `Post-retry verification PASSED: ${finalAudit.summary}`
+                  : `Post-retry verification flagged: ${finalAudit.correctionDirective || finalAudit.summary}`,
+                timestamp: new Date().toISOString(),
+              });
+            }
           } else {
             break;
           }
         }
+      } else if (base64Image && qaCorrectionDirective) {
+        // Explicit QA-directive retry: run a verification check on the retried image so we never assume it passed!
+        const finalAudit = await verifyCluePhotoWithProfileReferences({
+          base64Image,
+          referenceImages,
+          hydratedPrompt,
+          clueTitle: clue.title,
+          clueDescription: clue.description || '',
+          explicitlyMentionsDeadBody,
+        });
+        photoCheckResult = {
+          passed: finalAudit.passed,
+          unverified: finalAudit.unverified,
+          castMatch: finalAudit.castMatch,
+          outfitMatch: finalAudit.outfitMatch,
+          physicalMatch: finalAudit.physicalMatch,
+          sceneSense: finalAudit.sceneSense,
+          retriedCount: 1,
+          referenceProfiles: photoRefProfiles,
+          summary: finalAudit.summary,
+        };
+        photoAuditTrail.push({
+          attempt: 2,
+          stage: 'photo',
+          passed: finalAudit.passed,
+          healed: finalAudit.passed,
+          note: finalAudit.summary,
+          timestamp: new Date().toISOString(),
+        });
       }
 
       if (base64Image) {
@@ -2064,21 +2166,53 @@ You are provided ${referenceImages.length} canonical Standard Character Referenc
       const captionWasUpdated =
         textVerify.healed || Boolean(harmonizedPhotoCaption && harmonizedPhotoCaption !== clue.description);
 
+      photoAuditTrail.push({
+        attempt: 1,
+        stage: 'text',
+        passed: textVerify.passed,
+        healed: captionWasUpdated,
+        note: captionWasUpdated
+          ? `Synced & healed caption: ${textVerify.summary}`
+          : textVerify.summary,
+        timestamp: new Date().toISOString(),
+      });
+
+      const detCheck = runDeterministicClueChecks({
+        clue: {
+          ...clue,
+          description: textVerify.finalDescription,
+          static_image_url: finalImageUrl,
+        },
+        characters: hydratedCharacters,
+      });
+
       const existingStamp = extractClueVerificationStamp((clue as any).internal_notes);
       const verificationStamp: ClueVerificationStamp = {
         verifiedAt: new Date().toISOString(),
-        passed: photoCheckResult.passed && textVerify.passed,
+        passed: detCheck.passed && photoCheckResult.passed && textVerify.passed,
+        deterministicCheck: detCheck,
+        auditTrail: photoAuditTrail,
         textCheck: {
           passed: textVerify.passed,
+          unverified: textVerify.unverified,
           namesValid: textVerify.namesValid,
           pronounsValid: textVerify.pronounsValid,
+          physicalTraitsValid: textVerify.physicalTraitsValid,
           plotAligned: textVerify.plotAligned,
           healed: captionWasUpdated,
+          involvedCharacters: photoRefProfiles.map((rp) => ({
+            id: rp.characterId,
+            roleTitle: rp.roleTitle,
+            guestName: rp.guestName,
+            portraitUrl: rp.portraitUrl,
+          })),
           summary: textVerify.summary,
         },
         photoCheck: photoCheckResult,
         audioCheck: existingStamp?.audioCheck,
       };
+      verificationStamp.status = resolveStampStatus(verificationStamp);
+
       const updatedInternalNotes = embedClueVerificationStamp(
         (clue as any).internal_notes,
         verificationStamp
@@ -2305,6 +2439,15 @@ export interface CustomerPackQaGateResult {
     note: string;
     bestAudioUrl?: string | null;
   }>;
+  deterministicAudit?: DeterministicPackAudit;
+  blindDetectiveProof?: {
+    solved: boolean;
+    deducedKillerRole: string;
+    trueKillerRole: string;
+    bookletsHealedCount: number;
+    smokingGunClueSharpened: boolean;
+    summary: string;
+  };
 }
 
 /**
@@ -2574,18 +2717,64 @@ export async function auditAndHealCustomerPackAction(
               result.textIssuesRepaired += 1;
             }
 
+            const detCheck = runDeterministicClueChecks({
+              clue: {
+                ...clue,
+                description: textAudit.finalDescription,
+              },
+              characters: hydratedCharacters,
+              plotBeats: allPlotBeats,
+            });
+            const involvedInClue = findInvolvedCharactersInText(
+              `${clue.title || ''} ${textAudit.finalDescription || ''}`,
+              hydratedCharacters
+            ).slice(0, 6);
+
             const stamp: ClueVerificationStamp = {
               verifiedAt: new Date().toISOString(),
-              passed: textAudit.passed,
+              passed: detCheck.passed && textAudit.passed,
+              deterministicCheck: detCheck,
+              auditTrail: [
+                {
+                  attempt: 1,
+                  stage: 'deterministic',
+                  passed: detCheck.passed,
+                  note: detCheck.passed
+                    ? 'Layer-1 hard checks passed (0 tokens, 0 ghost suspects, valid media).'
+                    : detCheck.issues.join(' | '),
+                  timestamp: new Date().toISOString(),
+                },
+                {
+                  attempt: 1,
+                  stage: 'text',
+                  passed: textAudit.passed,
+                  healed: textAudit.healed,
+                  note: textAudit.summary,
+                  timestamp: new Date().toISOString(),
+                },
+              ],
               textCheck: {
                 passed: textAudit.passed,
+                unverified: textAudit.unverified,
                 namesValid: textAudit.namesValid,
                 pronounsValid: textAudit.pronounsValid,
+                physicalTraitsValid: textAudit.physicalTraitsValid,
                 plotAligned: textAudit.plotAligned,
                 healed: textAudit.healed,
+                involvedCharacters: involvedInClue.map((ic: any) => ({
+                  id: ic.id,
+                  roleTitle: getCharacterRoleTitle(ic),
+                  guestName: getCharacterDisplayName(ic),
+                  portraitUrl:
+                    ic.profile_data?.standard_character_photo_url ||
+                    ic.profile_data?.outfit_image_url ||
+                    ic.profile_data?.avatar_url ||
+                    null,
+                })),
                 summary: textAudit.summary,
               },
             };
+            stamp.status = resolveStampStatus(stamp);
             const nextNotes = embedClueVerificationStamp(
               clue.internal_notes,
               stamp
@@ -2622,6 +2811,14 @@ export async function auditAndHealCustomerPackAction(
       if (blindAndBookletRes.summary) {
         result.narrativeSanityNote = blindAndBookletRes.summary;
       }
+      result.blindDetectiveProof = {
+        solved: blindAndBookletRes.blindDetectiveSolved,
+        deducedKillerRole: blindAndBookletRes.deducedKillerRole,
+        trueKillerRole: blindAndBookletRes.trueKillerRole,
+        bookletsHealedCount: blindAndBookletRes.bookletsHealedCount,
+        smokingGunClueSharpened: blindAndBookletRes.smokingGunClueSharpened,
+        summary: blindAndBookletRes.summary,
+      };
     } catch (blindErr) {
       console.warn('[QA GATE 1A-BLIND-DETECTIVE] Non-fatal blind detective warning:', blindErr);
     }
@@ -3459,8 +3656,16 @@ Respond with valid JSON ONLY:
     }
 
     // =========================================================================
-    // COMPUTE OVERALL QA SCORE & PERSIST SCORECARD ON GAME SESSION
+    // LAYER-1 FINAL PACK AUDIT, OVERALL QA SCORE & DURABLE SUPABASE PERSISTENCE
     // =========================================================================
+    const finalDeterministicAudit = runDeterministicPackAudit({
+      mystery,
+      characters: hydratedCharacters,
+      clues: allClues,
+      plotBeats: allPlotBeats,
+    });
+    result.deterministicAudit = finalDeterministicAudit;
+
     const allScores = [
       ...result.portraitScores.map(p => p.finalScore),
       ...result.clueScores.map(c => c.finalScore),
@@ -3471,9 +3676,13 @@ Respond with valid JSON ONLY:
         allScores.reduce((sum, s) => sum + s, 0) / allScores.length
       );
     } else {
-      result.overallScore = 96;
+      result.overallScore = finalDeterministicAudit.passed ? 96 : 75;
     }
-    result.passed = result.overallScore >= 82;
+    const anyAssetBelowThreshold = allScores.some((s) => s < 80);
+    result.passed =
+      result.overallScore >= 82 &&
+      finalDeterministicAudit.passed &&
+      !anyAssetBelowThreshold;
 
     if (cachedMystery) {
       cacheMysterySnapshot(mysteryId, {
@@ -3486,6 +3695,21 @@ Respond with valid JSON ONLY:
     updateMysteryGenerationInStore(mysteryId, {
       qaReport: result,
     });
+
+    // Durably persist to Supabase Postgres so QA scorecards NEVER vanish on Vercel cold starts
+    await savePackQaAuditToSupabase(
+      {
+        mysteryId,
+        updatedAt: result.auditedAt,
+        overallScore: result.overallScore,
+        passed: result.passed,
+        needsAdminReview: !result.passed || anyAssetBelowThreshold || !finalDeterministicAudit.passed,
+        qaReport: result,
+        deterministicAudit: finalDeterministicAudit,
+        blindDetectiveProof: result.blindDetectiveProof || null,
+      },
+      supabase
+    );
 
     return result;
   } catch (err) {

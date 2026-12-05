@@ -5,6 +5,7 @@ import { ClueViewProps } from './ChatClueView';
 import { stripCustomerFacingTitle } from '@/utils/clue-format';
 import { parseAudioTranscript, VoiceRegion } from '@/lib/voices';
 import { generateAudioClueAction } from '@/app/actions/audio-generator';
+import { buildCharacterAvatarIndex } from '@/utils/clue-speaker-avatar';
 
 const WAVEFORM_BARS = [
   24, 48, 72, 36, 60, 88, 52, 30, 68, 95, 76, 42, 58, 84, 46, 32, 64, 90, 54,
@@ -346,6 +347,51 @@ export function AudioClueView({
     });
   }, [transcript, rawTranscript]);
 
+  const lookupSpeakerAvatar = useMemo(
+    () => buildCharacterAvatarIndex(characters),
+    [characters]
+  );
+
+  const speakerOrderMap = useMemo(() => {
+    const order = new Map<string, number>();
+    for (const row of structuredDialogueLines) {
+      if (row.type === 'dialogue') {
+        const key = row.speaker.trim().toLowerCase();
+        if (key && !order.has(key)) {
+          order.set(key, order.size);
+        }
+      }
+    }
+    return order;
+  }, [structuredDialogueLines]);
+
+  const speakerAccents = [
+    {
+      ring: 'border-blue-400/60',
+      fallbackBg: 'bg-blue-600/30 text-blue-200',
+      nameText: 'text-blue-300',
+      bubble: 'bg-slate-900/95 border-slate-700/80',
+    },
+    {
+      ring: 'border-pink-400/60',
+      fallbackBg: 'bg-pink-600/30 text-pink-200',
+      nameText: 'text-pink-300',
+      bubble: 'bg-indigo-950/70 border-indigo-500/35',
+    },
+    {
+      ring: 'border-emerald-400/60',
+      fallbackBg: 'bg-emerald-600/30 text-emerald-200',
+      nameText: 'text-emerald-300',
+      bubble: 'bg-emerald-950/40 border-emerald-500/30',
+    },
+    {
+      ring: 'border-amber-400/60',
+      fallbackBg: 'bg-amber-600/30 text-amber-200',
+      nameText: 'text-amber-300',
+      bubble: 'bg-amber-950/40 border-amber-500/30',
+    },
+  ];
+
   return (
     <div className="w-full rounded-2xl overflow-hidden bg-[#0c1220] border border-slate-800 shadow-xl text-slate-100 font-sans">
       {localAudioUrl && (
@@ -420,15 +466,27 @@ export function AudioClueView({
             <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 mr-0.5">
               {parsedSpeakers.length > 1 ? 'Speakers:' : 'Speaker:'}
             </span>
-            {parsedSpeakers.map((sp, idx) => (
-              <span
-                key={`${sp.speaker}-${idx}`}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/90 border border-slate-800 text-[10px] font-bold text-slate-200"
-              >
-                <span className="text-blue-400">🎙️</span>
-                <span>{sp.speaker}</span>
-              </span>
-            ))}
+            {parsedSpeakers.map((sp, idx) => {
+              const av = lookupSpeakerAvatar(sp.speaker);
+              return (
+                <span
+                  key={`${sp.speaker}-${idx}`}
+                  className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-full bg-slate-900/90 border border-slate-800 text-[10px] font-bold text-slate-200"
+                >
+                  {av.photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={av.photoUrl}
+                      alt={sp.speaker}
+                      className="w-4 h-4 rounded-full object-cover object-top border border-slate-700 shrink-0"
+                    />
+                  ) : (
+                    <span className="text-blue-400 pl-1">🎙️</span>
+                  )}
+                  <span>{sp.speaker}</span>
+                </span>
+              );
+            })}
           </div>
         )}
 
@@ -521,7 +579,7 @@ export function AudioClueView({
           )}
         </div>
 
-        {/* Collapsible "Read Transcript" Drawer with Styled Speaker Rows & Tone Badges */}
+        {/* Collapsible "Read Transcript" Drawer styled as a Message Thread with Character Photos */}
         <div className="border-t border-slate-800/80 pt-2.5">
           <button
             type="button"
@@ -541,7 +599,7 @@ export function AudioClueView({
           </button>
 
           {showTranscript && (
-            <div className="mt-2.5 p-3 rounded-xl bg-slate-950/90 border border-slate-800/80 space-y-2.5 animate-in fade-in duration-200">
+            <div className="mt-2.5 p-3 rounded-xl bg-slate-950/90 border border-slate-800/80 space-y-3 animate-in fade-in duration-200">
               {structuredDialogueLines.length === 0 ? (
                 <div className="text-xs text-slate-400 italic">
                   No audio transcript available.
@@ -552,7 +610,7 @@ export function AudioClueView({
                     return (
                       <div
                         key={idx}
-                        className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1.5"
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] font-mono font-bold text-amber-300 flex items-center justify-center gap-1.5 text-center"
                       >
                         <span>🔊</span>
                         <span>{row.text}</span>
@@ -569,26 +627,77 @@ export function AudioClueView({
                       </p>
                     );
                   }
+
+                  const speakerKey = row.speaker.trim().toLowerCase();
+                  const speakerIdx = speakerOrderMap.get(speakerKey) ?? 0;
+                  const isMultiSpeaker = speakerOrderMap.size >= 2;
+                  const isRightSide = isMultiSpeaker && speakerIdx % 2 === 1;
+                  const accent = speakerAccents[speakerIdx % speakerAccents.length];
+                  const avatarInfo = lookupSpeakerAvatar(row.speaker);
+
                   return (
                     <div
                       key={idx}
-                      className="rounded-lg bg-slate-900/80 border border-slate-800/90 p-2.5 space-y-1"
+                      className={`flex items-end gap-2.5 ${
+                        isRightSide ? 'flex-row-reverse' : 'flex-row'
+                      }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="text-[11px] font-black uppercase tracking-wider text-blue-300">
-                          🎙️ {row.speaker}
-                        </span>
-                        {row.toneBadge && (
+                      {/* Character Portrait Avatar */}
+                      <div
+                        className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden border-2 ${accent.ring} bg-slate-900 shrink-0 shadow-md flex items-center justify-center`}
+                        title={row.speaker}
+                      >
+                        {avatarInfo.photoUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={avatarInfo.photoUrl}
+                            alt={row.speaker}
+                            className="w-full h-full object-cover object-top"
+                          />
+                        ) : (
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${row.toneBadge.badgeClass}`}
+                            className={`w-full h-full flex items-center justify-center text-[11px] font-black tracking-tight ${accent.fallbackBg}`}
                           >
-                            {row.toneBadge.label}
+                            {avatarInfo.initials}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs font-medium text-slate-100 leading-relaxed">
-                        &ldquo;{row.text}&rdquo;
-                      </p>
+
+                      {/* Message Bubble */}
+                      <div
+                        className={`flex flex-col max-w-[85%] min-w-0 ${
+                          isRightSide ? 'items-end' : 'items-start'
+                        }`}
+                      >
+                        <div
+                          className={`flex flex-wrap items-center gap-1.5 mb-1 px-1 ${
+                            isRightSide ? 'justify-end' : 'justify-start'
+                          }`}
+                        >
+                          <span
+                            className={`text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 ${accent.nameText}`}
+                          >
+                            <span>🎙️</span>
+                            <span>{row.speaker}</span>
+                          </span>
+                          {row.toneBadge && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border ${row.toneBadge.badgeClass}`}
+                            >
+                              {row.toneBadge.label}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className={`rounded-2xl border px-3.5 py-2.5 shadow-sm ${
+                            isRightSide ? 'rounded-br-sm' : 'rounded-bl-sm'
+                          } ${accent.bubble}`}
+                        >
+                          <p className="text-xs font-medium text-slate-100 leading-relaxed">
+                            &ldquo;{row.text}&rdquo;
+                          </p>
+                        </div>
+                      </div>
                     </div>
                   );
                 })

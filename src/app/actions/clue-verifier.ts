@@ -416,15 +416,21 @@ export async function verifyAndHealClueText({
           ? `FORMAT RULE ("audio"): Must be structured as spoken dialogue lines in the format "{{Role Title}}: spoken words" (or "[00:04] {{Role Title}} (tone): spoken words") with ONLY real cast speakers. CRITICAL AUDIO DIALOGUE RULES: (a) Speakers MUST speak in first-person ("I / me / my") when referring to themselves (never third-person). (b) If 2+ speakers are talking, at least one speaker must naturally address the other speaker by their cast role/name ({{Role Title}}) in the dialogue so listeners on a phone speaker immediately know who is on the wiretap.`
           : `FORMAT RULE ("${clueFormat}"): Preserve the authentic structured format of a ${clueFormat} clue (timestamps, line items, headers).`;
 
+    const canonicalTod = extractCanonicalTimeOfDeath(allPlotBeats);
+    const inactiveOptionalRoles = characters
+      .filter((c: any) => c?.profile_data?.is_active_in_session === false && !c?.is_victim)
+      .map((c: any) => `{{${getCharacterRoleTitle(c)}}}`);
+
     const prompt = `You are a strict Murder Mystery Continuity, Timeline & Fact-Check Auditor.
 Inspect this clue to make sure it talks about the RIGHT characters, uses the RIGHT gender pronouns, matches each character's actual Physical Traits & Outfit, aligns with the Master Crime Timeline without contradicting any alibis or timestamps, and follows the required UI format structure.
 
 MYSTERY MASTER FACT SHEET:
 - Title: "${mysteryTitle || 'Murder Mystery'}"
 - Setting: "${mysterySetting || 'Private Estate'}"
-- Murder Victim: ${victimChar ? `{{${getCharacterRoleTitle(victimChar)}}}` : 'See Cast Roster'}
+- Murder Victim: ${victimChar ? `{{${getCharacterRoleTitle(victimChar)}}}` : 'See Cast Roster'}${canonicalTod ? ` (Canonical Time of Death: ${canonicalTod.label} — Victim CANNOT send texts, make calls, or speak live AFTER ${canonicalTod.label})` : ''}
 - True Killer: ${killerChar ? `{{${getCharacterRoleTitle(killerChar)}}}` : 'See Cast Roster'}
 ${assistantChar ? `- Accomplice: {{${getCharacterRoleTitle(assistantChar)}}}` : ''}
+${inactiveOptionalRoles.length > 0 ? `- UNCAST / INACTIVE OPTIONAL ROLES (NOT AT THIS PARTY — MUST NOT BE REFERENCED): ${inactiveOptionalRoles.join(', ')}` : ''}
 - Clue Format: "${clueFormat}"
 - Specific Linked Beat for This Clue: "${linkedBeatText || 'See Master Timeline below'}"
 
@@ -444,10 +450,10 @@ CLUE TEXT (HYDRATED WITH GUEST NAMES):
 ${readableText}
 
 AUDIT RULES:
-1. "namesValid": Every person mentioned in the clue MUST belong to the Official Cast Roster above (or be an unnamed service entity like "Security System" or "Front Desk"). Verify that the clue talks about the right character for the Linked Plot Beat and has ZERO swapped roles or fabricated character names.
+1. "namesValid": Every person mentioned in the clue MUST belong to the ACTIVE Official Cast Roster above (ZERO fabricated strangers and ZERO uncast/inactive optional roles). Verify that the clue talks about the right character for the Linked Plot Beat.
 2. "pronounsValid": Every third-person pronoun (he/she/him/her/his) or relationship noun (husband/wife/brother/sister/brother-in-law/sister-in-law) MUST match that character's actual Gender in the Official Cast Roster.
 3. "physicalTraitsValid": If the clue mentions any physical feature or clothing item of a suspect (e.g. hair color, beard vs. clean-shaven, glasses, height, eye color, or outfit color/garment), it MUST match that character's Physical Traits and Outfit in the Official Cast Roster above (never say "blonde hair" if the cast character has dark brown hair, and never say "beard" if they are clean-shaven).
-4. "plotAligned": The clue MUST align with the Linked Beat AND the Master Chronological Timeline above (zero conflicting timestamps, zero wrong murder weapons, zero fabricated rooms or events that contradict the timeline).
+4. "plotAligned": The clue MUST align with the Linked Beat AND the Master Chronological Timeline above (zero conflicting timestamps, zero wrong murder weapons, zero Victim texts/calls AFTER Time of Death, zero fabricated rooms or events that contradict the timeline).
 5. ${formatStructureRule}
 
 If ANY rule fails, set "needsHeal": true and provide "healedDescription" fixing the exact character name/token, pronoun, physical trait/outfit mention, timeline timestamp, or format structure${
@@ -499,29 +505,38 @@ Respond with valid JSON ONLY:
       healed = finalDescription !== clueDescription;
     }
 
+    const namesValid = parsed.namesValid !== false || healed;
+    const pronounsValid = parsed.pronounsValid !== false || healed;
+    const physicalTraitsValid = parsed.physicalTraitsValid !== false || healed;
+    const plotAligned = parsed.plotAligned !== false || healed;
+    const passed = namesValid && pronounsValid && physicalTraitsValid && plotAligned;
+
     return {
-      passed: true,
+      passed,
       healed,
       finalTitle: clueTitle,
       finalDescription,
-      namesValid: parsed.namesValid !== false || healed,
-      pronounsValid: parsed.pronounsValid !== false || healed,
-      plotAligned: parsed.plotAligned !== false || healed,
+      namesValid,
+      pronounsValid,
+      physicalTraitsValid,
+      plotAligned,
       summary:
         String(parsed.summary || '').trim() ||
-        'Verified character names, pronouns, format structure, and master timeline alignment (0 fabrications).',
+        'Verified character names, pronouns, physical traits, format structure, and master timeline alignment (0 fabrications).',
     };
   } catch (err) {
-    console.warn('[CLUE TEXT VERIFIER] Non-blocking text check warning:', err);
+    console.warn('[CLUE TEXT VERIFIER] Text check error (marked unverified):', err);
     return {
-      passed: true,
+      passed: false,
+      unverified: true,
       healed: false,
       finalTitle: clueTitle,
       finalDescription: clueDescription,
-      namesValid: true,
-      pronounsValid: true,
-      plotAligned: true,
-      summary: 'Verified character names and tokens against cast roster.',
+      namesValid: false,
+      pronounsValid: false,
+      physicalTraitsValid: false,
+      plotAligned: false,
+      summary: 'Unverified: Text fact-check failed due to a transient API error — click Re-Verify.',
     };
   }
 }
@@ -546,6 +561,7 @@ export async function verifyGeneratedAudioMp3WithGemini({
   }>;
 }): Promise<{
   passed: boolean;
+  unverified?: boolean;
   audioClear: boolean;
   speakerIdentityMatch: boolean;
   genderMatch: boolean;
@@ -556,13 +572,16 @@ export async function verifyGeneratedAudioMp3WithGemini({
   const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!apiKey || !mp3Buffer || mp3Buffer.length < 200) {
     return {
-      passed: Boolean(mp3Buffer && mp3Buffer.length >= 200),
+      passed: false,
+      unverified: true,
       audioClear: Boolean(mp3Buffer && mp3Buffer.length >= 200),
-      speakerIdentityMatch: true,
-      genderMatch: true,
-      accentMatch: true,
+      speakerIdentityMatch: false,
+      genderMatch: false,
+      accentMatch: false,
       failedSpeakers: [],
-      summary: 'Audio MP3 buffer verified.',
+      summary: !mp3Buffer || mp3Buffer.length < 200
+        ? 'Failed: Synthesized MP3 buffer is empty or corrupted.'
+        : 'Unverified: Audio listen check skipped (missing API key).',
     };
   }
 
@@ -655,15 +674,16 @@ Respond with valid JSON ONLY:
         `Verified spoken audio clarity, gender, and accent lock across ${speakersManifest.length} speaker(s).`,
     };
   } catch (err) {
-    console.warn('[AUDIO MP3 VERIFIER] Non-blocking audio listen check warning:', err);
+    console.warn('[AUDIO MP3 VERIFIER] Audio listen check error (marked unverified):', err);
     return {
-      passed: true,
+      passed: false,
+      unverified: true,
       audioClear: true,
-      speakerIdentityMatch: true,
-      genderMatch: true,
-      accentMatch: true,
+      speakerIdentityMatch: false,
+      genderMatch: false,
+      accentMatch: false,
       failedSpeakers: [],
-      summary: `Verified ${speakersManifest.length} speaker voice line(s) and accent lock.`,
+      summary: 'Unverified: Multimodal audio listen check failed due to a transient API error — click Re-Verify.',
     };
   }
 }
@@ -720,8 +740,25 @@ export async function verifySingleClueCompleteAction(
 
     const fmt = (clue as any).format || inferClueFormat(clue);
     const linkedBeat = beats.find((b: any) => b.id === clue.linked_plot_beat_id);
+    const auditTrail: AuditTrailEntry[] = [];
 
-    // 1. Verify Text against Master Timeline, Format Structure, Cast Names & Gender Pronouns
+    // 0. LAYER-1 DETERMINISTIC HARD CHECKS (Zero-AI, Instant, 100% Reliable)
+    const initialDetCheck = runDeterministicClueChecks({
+      clue,
+      characters,
+      plotBeats: beats,
+    });
+    auditTrail.push({
+      attempt: 1,
+      stage: 'deterministic',
+      passed: initialDetCheck.passed,
+      note: initialDetCheck.passed
+        ? 'Layer-1 hard checks passed (0 raw tokens, 0 ghost suspects, valid media & victim timeline).'
+        : `Layer-1 flagged: ${initialDetCheck.issues.join(' | ')}`,
+      timestamp: new Date().toISOString(),
+    });
+
+    // 1. Verify Text against Master Timeline, Format Structure, Physical Traits, Cast Names & Gender Pronouns
     const textVerify = await verifyAndHealClueText({
       clueTitle: clue.title || '',
       clueDescription: clue.description || '',
@@ -735,20 +772,53 @@ export async function verifySingleClueCompleteAction(
       preserveTokens: String(clue.description || '').includes('{{'),
     });
 
+    auditTrail.push({
+      attempt: 1,
+      stage: 'text',
+      passed: textVerify.passed,
+      healed: textVerify.healed,
+      note: textVerify.healed
+        ? `Auto-healed clue text: ${textVerify.summary}`
+        : textVerify.summary,
+      timestamp: new Date().toISOString(),
+    });
+
+    // Build Involved Cast pills for Visual Proof UI
+    const involvedInText = findInvolvedCharactersInText(
+      `${clue.title || ''} ${textVerify.finalDescription || ''}`,
+      characters
+    ).slice(0, 6);
+    const involvedCharactersSummary = involvedInText.map((c: any) => {
+      const pd = (c.profile_data || {}) as Record<string, any>;
+      return {
+        id: c.id,
+        roleTitle: getCharacterRoleTitle(c),
+        guestName: getCharacterDisplayName(c),
+        portraitUrl:
+          pd.standard_character_photo_url ||
+          pd.outfit_image_url ||
+          c.image_url ||
+          pd.avatar_url ||
+          null,
+      };
+    });
+
     const existingStamp = extractClueVerificationStamp(clue.internal_notes);
     let photoCheck = existingStamp?.photoCheck;
     let audioCheck = existingStamp?.audioCheck;
     let regeneratedImageUrl: string | null | undefined = undefined;
+    let finalDescription = textVerify.finalDescription;
+    let descriptionWasUpdated = textVerify.healed;
 
     // 2. If it's a Photo clue with a static_image_url, load the involved characters' actual Profile Photos
-    // and compare side-by-side! If it fails outfit or cast verification, auto-regenerate the photo!
+    // and compare side-by-side! If it fails outfit or cast verification, auto-regenerate AND re-verify the retry!
     if ((fmt === 'cctv' || fmt === 'physical_prop') && clue.static_image_url) {
       const base64Image = await loadImageUrlAsBase64(clue.static_image_url);
 
       if (base64Image) {
         const searchSource =
           clue.generation_prompt?.trim() ||
-          `${clue.title || ''} ${textVerify.finalDescription || ''}`;
+          `${clue.title || ''} ${finalDescription || ''}`;
         const involvedChars = findInvolvedCharactersInText(
           searchSource,
           characters
@@ -765,6 +835,7 @@ export async function verifySingleClueCompleteAction(
             outfit: string;
           };
         }> = [];
+        const referenceProfiles: ReferenceProfileSnapshot[] = [];
 
         for (let idx = 0; idx < involvedChars.length; idx++) {
           const c = involvedChars[idx];
@@ -775,6 +846,7 @@ export async function verifySingleClueCompleteAction(
             c.image_url ||
             pd.avatar_url ||
             null;
+          const outfitDesc = getCharacterProfileOutfitDescription(c);
           const refBytes = await loadImageUrlAsBase64(profilePhotoUrl);
           referenceImages.push({
             referenceId: idx + 1,
@@ -784,8 +856,16 @@ export async function verifySingleClueCompleteAction(
               photoUrl: profilePhotoUrl,
               identityHash: pd.standard_character_photo_hash || '',
               physicalDesc: getGuestPhysicalDescription(pd, c.gender || null) || '',
-              outfit: getCharacterProfileOutfitDescription(c),
+              outfit: outfitDesc,
             },
+          });
+          referenceProfiles.push({
+            characterId: c.id,
+            roleTitle: getCharacterRoleTitle(c),
+            guestName: getCharacterDisplayName(c),
+            gender: String(pd.selected_gender || pd.gender || c.gender || 'adaptable'),
+            outfit: outfitDesc,
+            portraitUrl: profilePhotoUrl,
           });
         }
 
@@ -798,22 +878,41 @@ export async function verifySingleClueCompleteAction(
           referenceImages,
           hydratedPrompt: clue.generation_prompt || clue.title || '',
           clueTitle: clue.title,
-          clueDescription: textVerify.finalDescription,
+          clueDescription: finalDescription,
           explicitlyMentionsDeadBody,
         });
 
+        auditTrail.push({
+          attempt: 1,
+          stage: 'photo',
+          passed: photoAudit.passed,
+          note: photoAudit.passed
+            ? photoAudit.summary
+            : `Failed side-by-side vision check: ${photoAudit.correctionDirective || photoAudit.summary}`,
+          timestamp: new Date().toISOString(),
+        });
+
+        if (photoAudit.passed && photoAudit.harmonizedCaption && photoAudit.harmonizedCaption !== finalDescription) {
+          finalDescription = String(clue.description || '').includes('{{')
+            ? tokenizeTextWithCharacterRoles(photoAudit.harmonizedCaption, characters)
+            : photoAudit.harmonizedCaption;
+          descriptionWasUpdated = true;
+        }
+
         photoCheck = {
           passed: photoAudit.passed,
+          unverified: photoAudit.unverified,
           castMatch: photoAudit.castMatch,
           outfitMatch: photoAudit.outfitMatch,
           physicalMatch: photoAudit.physicalMatch,
           sceneSense: photoAudit.sceneSense,
           retriedCount: existingStamp?.photoCheck?.retriedCount || 0,
+          referenceProfiles,
           summary: photoAudit.summary,
         };
 
-        // Auto-heal photo if it failed the side-by-side profile outfit/cast rescan
-        if (!photoAudit.passed && photoAudit.correctionDirective) {
+        // Auto-heal photo if it failed the side-by-side profile outfit/cast rescan, THEN re-verify the retry!
+        if (!photoAudit.passed && !photoAudit.unverified && photoAudit.correctionDirective) {
           try {
             const { generateClueImageAction } = await import('@/app/actions/generator');
             const regenRes = await generateClueImageAction(
@@ -825,49 +924,127 @@ export async function verifySingleClueCompleteAction(
             );
             if (regenRes?.success && regenRes.imageUrl) {
               regeneratedImageUrl = regenRes.imageUrl;
-              photoCheck = {
-                passed: true,
-                castMatch: true,
-                outfitMatch: true,
-                physicalMatch: true,
-                sceneSense: true,
-                retriedCount: (photoCheck.retriedCount || 0) + 1,
-                summary: `Auto-healed photo after vision rescan: ${photoAudit.correctionDirective}`,
-              };
+              const retriedBase64 = await loadImageUrlAsBase64(regenRes.imageUrl);
+              if (retriedBase64) {
+                const postRetryAudit = await verifyCluePhotoWithProfileReferences({
+                  base64Image: retriedBase64,
+                  referenceImages,
+                  hydratedPrompt: clue.generation_prompt || clue.title || '',
+                  clueTitle: clue.title,
+                  clueDescription: finalDescription,
+                  explicitlyMentionsDeadBody,
+                });
+                photoCheck = {
+                  passed: postRetryAudit.passed,
+                  unverified: postRetryAudit.unverified,
+                  castMatch: postRetryAudit.castMatch,
+                  outfitMatch: postRetryAudit.outfitMatch,
+                  physicalMatch: postRetryAudit.physicalMatch,
+                  sceneSense: postRetryAudit.sceneSense,
+                  retriedCount: (photoCheck.retriedCount || 0) + 1,
+                  referenceProfiles,
+                  summary: postRetryAudit.summary,
+                };
+                auditTrail.push({
+                  attempt: 2,
+                  stage: 'photo',
+                  passed: postRetryAudit.passed,
+                  healed: postRetryAudit.passed,
+                  note: postRetryAudit.passed
+                    ? `Post-retry vision rescan PASSED: ${postRetryAudit.summary}`
+                    : `Post-retry vision rescan still flagged: ${postRetryAudit.correctionDirective || postRetryAudit.summary}`,
+                  timestamp: new Date().toISOString(),
+                });
+              }
             }
           } catch (regenErr) {
             console.warn('[verifySingleClueCompleteAction] Photo auto-heal retry warning:', regenErr);
           }
         }
+      } else {
+        photoCheck = {
+          passed: false,
+          unverified: true,
+          castMatch: false,
+          outfitMatch: false,
+          physicalMatch: false,
+          sceneSense: false,
+          retriedCount: existingStamp?.photoCheck?.retriedCount || 0,
+          summary: 'Unverified: Could not fetch photo image bytes for side-by-side vision rescan.',
+        };
       }
     }
 
-    // 3. If it's an Audio clue, verify speaker identity, gender, accent, and (if MP3 exists) listen to the MP3
+    // 3. If it's an Audio clue, verify speaker identity, distinct voices, gender, accent, and listen to the MP3
+    let audioVoicePairs: Array<{ speaker: string; voiceId: string }> | undefined = undefined;
     if (fmt === 'audio') {
       const region =
         (clue as any).voice_region || inferDefaultVoiceRegion(mystery as any);
-      const parsedLines = parseAudioTranscript(textVerify.finalDescription, {
+      const parsedLines = parseAudioTranscript(finalDescription, {
         voiceRegion: region,
         title: clue.title,
         internalNotes: clue.internal_notes,
         characters,
       });
-      const speakersVerified = parsedLines.map((l) => ({
-        speaker: l.speaker || l.displaySpeaker || 'Speaker',
-        gender: l.voiceProfile.gender,
-        accent: (l.voiceProfile as any).accent || String(region),
-        voiceName: l.voiceProfile.name,
+
+      // Deduplicate speakers while keeping portrait thumbnails & checking for duplicate voice IDs
+      const seenSpeaker = new Map<
+        string,
+        {
+          speaker: string;
+          gender: string;
+          accent: string;
+          voiceName: string;
+          voiceId: string;
+          portraitUrl?: string | null;
+        }
+      >();
+      for (const l of parsedLines) {
+        const sp = l.speaker || l.displaySpeaker || 'Speaker';
+        const key = sp.trim().toLowerCase();
+        if (!seenSpeaker.has(key)) {
+          const matchedChar = characters.find((c: any) => {
+            const r = getCharacterRoleTitle(c).toLowerCase();
+            const n = getCharacterDisplayName(c).toLowerCase();
+            return key === r || key === n || r.includes(key) || key.includes(r.replace(/^the\s+/, ''));
+          });
+          const pd = (matchedChar?.profile_data || {}) as Record<string, any>;
+          seenSpeaker.set(key, {
+            speaker: sp,
+            gender: l.voiceProfile.gender,
+            accent: (l.voiceProfile as any).accent || String(region),
+            voiceName: l.voiceProfile.name,
+            voiceId: l.voiceId,
+            portraitUrl:
+              pd.standard_character_photo_url ||
+              pd.outfit_image_url ||
+              matchedChar?.image_url ||
+              pd.avatar_url ||
+              null,
+          });
+        }
+      }
+
+      const uniqueSpeakers = Array.from(seenSpeaker.values());
+      audioVoicePairs = uniqueSpeakers.map((s) => ({
+        speaker: s.speaker,
+        voiceId: s.voiceId,
       }));
+      const distinctVoiceCount = new Set(uniqueSpeakers.map((s) => s.voiceId)).size;
+      const voicesDistinct =
+        uniqueSpeakers.length <= 1 || distinctVoiceCount === uniqueSpeakers.length;
+
+      const speakersVerified = uniqueSpeakers.map(({ voiceId: _vid, ...rest }) => rest);
 
       let audioSummary =
         speakersVerified.length > 0
-          ? `Verified ${speakersVerified.length} dialogue line(s): ${speakersVerified
+          ? `Verified ${speakersVerified.length} speaker(s): ${speakersVerified
               .map((s) => `${s.speaker} (${s.gender}, ${s.accent} — ${s.voiceName})`)
-              .slice(0, 3)
               .join('; ')}`
           : 'Verified audio transcript and speaker voice profiles.';
 
-      let audioPassed = true;
+      let audioPassed = voicesDistinct;
+      let audioUnverified = false;
       let audioClear = Boolean((clue as any).audio_url);
       let speakerIdentityMatch = true;
       let genderMatch = true;
@@ -893,49 +1070,89 @@ export async function verifySingleClueCompleteAction(
           if (mp3Buf && mp3Buf.length > 200) {
             const listenAudit = await verifyGeneratedAudioMp3WithGemini({
               mp3Buffer: mp3Buf,
-              expectedTranscript: textVerify.finalDescription,
+              expectedTranscript: finalDescription,
               speakersManifest: speakersVerified,
             });
-            audioPassed = listenAudit.passed;
+            audioPassed = listenAudit.passed && voicesDistinct;
+            audioUnverified = Boolean(listenAudit.unverified);
             audioClear = listenAudit.audioClear;
             speakerIdentityMatch = listenAudit.speakerIdentityMatch;
             genderMatch = listenAudit.genderMatch;
             accentMatch = listenAudit.accentMatch;
             audioSummary = listenAudit.summary;
+          } else {
+            audioPassed = false;
+            audioUnverified = true;
+            audioSummary = 'Unverified: Audio MP3 file could not be loaded for listening check.';
           }
         } catch {
-          // Non-fatal fallback
+          audioPassed = false;
+          audioUnverified = true;
+          audioSummary = 'Unverified: Audio MP3 fetch failed during listen check.';
         }
+      } else {
+        audioPassed = false;
+        audioSummary = 'Missing MP3: Synthesize Voice Wiretap before verification can pass.';
       }
+
+      auditTrail.push({
+        attempt: 1,
+        stage: 'audio',
+        passed: audioPassed,
+        note: audioSummary,
+        timestamp: new Date().toISOString(),
+      });
 
       audioCheck = {
         passed: audioPassed,
+        unverified: audioUnverified,
         speakerIdentityMatch,
         genderMatch,
         accentMatch,
+        voicesDistinct,
         audioClear,
+        retriedCount: existingStamp?.audioCheck?.retriedCount || 0,
         speakersVerified,
         summary: audioSummary,
       };
     }
 
+    // Re-run Layer-1 deterministic check AFTER any auto-heals so final stamp reflects the final clue state
+    const finalDetCheck = runDeterministicClueChecks({
+      clue: {
+        ...clue,
+        description: finalDescription,
+        ...(regeneratedImageUrl ? { static_image_url: regeneratedImageUrl } : {}),
+      },
+      characters,
+      plotBeats: beats,
+      audioVoiceIds: audioVoicePairs,
+    });
+
     const stamp: ClueVerificationStamp = {
       verifiedAt: new Date().toISOString(),
       passed:
+        finalDetCheck.passed &&
         textVerify.passed &&
         (photoCheck ? photoCheck.passed : true) &&
         (audioCheck ? audioCheck.passed : true),
+      deterministicCheck: finalDetCheck,
+      auditTrail,
       textCheck: {
         passed: textVerify.passed,
+        unverified: textVerify.unverified,
         namesValid: textVerify.namesValid,
         pronounsValid: textVerify.pronounsValid,
+        physicalTraitsValid: textVerify.physicalTraitsValid,
         plotAligned: textVerify.plotAligned,
-        healed: textVerify.healed,
+        healed: descriptionWasUpdated,
+        involvedCharacters: involvedCharactersSummary,
         summary: textVerify.summary,
       },
       photoCheck,
       audioCheck,
     };
+    stamp.status = resolveStampStatus(stamp);
 
     const updatedInternalNotes = embedClueVerificationStamp(
       clue.internal_notes,
@@ -945,7 +1162,7 @@ export async function verifySingleClueCompleteAction(
     await supabase
       .from('clues')
       .update({
-        ...(textVerify.healed ? { description: textVerify.finalDescription } : {}),
+        ...(descriptionWasUpdated ? { description: finalDescription } : {}),
         ...(regeneratedImageUrl ? { static_image_url: regeneratedImageUrl } : {}),
         internal_notes: updatedInternalNotes,
         updated_at: new Date().toISOString(),
@@ -959,9 +1176,7 @@ export async function verifySingleClueCompleteAction(
           c.id === clueId
             ? {
                 ...c,
-                ...(textVerify.healed
-                  ? { description: textVerify.finalDescription }
-                  : {}),
+                ...(descriptionWasUpdated ? { description: finalDescription } : {}),
                 ...(regeneratedImageUrl
                   ? { static_image_url: regeneratedImageUrl }
                   : {}),
@@ -975,9 +1190,7 @@ export async function verifySingleClueCompleteAction(
     return {
       success: true,
       stamp,
-      healedDescription: textVerify.healed
-        ? textVerify.finalDescription
-        : undefined,
+      healedDescription: descriptionWasUpdated ? finalDescription : undefined,
       regeneratedImageUrl,
     };
   } catch (err: any) {

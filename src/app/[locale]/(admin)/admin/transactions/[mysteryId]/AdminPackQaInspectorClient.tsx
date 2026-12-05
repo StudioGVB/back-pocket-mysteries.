@@ -5,8 +5,17 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   auditAndHealCustomerPackAction,
+  generateClueImageAction,
   CustomerPackQaGateResult,
 } from '@/app/actions/generator';
+import { generateAudioClueAction } from '@/app/actions/audio-generator';
+import { verifySingleClueCompleteAction } from '@/app/actions/clue-verifier';
+import {
+  ClueVerificationStamp,
+  DeterministicPackAudit,
+} from '@/utils/clue-verification';
+import { ClueVerificationProofCard } from '@/components/qa/ClueVerificationProofCard';
+import { PackVerificationSummaryBar } from '@/components/qa/PackVerificationSummaryBar';
 import { resolveDisplayAvatarUrl } from '@/utils/avatar';
 
 interface InspectCharacterItem {
@@ -33,6 +42,7 @@ interface InspectClueItem {
   audioUrl: string | null;
   hydratedDescription: string;
   generationPrompt: string | null;
+  verificationStamp?: ClueVerificationStamp | null;
 }
 
 interface AdminPackQaInspectorClientProps {
@@ -59,6 +69,7 @@ interface AdminPackQaInspectorClientProps {
     generationProgress: number;
   };
   initialQaReport: CustomerPackQaGateResult | null;
+  initialDeterministicAudit?: DeterministicPackAudit | null;
   characters: InspectCharacterItem[];
   clues: InspectClueItem[];
 }
@@ -69,15 +80,21 @@ export default function AdminPackQaInspectorClient({
   customer,
   orderInfo,
   initialQaReport,
+  initialDeterministicAudit = null,
   characters,
-  clues,
+  clues: initialClues,
 }: AdminPackQaInspectorClientProps) {
   const router = useRouter();
+  const [clues, setClues] = useState<InspectClueItem[]>(initialClues);
   const [qaReport, setQaReport] = useState<CustomerPackQaGateResult | null>(initialQaReport);
+  const [deterministicAudit, setDeterministicAudit] = useState<DeterministicPackAudit | null>(
+    initialDeterministicAudit || initialQaReport?.deterministicAudit || null
+  );
   const [isRunningQa, setIsRunningQa] = useState(false);
   const [qaError, setQaError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'both' | 'qa' | 'pack'>('both');
   const [selectedRound, setSelectedRound] = useState<number | 'all'>('all');
+  const [busyClueAction, setBusyClueAction] = useState<Record<string, 'verify' | 'photo' | 'audio'>>({});
 
   const handleRunQaNow = async () => {
     if (isRunningQa) return;
@@ -86,11 +103,120 @@ export default function AdminPackQaInspectorClient({
     try {
       const report = await auditAndHealCustomerPackAction(mystery.id);
       setQaReport(report);
+      if (report.deterministicAudit) {
+        setDeterministicAudit(report.deterministicAudit);
+      }
       router.refresh();
     } catch (err: any) {
       setQaError(err?.message || 'Failed to run 4-Gate AI QA Critic.');
     } finally {
       setIsRunningQa(false);
+    }
+  };
+
+  const handleReVerifySingleClue = async (clueId: string) => {
+    if (busyClueAction[clueId]) return;
+    setBusyClueAction((prev) => ({ ...prev, [clueId]: 'verify' }));
+    setQaError(null);
+    try {
+      const res = await verifySingleClueCompleteAction(mystery.id, clueId);
+      if (res?.stamp) {
+        setClues((prev) =>
+          prev.map((c) =>
+            c.id === clueId
+              ? {
+                  ...c,
+                  imageUrl: res.regeneratedImageUrl || c.imageUrl,
+                  hydratedDescription: res.healedDescription || c.hydratedDescription,
+                  verificationStamp: res.stamp,
+                }
+              : c
+          )
+        );
+      } else if (res?.error) {
+        setQaError(res.error);
+      }
+      router.refresh();
+    } catch (err: any) {
+      setQaError(err?.message || 'Failed to re-verify clue.');
+    } finally {
+      setBusyClueAction((prev) => {
+        const next = { ...prev };
+        delete next[clueId];
+        return next;
+      });
+    }
+  };
+
+  const handleRegenerateCluePhoto = async (clue: InspectClueItem) => {
+    if (busyClueAction[clue.id]) return;
+    setBusyClueAction((prev) => ({ ...prev, [clue.id]: 'photo' }));
+    setQaError(null);
+    try {
+      const res: any = await generateClueImageAction(
+        clue.id,
+        mystery.id,
+        clue.generationPrompt || clue.hydratedDescription,
+        true
+      );
+      if (res?.imageUrl) {
+        setClues((prev) =>
+          prev.map((c) =>
+            c.id === clue.id
+              ? {
+                  ...c,
+                  imageUrl: res.imageUrl,
+                  verificationStamp: res.verificationStamp || c.verificationStamp,
+                }
+              : c
+          )
+        );
+      }
+      router.refresh();
+    } catch (err: any) {
+      setQaError(err?.message || 'Failed to regenerate clue photo.');
+    } finally {
+      setBusyClueAction((prev) => {
+        const next = { ...prev };
+        delete next[clue.id];
+        return next;
+      });
+    }
+  };
+
+  const handleRegenerateClueAudio = async (clue: InspectClueItem) => {
+    if (busyClueAction[clue.id]) return;
+    setBusyClueAction((prev) => ({ ...prev, [clue.id]: 'audio' }));
+    setQaError(null);
+    try {
+      const res: any = await generateAudioClueAction({
+        clueId: clue.id,
+        mysteryId: mystery.id,
+        transcript: clue.hydratedDescription || '',
+        title: clue.title,
+      });
+      if (res?.audioUrl) {
+        setClues((prev) =>
+          prev.map((c) =>
+            c.id === clue.id
+              ? {
+                  ...c,
+                  audioUrl: res.audioUrl,
+                  verificationStamp: res.verificationStamp || c.verificationStamp,
+                }
+              : c
+          )
+        );
+      }
+      router.refresh();
+    } catch (err: any) {
+      setQaError(err?.message || 'Failed to regenerate clue audio.');
+    } finally {
+      setBusyClueAction((prev) => {
+        const next = { ...prev };
+        delete next[clue.id];
+        return next;
+      });
     }
   };
 
@@ -268,6 +394,14 @@ export default function AdminPackQaInspectorClient({
           ))}
         </div>
       </div>
+
+      {/* 5-Pillar Pack Verification & Layer-1 Deterministic Proof Bar */}
+      <PackVerificationSummaryBar
+        qaReport={qaReport}
+        deterministicAudit={deterministicAudit}
+        clues={clues}
+        characterCount={characters.length}
+      />
 
       {/* =====================================================================
           SECTION 1: 4-GATE PRE-DELIVERY QA TESTING REPORT
@@ -663,6 +797,9 @@ export default function AdminPackQaInspectorClient({
                 const visualQa = qaReport?.clueScores?.find(c => c.clueId === clue.id);
                 const audioQa = qaReport?.audioScores?.find(a => a.clueId === clue.id);
                 const badgeScore = visualQa || audioQa;
+                const busyAction = busyClueAction[clue.id];
+                const isPhotoClue = clue.format === 'cctv' || clue.format === 'physical_prop';
+                const isAudioClue = clue.format === 'audio';
 
                 return (
                   <div
@@ -686,19 +823,41 @@ export default function AdminPackQaInspectorClient({
                           )}
                         </div>
 
-                        {badgeScore && (
-                          <span
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black ${
-                              badgeScore.finalScore >= 82
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {badgeScore.regenerated
-                              ? `⚡ QA Healed ${badgeScore.initialScore}→${badgeScore.finalScore}`
-                              : `🛡️ QA ${badgeScore.finalScore}/100`}
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isPhotoClue && (
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void handleRegenerateCluePhoto(clue)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-brand-pink text-white text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50"
+                            >
+                              {busyAction === 'photo' ? '⏳ Photo...' : '🎨 Regen Photo'}
+                            </button>
+                          )}
+                          {isAudioClue && (
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAction)}
+                              onClick={() => void handleRegenerateClueAudio(clue)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-brand-pink text-white text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50"
+                            >
+                              {busyAction === 'audio' ? '⏳ Audio...' : '🎙️ Regen Audio'}
+                            </button>
+                          )}
+                          {badgeScore && (
+                            <span
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black ${
+                                badgeScore.finalScore >= 82
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {badgeScore.regenerated
+                                ? `⚡ QA Healed ${badgeScore.initialScore}→${badgeScore.finalScore}`
+                                : `🛡️ QA ${badgeScore.finalScore}/100`}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {/* Clue Photo if present */}
@@ -734,7 +893,16 @@ export default function AdminPackQaInspectorClient({
                           {clue.hydratedDescription}
                         </div>
 
-                        {badgeScore?.note && (
+                        {/* Unified Visual Per-Clue Verification Proof Card (Side-by-Side Profiles, Audio Accent/Gender, Layer-1 & Audit Trail) */}
+                        <ClueVerificationProofCard
+                          stamp={clue.verificationStamp ?? null}
+                          clueFormat={clue.format}
+                          theme="light"
+                          onReVerify={() => void handleReVerifySingleClue(clue.id)}
+                          isVerifying={busyAction === 'verify'}
+                        />
+
+                        {badgeScore?.note && !clue.verificationStamp && (
                           <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-100 px-3 py-2 rounded-xl font-bold">
                             🤖 AI QA Critic: &ldquo;{badgeScore.note}&rdquo;
                           </p>
