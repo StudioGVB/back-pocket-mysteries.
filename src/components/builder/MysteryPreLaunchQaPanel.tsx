@@ -355,43 +355,65 @@ export function MysteryPreLaunchQaPanel({
   }, [selectedRun]);
 
   return (
-    <div className="rounded-3xl bg-white border-2 border-slate-200 shadow-sm overflow-hidden">
-      {/* HEADER & ACTION BAR */}
-      <div className="bg-slate-950 text-white px-6 py-5 border-b border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase tracking-widest">
-              🧪 Pre-Launch 4-Pack Deep AI Critic &amp; Full Visual Stress-Test
-            </span>
-            {suite?.status === 'completed' &&
-              review?.certificationStatus === 'certified' && (
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase tracking-widest">
-                  ✅ Certified Ready for Live ({review.overallReadinessScore}%)
+    <div className="rounded-3xl bg-white border border-slate-200/90 shadow-sm overflow-hidden min-w-0 w-full">
+      {/* HEADER & ACTION BAR (2 clean stacked bands so title is never squished and buttons never clip) */}
+      <div className="bg-slate-950 text-white border-b border-slate-800">
+        {/* Band 1: Title, Status Badges & Description */}
+        <div className="px-6 pt-6 pb-5 sm:px-7 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] font-black uppercase tracking-widest">
+                <span>🧪</span> Pre-Launch 4-Pack AI QA
+              </span>
+              {suite?.status === 'completed' &&
+                review?.certificationStatus === 'certified' && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase tracking-widest shadow-sm">
+                    ✅ Certified Ready for Live ({review.overallReadinessScore}%)
+                  </span>
+                )}
+              {suite?.status === 'completed' &&
+                review?.certificationStatus === 'needs_tuning' && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-widest">
+                    ⚠️ Playable — Minor Tuning ({review.overallReadinessScore}%)
+                  </span>
+                )}
+              {suite?.status === 'paused_circuit_breaker' && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500 text-white text-[10px] font-black uppercase tracking-widest animate-pulse">
+                  ⏸️ Paused at Pack #1 (Circuit Breaker Protected Credits)
                 </span>
               )}
-            {suite?.status === 'paused_circuit_breaker' && (
-              <span className="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black uppercase tracking-widest animate-pulse">
-                ⏸️ Paused at Pack #1 (Circuit Breaker Protected Credits)
+            </div>
+
+            {suite?.completedRunsCount ? (
+              <span className="text-[11px] font-bold text-slate-400">
+                {suite.completedRunsCount}/{suite.totalPlannedRuns} Test Packs • $
+                {suite.totalCostUsd.toFixed(2)} spend
               </span>
-            )}
+            ) : null}
           </div>
-          <h2 className="text-lg sm:text-xl font-black uppercase tracking-tight">
-            4-Pack Deep AI Critic &amp; Visual Stress-Test — &ldquo;{mysteryTitle}&rdquo;
-          </h2>
-          <p className="text-xs text-slate-400 max-w-2xl">
-            Generates 4 distinct full mystery packs (Real Friends, Diverse Physical Anchors &amp; Punctuation, Lookalike Suspects, and All-Female Bachelorette/Min-Player), runs a real Gemini Blind-Detective &amp; Multimodal Vision Critic, and flags any customer-facing issues.
-          </p>
+
+          <div className="space-y-1">
+            <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight text-white leading-tight">
+              4-Pack Deep AI Critic &amp; Visual Stress-Test{' '}
+              <span className="text-brand-pink">· {mysteryTitle}</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-4xl">
+              Generates 4 distinct full mystery packs (Real Friends, Diverse Physical Anchors &amp; Punctuation, Lookalike Suspects, and All-Female / Gender-Flex), runs a Gemini Blind-Detective &amp; Multimodal Vision Critic, and flags any customer-facing defects before launch.
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <div className="inline-flex rounded-xl bg-slate-900 p-1 border border-slate-800">
+        {/* Band 2: Clean Dedicated Control Toolbar */}
+        <div className="bg-slate-900/75 px-6 py-3.5 sm:px-7 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+          {/* Mode Switcher */}
+          <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-950 p-1 border border-slate-800 gap-1">
             <button
               type="button"
               disabled={isRunningBatch}
               onClick={() => setMode('smart')}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
                 mode === 'smart'
-                  ? 'bg-emerald-500 text-slate-950'
+                  ? 'bg-emerald-500 text-slate-950 shadow-xs'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -401,9 +423,9 @@ export function MysteryPreLaunchQaPanel({
               type="button"
               disabled={isRunningBatch}
               onClick={() => setMode('full_visual')}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
                 mode === 'full_visual'
-                  ? 'bg-amber-400 text-slate-950'
+                  ? 'bg-amber-400 text-slate-950 shadow-xs'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -411,31 +433,34 @@ export function MysteryPreLaunchQaPanel({
             </button>
           </div>
 
-          <button
-            type="button"
-            disabled={isRunningBatch}
-            onClick={() => handleStartStressTest(true)}
-            className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-400/30 text-xs font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50"
-          >
-            🛑 Test Canary Pause
-          </button>
+          {/* Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={isRunningBatch}
+              onClick={() => handleStartStressTest(true)}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-400/30 text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              🛑 Test Canary Pause
+            </button>
 
-          <button
-            type="button"
-            disabled={isRunningBatch}
-            onClick={() => handleStartStressTest(false)}
-            className="px-5 py-2.5 rounded-xl bg-brand-pink hover:bg-pink-500 text-white text-xs font-black uppercase tracking-widest shadow-lg transition-all cursor-pointer disabled:opacity-50"
-          >
-            {isRunningBatch
-              ? `Running AI Critic (${suite?.completedRunsCount || 0}/${suite?.totalPlannedRuns || 4})…`
-              : suite?.status === 'completed'
-              ? '🔄 Re-Run 4-Pack Deep AI Critic'
-              : '🚀 Run 4-Pack Deep AI Critic'}
-          </button>
+            <button
+              type="button"
+              disabled={isRunningBatch}
+              onClick={() => handleStartStressTest(false)}
+              className="px-5 py-2 rounded-xl bg-brand-pink hover:bg-pink-500 text-white text-[11px] font-black uppercase tracking-widest shadow-lg shadow-brand-pink/20 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              {isRunningBatch
+                ? `Running AI Critic (${suite?.completedRunsCount || 0}/${suite?.totalPlannedRuns || 4})…`
+                : suite?.status === 'completed'
+                ? '🔄 Re-Run 4-Pack AI Critic'
+                : '🚀 Run 4-Pack AI Critic'}
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="p-6 space-y-6">
+      <div className="p-5 sm:p-6 space-y-6">
         {errorMsg && (
           <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
             {errorMsg}
@@ -443,33 +468,36 @@ export function MysteryPreLaunchQaPanel({
         )}
 
         {loadingInitial ? (
-          <div className="py-10 text-center text-xs font-bold text-slate-400 animate-pulse">
+          <div className="py-12 text-center text-xs font-bold text-slate-400 animate-pulse">
             Loading Pre-Launch 4-Pack AI Critic telemetry…
           </div>
         ) : !suite ? (
-          <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-300 p-8 text-center space-y-3">
+          <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-300 p-10 text-center space-y-3">
             <div className="text-3xl">🧪</div>
             <h3 className="text-base font-black uppercase text-slate-900">
               No 4-Pack Deep AI Critic Run Yet
             </h3>
             <p className="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
-              Click <strong>🚀 Run 4-Pack Deep AI Critic</strong> above to generate 4 distinct test packs with different casts, run the Gemini Blind-Detective &amp; Multimodal Vision Critic, and download full HTML packs for each cast.
+              Click <strong>🚀 Run 4-Pack AI Critic</strong> above to generate 4 distinct test packs with different casts, run the Gemini Blind-Detective &amp; Multimodal Vision Critic, and download full HTML packs for each cast.
             </p>
           </div>
         ) : (
           <>
             {/* =====================================================================
-                1. TOP KPI STRIP
+                1. TOP KPI STRIP (4 uniform cards)
             ====================================================================== */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+              <div className="rounded-2xl bg-slate-50/90 border border-slate-200/90 p-4 flex flex-col justify-between gap-2">
                 <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                  Versions Generated
+                  Test Packs Generated
                 </div>
-                <div className="text-2xl font-black text-slate-900 mt-1">
-                  {suite.completedRunsCount} / {suite.totalPlannedRuns}
+                <div className="text-2xl font-black text-slate-900 leading-none">
+                  {suite.completedRunsCount}{' '}
+                  <span className="text-base font-bold text-slate-400">
+                    / {suite.totalPlannedRuns}
+                  </span>
                 </div>
-                <div className="w-full h-2 rounded-full bg-slate-200 mt-2 overflow-hidden">
+                <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden mt-1">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
                       suite.status === 'paused_circuit_breaker'
@@ -478,53 +506,54 @@ export function MysteryPreLaunchQaPanel({
                     }`}
                     style={{
                       width: `${Math.round(
-                        (suite.completedRunsCount / suite.totalPlannedRuns) * 100
+                        (suite.completedRunsCount / Math.max(1, suite.totalPlannedRuns)) * 100
                       )}%`,
                     }}
                   />
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
+              <div className="rounded-2xl bg-slate-50/90 border border-slate-200/90 p-4 flex flex-col justify-between gap-1.5">
                 <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                  3-Run Circuit Breaker
+                  Canary Circuit Breaker
                 </div>
                 <div
-                  className={`text-lg font-black mt-1 ${
+                  className={`text-base font-black leading-snug ${
                     suite.circuitBreaker.triggered
                       ? 'text-rose-600'
                       : 'text-emerald-700'
                   }`}
                 >
                   {suite.circuitBreaker.triggered
-                    ? '⏸️ PAUSED AT RUN #3'
-                    : `✅ CANARY PASSED (${suite.circuitBreaker.canaryAvgHealth}%)`}
+                    ? '⏸️ Paused at Pack #1'
+                    : `✅ Passed (${suite.circuitBreaker.canaryAvgHealth}%)`}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
+                <div className="text-[11px] text-slate-500 font-medium">
                   {suite.circuitBreaker.triggered
-                    ? `Protected 17 runs (~$${suite.circuitBreaker.estimatedSavedUsd.toFixed(2)} saved)`
-                    : 'Runs #1–#3 passed >= 85% health gate'}
+                    ? `Protected remaining packs (~$${suite.circuitBreaker.estimatedSavedUsd.toFixed(2)} saved)`
+                    : 'Pack #1 passed ≥ 85% health gate'}
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
+              <div className="rounded-2xl bg-slate-50/90 border border-slate-200/90 p-4 flex flex-col justify-between gap-1.5">
                 <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">
                   Total Test Spend
                 </div>
-                <div className="text-2xl font-black text-slate-900 mt-1">
+                <div className="text-2xl font-black text-slate-900 leading-none">
                   ${suite.totalCostUsd.toFixed(2)}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
-                  Budget Cap: ${suite.budgetCapUsd.toFixed(2)} ({suite.mode === 'smart' ? 'Smart QA' : 'Full Visual'})
+                <div className="text-[11px] text-slate-500 font-medium">
+                  Cap: ${suite.budgetCapUsd.toFixed(2)} ·{' '}
+                  {suite.mode === 'smart' ? 'Smart QA' : 'Full Visual'}
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
+              <div className="rounded-2xl bg-slate-50/90 border border-slate-200/90 p-4 flex flex-col justify-between gap-1.5">
                 <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                  Stability &amp; Readiness Score
+                  Readiness Score
                 </div>
                 <div
-                  className={`text-2xl font-black mt-1 ${
+                  className={`text-2xl font-black leading-none ${
                     (review?.overallReadinessScore || 0) >= 90
                       ? 'text-emerald-700'
                       : (review?.overallReadinessScore || 0) >= 75
@@ -534,7 +563,7 @@ export function MysteryPreLaunchQaPanel({
                 >
                   {review?.overallReadinessScore || 0}%
                 </div>
-                <div className="text-[11px] font-bold text-slate-600 mt-0.5">
+                <div className="text-[11px] font-bold text-slate-600">
                   {review?.certificationStatus === 'certified'
                     ? '✅ Certified Ready to Publish'
                     : review?.certificationStatus === 'needs_tuning'
@@ -549,29 +578,29 @@ export function MysteryPreLaunchQaPanel({
             ====================================================================== */}
             {suite.fixSuggestions && suite.fixSuggestions.length > 0 && (
               <div
-                className={`rounded-3xl p-5 border-2 space-y-4 ${
+                className={`rounded-2xl p-5 border-2 space-y-4 ${
                   suite.status === 'paused_circuit_breaker'
-                    ? 'bg-rose-950 text-white border-rose-500 shadow-xl'
-                    : 'bg-slate-900 text-white border-amber-400/50 shadow-md'
+                    ? 'bg-rose-950 text-white border-rose-500 shadow-lg'
+                    : 'bg-slate-900 text-white border-amber-400/40 shadow-sm'
                 }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest ${
+                      className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest ${
                         suite.status === 'paused_circuit_breaker'
                           ? 'bg-rose-500 text-white'
                           : 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
                       }`}
                     >
                       {suite.status === 'paused_circuit_breaker'
-                        ? `🛑 3-Run Circuit Breaker Paused • $${suite.circuitBreaker.estimatedSavedUsd.toFixed(2)} Saved`
-                        : '💡 Automated Story & Gender-Flexibility Improvements Spotted'}
+                        ? `🛑 Circuit Breaker Paused • $${suite.circuitBreaker.estimatedSavedUsd.toFixed(2)} Saved`
+                        : '💡 Automated Story & Gender-Flexibility Improvements'}
                     </span>
-                    <h3 className="text-base sm:text-lg font-black uppercase mt-1">
+                    <h3 className="text-base font-black uppercase">
                       {suite.status === 'paused_circuit_breaker'
-                        ? 'Paused After Run #3 to Protect Your Credits — Review & Apply Suggested Fixes'
-                        : '1-Click Clue Improvements Found Across 20 Cast Permutations'}
+                        ? 'Paused After Pack #1 — Review & Apply Suggested Fixes'
+                        : '1-Click Clue Improvements Found Across Test Packs'}
                     </h3>
                   </div>
 
@@ -580,11 +609,11 @@ export function MysteryPreLaunchQaPanel({
                       type="button"
                       disabled={isRunningBatch}
                       onClick={() => handleApplyFix(undefined, true)}
-                      className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-widest shadow-lg transition-all cursor-pointer disabled:opacity-50"
+                      className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider shadow-md transition-all cursor-pointer disabled:opacity-50 shrink-0"
                     >
                       {isRunningBatch
-                        ? 'Patching DB & Resuming #4–#20…'
-                        : '✨ Apply All Fixes to Mystery & Resume Runs #4–#20'}
+                        ? 'Patching DB & Resuming Packs…'
+                        : '✨ Apply All Fixes & Resume'}
                     </button>
                   )}
                 </div>
@@ -593,10 +622,10 @@ export function MysteryPreLaunchQaPanel({
                   {suite.fixSuggestions.map((fix) => (
                     <div
                       key={fix.id}
-                      className="rounded-2xl bg-slate-950/90 border border-slate-800 p-4 space-y-3"
+                      className="rounded-xl bg-slate-950/90 border border-slate-800 p-4 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
                               fix.severity === 'critical'
@@ -613,12 +642,12 @@ export function MysteryPreLaunchQaPanel({
                           </span>
                           {fix.applied && (
                             <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase">
-                              ✓ Patched in Mystery DB
+                              ✓ Patched in DB
                             </span>
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
                           {!fix.applied ? (
                             <button
                               type="button"
@@ -629,18 +658,18 @@ export function MysteryPreLaunchQaPanel({
                                   suite.status === 'paused_circuit_breaker'
                                 )
                               }
-                              className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                              className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
                             >
                               {patchingFixId === fix.id
-                                ? 'Patching Clue…'
-                                : '✨ Apply Fix to Mystery'}
+                                ? 'Patching…'
+                                : '✨ Apply Fix'}
                             </button>
                           ) : (
                             <button
                               type="button"
                               disabled={Boolean(patchingFixId) || isRunningBatch}
                               onClick={() => handleUndoFix(fix.id)}
-                              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
                             >
                               {patchingFixId === fix.id
                                 ? 'Restoring…'
@@ -655,19 +684,19 @@ export function MysteryPreLaunchQaPanel({
                       </p>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                        <div className="rounded-xl bg-rose-950/35 border border-rose-500/30 p-3 space-y-1">
+                        <div className="rounded-xl bg-rose-950/35 border border-rose-500/30 p-3 space-y-1 min-w-0">
                           <div className="text-[10px] font-black uppercase text-rose-400">
                             ❌ Before (Original Text)
                           </div>
-                          <p className="text-rose-100 font-mono text-[11px] whitespace-pre-wrap">
+                          <p className="text-rose-100 font-mono text-[11px] whitespace-pre-wrap break-words">
                             {fix.currentText}
                           </p>
                         </div>
-                        <div className="rounded-xl bg-emerald-950/35 border border-emerald-500/40 p-3 space-y-1">
+                        <div className="rounded-xl bg-emerald-950/35 border border-emerald-500/40 p-3 space-y-1 min-w-0">
                           <div className="text-[10px] font-black uppercase text-emerald-400">
                             ✅ After (Dynamic Character Tokens)
                           </div>
-                          <p className="text-emerald-100 font-mono text-[11px] whitespace-pre-wrap">
+                          <p className="text-emerald-100 font-mono text-[11px] whitespace-pre-wrap break-words">
                             {fix.suggestedText}
                           </p>
                         </div>
@@ -682,21 +711,21 @@ export function MysteryPreLaunchQaPanel({
                 2B. AI STORE CALIBRATION: SUGGESTED COMPLEXITY LEVEL & SPICE LEVEL
             ====================================================================== */}
             {review?.catalogCalibration && (
-              <div className="rounded-3xl bg-slate-900 text-white border-2 border-indigo-500/40 p-5 shadow-lg space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-                  <div>
+              <div className="rounded-2xl bg-slate-900 text-white border border-indigo-500/30 p-5 shadow-sm space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                  <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 text-[10px] font-black uppercase tracking-widest">
-                        🎯 AI Store Catalog Calibrator • Complexity &amp; Spice Rating
+                      <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-[10px] font-black uppercase tracking-widest">
+                        🎯 AI Store Catalog Calibrator
                       </span>
                       {review.catalogCalibration.appliedToMysteryDb && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase tracking-widest">
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[10px] font-black uppercase tracking-widest">
                           ✓ Synced with Mystery DB
                         </span>
                       )}
                     </div>
-                    <h3 className="text-base sm:text-lg font-black uppercase mt-1">
-                      Recommended Store Tags &amp; Audience Fit for &ldquo;{mysteryTitle}&rdquo;
+                    <h3 className="text-base font-black uppercase text-white">
+                      Recommended Complexity &amp; Spice Rating
                     </h3>
                   </div>
 
@@ -704,28 +733,28 @@ export function MysteryPreLaunchQaPanel({
                     type="button"
                     disabled={applyingCalibration || isRunningBatch}
                     onClick={handleApplyCatalogCalibration}
-                    className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50 ${
+                    className={`px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap ${
                       review.catalogCalibration.appliedToMysteryDb
                         ? 'bg-slate-800 text-emerald-300 border border-emerald-500/40 hover:bg-slate-700'
-                        : 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md'
+                        : 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-sm'
                     }`}
                   >
                     {applyingCalibration
-                      ? 'Saving to Mystery DB…'
+                      ? 'Saving…'
                       : review.catalogCalibration.appliedToMysteryDb
-                      ? `✓ Store Tags Set (${review.catalogCalibration.suggestedComplexity.toUpperCase()} • ${review.catalogCalibration.suggestedSpiceLevel.toUpperCase()})`
-                      : `✨ Apply Suggested Complexity (${review.catalogCalibration.suggestedComplexity.toUpperCase()}) & Spice (${review.catalogCalibration.suggestedSpiceLevel.toUpperCase()}) to Mystery`}
+                      ? `✓ Synced: ${review.catalogCalibration.suggestedComplexity.toUpperCase()} • ${review.catalogCalibration.suggestedSpiceLevel.toUpperCase()}`
+                      : `✨ Apply Tags (${review.catalogCalibration.suggestedComplexity.toUpperCase()} • ${review.catalogCalibration.suggestedSpiceLevel.toUpperCase()})`}
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   {/* Complexity Level Card */}
-                  <div className="rounded-2xl bg-slate-950 border border-slate-800 p-4 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-3 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[10px] font-black uppercase tracking-widest text-indigo-300">
-                        🧩 Suggested Complexity Level
+                        🧩 Complexity Level
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-lg bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 text-xs font-black uppercase">
+                      <span className="px-2.5 py-0.5 rounded-lg bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-black uppercase">
                         {review.catalogCalibration.suggestedComplexity.toUpperCase()} ({review.catalogCalibration.complexityScoreOutOf10} / 10)
                       </span>
                     </div>
@@ -749,40 +778,37 @@ export function MysteryPreLaunchQaPanel({
                       {review.catalogCalibration.complexityRationale}
                     </p>
 
-                    <div className="grid grid-cols-4 gap-2 pt-1 text-center text-[11px]">
-                      <div className="rounded-lg bg-slate-900 border border-slate-800 py-1.5 px-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-center text-[11px]">
+                      <div className="rounded-lg bg-slate-900 border border-slate-800 py-2 px-2">
                         <span className="text-[9px] text-slate-400 block uppercase">
                           Accomplices
                         </span>
                         <strong className="text-indigo-300">
-                          {review.catalogCalibration.complexityMetrics.assistantCount ?? 0}{' '}
-                          {(review.catalogCalibration.complexityMetrics.assistantCount ?? 0) === 1
-                            ? 'Assistant'
-                            : 'Assistants'}
+                          {review.catalogCalibration.complexityMetrics.assistantCount ?? 0}
                         </strong>
                       </div>
-                      <div className="rounded-lg bg-slate-900 border border-slate-800 py-1.5 px-2">
+                      <div className="rounded-lg bg-slate-900 border border-slate-800 py-2 px-2">
                         <span className="text-[9px] text-slate-400 block uppercase">
-                          Decoy Subplots
+                          Decoy Arcs
                         </span>
                         <strong className="text-white">
-                          {review.catalogCalibration.complexityMetrics.redHerringSubplotsCount} Arcs
+                          {review.catalogCalibration.complexityMetrics.redHerringSubplotsCount}
                         </strong>
                       </div>
-                      <div className="rounded-lg bg-slate-900 border border-slate-800 py-1.5 px-2">
+                      <div className="rounded-lg bg-slate-900 border border-slate-800 py-2 px-2">
                         <span className="text-[9px] text-slate-400 block uppercase">
                           Timestamps
                         </span>
                         <strong className="text-white">
-                          {review.catalogCalibration.complexityMetrics.distinctTimestampsCount ?? 0} Windows
+                          {review.catalogCalibration.complexityMetrics.distinctTimestampsCount ?? 0}
                         </strong>
                       </div>
-                      <div className="rounded-lg bg-slate-900 border border-slate-800 py-1.5 px-2">
+                      <div className="rounded-lg bg-slate-900 border border-slate-800 py-2 px-2">
                         <span className="text-[9px] text-slate-400 block uppercase">
                           Total Clues
                         </span>
                         <strong className="text-emerald-300">
-                          {review.catalogCalibration.complexityMetrics.totalClues} Clues
+                          {review.catalogCalibration.complexityMetrics.totalClues}
                         </strong>
                       </div>
                     </div>
@@ -805,12 +831,12 @@ export function MysteryPreLaunchQaPanel({
                   </div>
 
                   {/* Spice Level Card */}
-                  <div className="rounded-2xl bg-slate-950 border border-slate-800 p-4 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-3 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[10px] font-black uppercase tracking-widest text-rose-300">
-                        🌶️ Suggested Spice Level
+                        🌶️ Spice Level
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 text-xs font-black uppercase">
+                      <span className="px-2.5 py-0.5 rounded-lg bg-rose-500/20 border border-rose-400/30 text-rose-200 text-xs font-black uppercase">
                         {review.catalogCalibration.suggestedSpiceLevel.toUpperCase()} ({review.catalogCalibration.spiceScoreOutOf10} / 10)
                       </span>
                     </div>
@@ -852,7 +878,7 @@ export function MysteryPreLaunchQaPanel({
                 {/* Ideal Group Fit Strip */}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                    👥 Verified Group Compatibility:
+                    👥 Verified Group Fit:
                   </span>
                   {review.catalogCalibration.idealGroupBadges.map((badge, i) => (
                     <span
@@ -867,52 +893,54 @@ export function MysteryPreLaunchQaPanel({
             )}
 
             {/* =====================================================================
-                3. EXECUTIVE STABILITY REVIEW & DEEP STORY AUDITS (ABOVE THE FOLD)
+                3. EXECUTIVE STABILITY REVIEW & DEEP STORY AUDITS
             ====================================================================== */}
             {review && (
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
-                      📊 Deep Story &amp; Stability Diagnostics
-                    </span>
-                    <h3 className="text-base font-black uppercase text-slate-900">
-                      Performance Review Across {suite.completedRunsCount} Cast Permutations
-                    </h3>
+              <div className="rounded-2xl bg-slate-50/90 border border-slate-200/90 p-5 space-y-5">
+                <div className="space-y-3 border-b border-slate-200 pb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
+                        📊 Deep Story &amp; Stability Diagnostics
+                      </span>
+                      <h3 className="text-base font-black uppercase text-slate-900">
+                        Performance Review Across {suite.completedRunsCount} Test Packs
+                      </h3>
+                    </div>
                   </div>
 
-                  {/* 5-Tab Switcher for Deep Audits */}
-                  <div className="inline-flex flex-wrap rounded-xl bg-slate-200/80 p-1 gap-1">
+                  {/* Clean 5-Tab Pill Bar */}
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {[
                       {
                         id: 'checklist' as const,
-                        label: `✅ 1. 7-Box Checklist & What To Change`,
+                        label: `✅ 7-Box Checklist`,
                       },
                       {
                         id: 'pacing' as const,
-                        label: '📈 2. Pacing & Solve Curve',
+                        label: '📈 Pacing & Solve Curve',
                       },
                       {
                         id: 'screentime' as const,
-                        label: `⚖️ 3. Guest Screen-Time (${review.characterExposure.length} Roles)`,
+                        label: `⚖️ Screen-Time (${review.characterExposure.length})`,
                       },
                       {
                         id: 'timeline' as const,
-                        label: `🕰️ 4. Timeline Audit (${review.timelineAudit.contradictionsCount} Conflicts)`,
+                        label: `🕰️ Timeline (${review.timelineAudit.contradictionsCount} Conflicts)`,
                       },
                       {
                         id: 'clues' as const,
-                        label: `🔎 5. All ${review.clueDiagnostics.length} Clues Signal`,
+                        label: `🔎 Clue Signals (${review.clueDiagnostics.length})`,
                       },
                     ].map((tab) => (
                       <button
                         key={tab.id}
                         type="button"
                         onClick={() => setActiveInsightTab(tab.id)}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                        className={`px-3.5 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer border ${
                           activeInsightTab === tab.id
-                            ? 'bg-slate-900 text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900'
                         }`}
                       >
                         {tab.label}

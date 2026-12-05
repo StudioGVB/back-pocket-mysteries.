@@ -5,6 +5,7 @@ import {
   extractPrimaryClueTimestamp,
   parseDocumentClue,
   stripCustomerFacingTitle,
+  stripRedundantClueTimestamp,
 } from '@/utils/clue-format';
 import { ClueViewProps } from './ChatClueView';
 
@@ -22,6 +23,25 @@ export function DocumentClueView({
     rawText,
     clue.internal_notes
   );
+  const displaySubject =
+    stripRedundantClueTimestamp(parsed.subject, detectedTimestamp) ||
+    parsed.subject;
+  const displayDate = parsed.hasExplicitDate
+    ? stripRedundantClueTimestamp(parsed.date, detectedTimestamp)
+    : '';
+  const displaySections = parsed.sections
+    .map((sec) => {
+      const isMetaTimeOrLoc = /^(DATE|TIME|TIME RANGE|TIMESTAMP|LOCATION|SOURCE|METADATA|RESTORED METADATA|STATUS)$/i.test(
+        sec.label
+      );
+      return {
+        ...sec,
+        content: isMetaTimeOrLoc
+          ? stripRedundantClueTimestamp(sec.content, detectedTimestamp)
+          : sec.content,
+      };
+    })
+    .filter((sec) => Boolean(sec.content));
 
   const bodyLines = parsed.body
     .split(/\r?\n/)
@@ -52,7 +72,7 @@ export function DocumentClueView({
               {parsed.department}
             </div>
             <div className="text-xs font-black uppercase tracking-tight text-stone-950 mt-0.5 font-serif leading-snug break-words">
-              {parsed.subject}
+              {displaySubject}
             </div>
           </div>
           <div className="text-right shrink-0 flex flex-col items-end gap-1">
@@ -68,19 +88,19 @@ export function DocumentClueView({
         </div>
 
         {/* Structured Metadata Grid (only shown when explicit metadata fields exist) */}
-        {(parsed.hasExplicitDate || parsed.sections.length > 0) && (
+        {(Boolean(displayDate) || displaySections.length > 0) && (
           <div className="grid grid-cols-2 gap-1.5 text-[10px] bg-stone-200/60 border border-stone-300 rounded-md p-2.5 mb-3">
-            {parsed.hasExplicitDate && (
+            {displayDate && (
               <div className="col-span-2">
                 <span className="font-black text-stone-500 mr-1.5">DATE / TIME:</span>
-                <span className="font-bold text-stone-900">{parsed.date}</span>
+                <span className="font-bold text-stone-900">{displayDate}</span>
               </div>
             )}
-            {parsed.sections.map((sec, idx) => (
+            {displaySections.map((sec, idx) => (
               <div
                 key={idx}
                 className={`col-span-2 ${
-                  idx > 0 || parsed.hasExplicitDate ? 'border-t border-stone-300/80 pt-1' : ''
+                  idx > 0 || Boolean(displayDate) ? 'border-t border-stone-300/80 pt-1' : ''
                 } break-words`}
               >
                 <span className="font-black text-stone-500 mr-1.5">{sec.label}:</span>

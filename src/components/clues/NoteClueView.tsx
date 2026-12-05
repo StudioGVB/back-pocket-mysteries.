@@ -5,6 +5,7 @@ import {
   extractPrimaryClueTimestamp,
   parseNoteClue,
   stripCustomerFacingTitle,
+  stripRedundantClueTimestamp,
 } from '@/utils/clue-format';
 import { ClueViewProps } from './ChatClueView';
 
@@ -22,6 +23,15 @@ export function NoteClueView({
     rawText,
     clue.internal_notes
   );
+  const displayHeaderTitle =
+    stripRedundantClueTimestamp(parsed.headerTitle, detectedTimestamp) ||
+    parsed.headerTitle;
+  const displayDate = parsed.date
+    ? stripRedundantClueTimestamp(parsed.date, detectedTimestamp)
+    : '';
+  const displayRecoveredFrom = parsed.recoveredFrom
+    ? stripRedundantClueTimestamp(parsed.recoveredFrom, detectedTimestamp)
+    : '';
 
   const isDigitalNote = parsed.variant === 'checklist' || parsed.variant === 'phone_note';
 
@@ -41,16 +51,18 @@ export function NoteClueView({
                   🕒 {detectedTimestamp}
                 </span>
               )}
-              <span className="text-[10px] font-mono text-stone-400 truncate">
-                {parsed.date || 'Edited'}
-              </span>
+              {(displayDate || !detectedTimestamp) && (
+                <span className="text-[10px] font-mono text-stone-400 truncate">
+                  {displayDate || 'Edited'}
+                </span>
+              )}
             </div>
             <span className="text-amber-400 text-xs font-bold">•••</span>
           </div>
 
           <div className="p-4 space-y-3">
             <div className="text-sm font-black text-white tracking-tight">
-              {parsed.headerTitle}
+              {displayHeaderTitle}
             </div>
 
             {parsed.items.length > 0 && (
@@ -117,7 +129,7 @@ export function NoteClueView({
             <div className="pl-5 space-y-2.5 relative z-10">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-300/80 pb-1.5">
                 <span className="text-[10px] font-mono font-black uppercase tracking-widest text-stone-600">
-                  📝 {parsed.headerTitle}
+                  📝 {displayHeaderTitle}
                 </span>
                 <div className="flex items-center gap-1.5">
                   {detectedTimestamp && (
@@ -125,17 +137,17 @@ export function NoteClueView({
                       🕒 {detectedTimestamp}
                     </span>
                   )}
-                  {parsed.date && parsed.date !== detectedTimestamp && (
+                  {displayDate && (
                     <span className="text-[10px] font-mono text-stone-500">
-                      {parsed.date}
+                      {displayDate}
                     </span>
                   )}
                 </div>
               </div>
 
-              {parsed.recoveredFrom && (
+              {displayRecoveredFrom && (
                 <div className="px-2.5 py-1.5 rounded-md bg-amber-900/8 border border-amber-900/20 text-[10px] font-mono font-bold text-stone-700 not-italic leading-snug">
-                  📍 RECOVERED: {parsed.recoveredFrom}
+                  📍 RECOVERED: {displayRecoveredFrom}
                 </div>
               )}
 

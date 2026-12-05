@@ -5,6 +5,7 @@ import {
   extractPrimaryClueTimestamp,
   parseSearchLogClue,
   stripCustomerFacingTitle,
+  stripRedundantClueTimestamp,
 } from '@/utils/clue-format';
 import { ClueViewProps } from './ChatClueView';
 
@@ -22,6 +23,24 @@ export function SearchLogClueView({
     rawText,
     clue.internal_notes
   );
+  const displaySystemName =
+    stripRedundantClueTimestamp(parsed.systemName, detectedTimestamp) ||
+    parsed.systemName;
+  const displayTitle =
+    stripRedundantClueTimestamp(title, detectedTimestamp) || title;
+  const displayMetaRows = parsed.metaRows
+    .map((row) => {
+      const isTimeOrLoc = /^(TIME|TIMESTAMP|LOCATION|ZONE|STATUS)$/i.test(
+        row.label
+      );
+      return {
+        ...row,
+        value: isTimeOrLoc
+          ? stripRedundantClueTimestamp(row.value, detectedTimestamp)
+          : row.value,
+      };
+    })
+    .filter((row) => Boolean(row.value));
 
   return (
     <div className="w-full space-y-3">
@@ -50,10 +69,10 @@ export function SearchLogClueView({
           <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
             <div className="min-w-0">
               <div className="text-[9px] font-black uppercase tracking-[0.2em] text-cyan-400">
-                {parsed.systemName}
+                {displaySystemName}
               </div>
               <div className="text-xs font-bold text-white mt-0.5 break-words">
-                {title}
+                {displayTitle}
               </div>
             </div>
             <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/30 text-[9px] font-black uppercase tracking-widest text-cyan-300 shrink-0">
@@ -70,9 +89,9 @@ export function SearchLogClueView({
           )}
 
           {/* Key-Value Metadata Grid */}
-          {parsed.metaRows.length > 0 && (
+          {displayMetaRows.length > 0 && (
             <div className="bg-[#0c1322] border border-slate-800/90 rounded-lg p-2.5 space-y-1.5 text-[11px]">
-              {parsed.metaRows.map((row, idx) => (
+              {displayMetaRows.map((row, idx) => (
                 <div
                   key={idx}
                   className="flex items-baseline justify-between gap-3 border-b border-slate-800/60 last:border-b-0 pb-1 last:pb-0"

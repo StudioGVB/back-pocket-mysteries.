@@ -34,6 +34,11 @@ import {
   getSystemCustomerCreditInfo,
   applySystemCustomerCreditDeltaGbp,
 } from '@/app/actions/admin-users';
+import {
+  getUserGiftWalletSummary,
+  consumeUserPackPassEntitlement,
+  deductUserGiftCreditGbp,
+} from '@/lib/gift-store';
 
 function isStripeLiveConfigured(): boolean {
   const key = process.env.STRIPE_SECRET_KEY || '';
@@ -392,11 +397,32 @@ export async function createPaymentIntentAction({
 
     const user = authResult.data?.user;
     let availableCreditGbp = 0;
+    let packPassCreditInCurrency = 0;
     if (user?.id) {
-      const creditInfo = await getSystemCustomerCreditInfo(user.id);
-      availableCreditGbp = creditInfo.creditBalanceGbp;
+      const [creditInfo, giftWallet] = await Promise.all([
+        getSystemCustomerCreditInfo(user.id),
+        getUserGiftWalletSummary(user.id),
+      ]);
+      availableCreditGbp = Number(
+        (creditInfo.creditBalanceGbp + giftWallet.giftCreditBalanceGbp).toFixed(2)
+      );
+      if (giftWallet.activePackPasses.length > 0 && tier !== 'subscribe') {
+        // Pick the highest-value Pack Pass available (covers 100% of matching/lower tier in ANY currency!)
+        const rank: Record<string, number> = { basic: 1, premium: 2, grand: 3 };
+        const sortedPasses = [...giftWallet.activePackPasses].sort(
+          (a, b) => (rank[b.pack_tier || 'basic'] || 1) - (rank[a.pack_tier || 'basic'] || 1)
+        );
+        const bestPassTier = (sortedPasses[0].pack_tier || 'basic') as PriceTierKey;
+        const passCoveragePrice =
+          (rank[bestPassTier] || 1) >= (rank[tier] || 1)
+            ? subtotal
+            : getRegionalPrice(bestPassTier, currency);
+        packPassCreditInCurrency = Math.min(subtotal, passCoveragePrice);
+      }
     }
-    const availableCreditInCurrency = convertGbpCreditToCurrency(availableCreditGbp, currency);
+    const availableCreditInCurrency = Number(
+      (convertGbpCreditToCurrency(availableCreditGbp, currency) + packPassCreditInCurrency).toFixed(2)
+    );
 
     // If the promo code itself is a friend referral code that hasn't been claimed into credits yet,
     // convert its £5 GBP fixed value into the active checkout currency
@@ -651,12 +677,29 @@ export async function confirmMysteryOrderAction({
         });
         let creditInCurrency = 0;
         if (useAccountCredits && user?.id) {
-          const creditInfo = await getSystemCustomerCreditInfo(user.id);
-          creditInCurrency = convertGbpCreditToCurrency(creditInfo.creditBalanceGbp, cleanCurrency);
+          const [creditInfo, giftWallet] = await Promise.all([
+            getSystemCustomerCreditInfo(user.id),
+            getUserGiftWalletSummary(user.id),
+          ]);
+          const combinedGbp = creditInfo.creditBalanceGbp + giftWallet.giftCreditBalanceGbp;
+          let passCoverage = 0;
+          if (giftWallet.activePackPasses.length > 0 && authoritativeTier !== 'subscribe') {
+            const rank: Record<string, number> = { basic: 1, premium: 2, grand: 3 };
+            const sortedPasses = [...giftWallet.activePackPasses].sort(
+              (a, b) => (rank[b.pack_tier || 'basic'] || 1) - (rank[a.pack_tier || 'basic'] || 1)
+            );
+            const bestPassTier = (sortedPasses[0].pack_tier || 'basic') as PriceTierKey;
+            passCoverage =
+              (rank[bestPassTier] || 1) >= (rank[authoritativeTier] || 1)
+                ? basePrice
+                : getRegionalPrice(bestPassTier, cleanCurrency);
+          }
+          creditInCurrency =
+            convertGbpCreditToCurrency(combinedGbp, cleanCurrency) + passCoverage;
           const remainingAfterPromo = Math.max(0, basePrice - discountInfo.discountAmount);
           const usedInCurrency = Math.min(remainingAfterPromo, creditInCurrency);
           resolvedCreditAppliedGbp = Math.min(
-            creditInfo.creditBalanceGbp,
+            combinedGbp + convertCurrencyCreditToGbp(passCoverage, cleanCurrency),
             convertCurrencyCreditToGbp(usedInCurrency, cleanCurrency)
           );
         }
@@ -870,22 +913,61 @@ export async function confirmMysteryOrderAction({
       }
     }
 
-    // Deduct applied account credits (£) from customer's credit balance if used on this order
+    // Consume Gift Pack Pass and/or deduct applied account credits (£) on this order
     if (user?.id && (useAccountCredits || resolvedCreditAppliedGbp > 0)) {
       try {
-        let toDeductGbp = resolvedCreditAppliedGbp;
-        if (toDeductGbp <= 0 && useAccountCredits) {
+        const giftWallet = await getUserGiftWalletSummary(user.id);
+        let remainingToDeductGbp = resolvedCreditAppliedGbp;
+
+        // 1. Consume an active Pack Pass atomically first if present
+        if (giftWallet.activePackPasses.length > 0 && authoritativeTier !== 'subscribe') {
+          const rank: Record<string, number> = { basic: 1, premium: 2, grand: 3 };
+          const sortedPasses = [...giftWallet.activePackPasses].sort(
+            (a, b) => (rank[b.pack_tier || 'basic'] || 1) - (rank[a.pack_tier || 'basic'] || 1)
+          );
+          const chosenPass = sortedPasses[0];
+          const consumed = await consumeUserPackPassEntitlement({
+            entitlementId: chosenPass.id,
+            userId: user.id,
+            mysteryId,
+          });
+          if (consumed.success) {
+            const passTier = (chosenPass.pack_tier || 'basic') as PriceTierKey;
+            const passCoveredInCurrency =
+              (rank[passTier] || 1) >= (rank[authoritativeTier] || 1)
+                ? getRegionalPrice(authoritativeTier, cleanCurrency)
+                : getRegionalPrice(passTier, cleanCurrency);
+            const passCoveredGbp = convertCurrencyCreditToGbp(passCoveredInCurrency, cleanCurrency);
+            remainingToDeductGbp = Math.max(0, Number((remainingToDeductGbp - passCoveredGbp).toFixed(2)));
+          }
+        }
+
+        // 2. Deduct from durable Postgres Gift Store Credit next
+        if (remainingToDeductGbp > 0 && giftWallet.giftCreditBalanceGbp > 0) {
+          const giftCreditSpend = Math.min(remainingToDeductGbp, giftWallet.giftCreditBalanceGbp);
+          if (giftCreditSpend > 0) {
+            await deductUserGiftCreditGbp({
+              userId: user.id,
+              amountGbp: giftCreditSpend,
+              mysteryId,
+            });
+            remainingToDeductGbp = Math.max(0, Number((remainingToDeductGbp - giftCreditSpend).toFixed(2)));
+          }
+        }
+
+        // 3. Deduct any remaining credit from legacy referral/account credit balance
+        if (remainingToDeductGbp <= 0 && useAccountCredits && giftWallet.activePackPasses.length === 0 && giftWallet.giftCreditBalanceGbp === 0) {
           const creditInfo = await getSystemCustomerCreditInfo(user.id);
           const basePrice = getRegionalPrice(authoritativeTier, cleanCurrency);
           const maxGbpForOrder = convertCurrencyCreditToGbp(basePrice, cleanCurrency);
-          toDeductGbp = Math.min(creditInfo.creditBalanceGbp, maxGbpForOrder);
+          remainingToDeductGbp = Math.min(creditInfo.creditBalanceGbp, maxGbpForOrder);
         }
-        if (toDeductGbp > 0) {
+        if (remainingToDeductGbp > 0) {
           await applySystemCustomerCreditDeltaGbp({
             targetUserId: user.id,
-            deltaGbp: -toDeductGbp,
+            deltaGbp: -remainingToDeductGbp,
             type: 'checkout_redemption',
-            description: `Applied £${toDeductGbp.toFixed(2)} in account credits at checkout for "${resolvedMysteryTitle}"`,
+            description: `Applied £${remainingToDeductGbp.toFixed(2)} in account credits at checkout for "${resolvedMysteryTitle}"`,
             orderId:
               resolvedOrderId ||
               paymentIntentId ||
@@ -894,7 +976,7 @@ export async function confirmMysteryOrderAction({
           });
         }
       } catch (creditErr) {
-        console.error('Error deducting account credits on order confirmation:', creditErr);
+        console.error('Error deducting account credits / gift passes on order confirmation:', creditErr);
       }
     }
 

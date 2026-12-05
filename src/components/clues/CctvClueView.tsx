@@ -1,7 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { parseCctvClue } from '@/utils/clue-format';
+import {
+  parseCctvClue,
+  stripCustomerFacingTitle,
+  stripRedundantClueTimestamp,
+} from '@/utils/clue-format';
 import { ClueViewProps } from './ChatClueView';
 
 function resolveCctvImageUrl(clue: {
@@ -30,9 +34,12 @@ export function CctvClueView({
   compact = false,
   showImage = true,
 }: ClueViewProps) {
-  const title = hydratedTitle || clue.title || 'Security Camera Feed';
+  const rawTitle = hydratedTitle || clue.title || 'Security Camera Feed';
+  const title = stripCustomerFacingTitle(rawTitle) || 'Security Camera Feed';
   const rawText = hydratedDescription ?? clue.description ?? '';
   const cctv = parseCctvClue(clue, rawText);
+  const displayTitle =
+    stripRedundantClueTimestamp(title, cctv.timestamp) || title;
   const imageUrl = resolveCctvImageUrl(clue);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
@@ -57,7 +64,7 @@ export function CctvClueView({
             {imageUrl ? (
               <img
                 src={imageUrl}
-                alt={title}
+                alt={displayTitle}
                 className="w-full h-full object-cover filter contrast-110 saturate-85 group-hover:scale-105 transition-transform duration-300"
               />
             ) : (
@@ -147,7 +154,7 @@ export function CctvClueView({
                   </span>
                 </div>
                 <h4 className="text-sm sm:text-base font-black text-white truncate mt-0.5">
-                  {title}
+                  {displayTitle}
                 </h4>
               </div>
               <button
@@ -162,7 +169,7 @@ export function CctvClueView({
             <div className="relative bg-black flex items-center justify-center max-h-[68vh] overflow-hidden">
               <img
                 src={imageUrl}
-                alt={title}
+                alt={displayTitle}
                 className="w-full max-h-[68vh] object-contain filter contrast-110 saturate-85"
               />
             </div>

@@ -477,10 +477,12 @@ async function fetchAllMarketingLeadsInternal(): Promise<MarketingLeadRecord[]> 
   let updatedLocal = false;
   let vipCounter = 0;
   chronological.forEach((item) => {
-    const isPlayroomGuestOnly = item.source === 'playroom_finale_guest_reward';
+    const isNonVipLead =
+      item.source === 'playroom_finale_guest_reward' ||
+      String(item.source || '').startsWith('tool_');
     let rank = 0;
     let qualifies = false;
-    if (!isPlayroomGuestOnly) {
+    if (!isNonVipLead) {
       vipCounter += 1;
       rank = vipCounter;
       qualifies = rank <= FIRST_50_VIP_CAP;
@@ -634,7 +636,11 @@ export async function getLaunchWaitlistStatusAction(): Promise<{
   isFirst50Open: boolean;
 }> {
   const all = await fetchAllMarketingLeadsInternal();
-  const vipWaitlistLeads = all.filter((l) => l.source !== 'playroom_finale_guest_reward');
+  const vipWaitlistLeads = all.filter(
+    (l) =>
+      l.source !== 'playroom_finale_guest_reward' &&
+      !String(l.source || '').startsWith('tool_')
+  );
   const totalLeads = vipWaitlistLeads.length;
   const spotsRemaining = Math.max(0, FIRST_50_VIP_CAP - totalLeads);
   return {
@@ -688,7 +694,11 @@ export async function submitEmailLead(
     detectSubscriberIpAndCountry(),
   ]);
   const existing = all.find((l) => l.email.toLowerCase() === cleanEmail);
-  const currentVipLeads = all.filter((l) => l.source !== 'playroom_finale_guest_reward');
+  const currentVipLeads = all.filter(
+    (l) =>
+      l.source !== 'playroom_finale_guest_reward' &&
+      !String(l.source || '').startsWith('tool_')
+  );
 
   const resolvedCountry = geoInfo.country || existing?.country || null;
   const resolvedIp = geoInfo.ip_address || existing?.ip_address || null;
@@ -1292,3 +1302,107 @@ export async function claimGuestPostPartyRewardAction(params: {
     };
   }
 }
+
+/**
+ * Captures a free SEO tool lead magnet subscriber (e.g. Party Timeline Calculator,
+ * WhatsApp Invite Generator, or Icebreaker Deck) into Admin Leads + Resend Cloud Audience
+ * and emails them their custom plan / checklist without consuming First-50 VIP slots.
+ */
+export async function sendFreeToolPlanEmailAction(params: {
+  email: string;
+  firstName?: string;
+  toolSource: string;
+  subject: string;
+  kicker: string;
+  headline: string;
+  summaryHtml: string;
+  ctaText?: string;
+  ctaUrl?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { getCallerIpAddress, checkRateLimitBucket } = await import('@/utils/rate-limit');
+    const callerIp = await getCallerIpAddress();
+    const limit = checkRateLimitBucket({
+      key: `tool-lead:${callerIp}`,
+      maxCount: 10,
+      windowMs: 60_000,
+    });
+    if (!limit.allowed) {
+      return {
+        success: false,
+        error: `Too many requests. Please wait ${limit.retryAfterSeconds} seconds and try again.`,
+      };
+    }
+
+    const cleanEmail = (params.email || '').trim().toLowerCase();
+    const cleanName = (params.firstName || '').trim() || null;
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return { success: false, error: 'Please enter a valid email address.' };
+    }
+
+    const geoInfo = await detectSubscriberIpAndCountry();
+    const nowIso = new Date().toISOString();
+    const cleanSource = (params.toolSource || 'free_seo_tool').slice(0, 64);
+
+    // 1. Persist to local Admin Leads store (won't overwrite an existing VIP lead's VIP status)
+    const store = readLocalLeadsStore();
+    const existing = store.leads[cleanEmail];
+    const leadRecord: MarketingLeadRecord = existing || {
+      id: crypto.randomUUID(),
+      email: cleanEmail,
+      full_name: cleanName,
+      source: cleanSource,
+      vip_rank: 0,
+      qualifies_for_free_mystery: false,
+      free_mystery_code: null,
+      code_sent_at: null,
+      marketing_consent: true,
+      created_at: nowIso,
+      resend_contact_id: null,
+      country: geoInfo.country,
+      ip_address: geoInfo.ip_address,
+    };
+    if (!existing) {
+      store.leads[cleanEmail] = leadRecord;
+      writeLocalLeadsStore(store);
+    }
+
+    // 2. Sync to Resend Cloud Audience so it persists across Vercel serverless instances
+    await upsertResendAudienceContact(leadRecord).catch(() => {});
+
+    // 3. Deliver the custom plan email via Resend if configured
+    const resendApiKey = process.env.RESEND_API_KEY;
+    if (resendApiKey) {
+      const { Resend } = await import('resend');
+      const resend = new Resend(resendApiKey);
+      await resend.emails.send({
+        from: 'Back Pocket Mysteries <hello@backpocketgames.com>',
+        to: [cleanEmail],
+        replyTo: 'hello@backpocketgames.com',
+        subject: params.subject,
+        html: buildBrandedEmailShell({
+          preheader: params.headline,
+          kicker: params.kicker,
+          headline: params.headline,
+          bodyHtml: params.summaryHtml,
+          ctaText: params.ctaText || 'Explore Mystery Themes →',
+          ctaUrl:
+            params.ctaUrl ||
+            `https://backpocketmysteries.com/en/themes?utm_source=${encodeURIComponent(cleanSource)}&utm_medium=email`,
+          footerNote:
+            'You requested this free hosting toolkit from Back Pocket Mysteries. Use your personal Give £5, Get £5 referral code in Account Settings to save £5 on your next mystery night!',
+        }),
+      });
+    }
+
+    revalidatePath('/en/admin/leads');
+    return { success: true };
+  } catch (err: any) {
+    console.error('Error sending free tool plan email:', err);
+    return {
+      success: false,
+      error: err?.message || 'Could not send your plan right now. Please try again.',
+    };
+  }
+}
+

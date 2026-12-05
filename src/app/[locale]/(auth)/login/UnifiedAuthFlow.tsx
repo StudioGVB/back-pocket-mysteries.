@@ -316,6 +316,26 @@ export default function UnifiedAuthFlow({
         )}
       </div>
 
+      {/* Pending Gift Claim Banner when arriving from /gift/claim/[token] */}
+      {typeof next === 'string' && next.includes('/gift/claim/') && (
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-emerald-500/10 to-brand-pink/10 border-2 border-emerald-400/50 flex items-center gap-3.5 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-white text-2xl flex items-center justify-center shrink-0 shadow">
+            🎁
+          </div>
+          <div className="min-w-0 text-left">
+            <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-black uppercase tracking-widest mb-1">
+              🎁 Mystery Gift Waiting for You
+            </span>
+            <p className="text-xs sm:text-sm font-black text-brand-dark">
+              Sign in or create your free account to claim your gift!
+            </p>
+            <p className="text-[11px] text-slate-600 font-medium leading-snug">
+              We&apos;ll send you right back to unwrap &amp; credit your free Back Pocket Mystery pass.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Pending Landing-Page Guest Auto-Save Preview Banner */}
       {pendingLandingGuest && (
         <div className="p-4 rounded-2xl bg-gradient-to-r from-brand-pink/10 via-fuchsia-500/10 to-brand-pink/5 border-2 border-brand-pink/40 flex items-center gap-3.5 shadow-sm">

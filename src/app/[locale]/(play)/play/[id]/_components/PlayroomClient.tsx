@@ -5255,11 +5255,6 @@ export function PlayroomClient({
                         Round {currentSlideClue.round_number || 1} • Clue {safeSlideIndex + 1} of{' '}
                         {unlockedCluesForSelectedRound.length}
                       </span>
-                      {extractClueTimestampInfo(currentSlideClue).label && (
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-black uppercase">
-                          🕒 {extractClueTimestampInfo(currentSlideClue).label}
-                        </span>
-                      )}
                     </div>
 
                     <button

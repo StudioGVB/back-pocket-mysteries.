@@ -54,10 +54,11 @@ export default async function MarketingLayout(props: {
             />
           </Link>
           
-          <nav className="hidden lg:flex items-center gap-4 xl:gap-7 text-[11px] xl:text-xs font-black uppercase tracking-[0.12em] xl:tracking-[0.15em] text-brand-dark/60 whitespace-nowrap">
+          <nav className="hidden lg:flex items-center gap-4 xl:gap-6 text-[11px] xl:text-xs font-black uppercase tracking-[0.12em] xl:tracking-[0.15em] text-brand-dark/60 whitespace-nowrap">
             <Link href={`/${locale}/how-it-works`} className="hover:text-brand-pink transition-all whitespace-nowrap">{dict.common.howItWorks}</Link>
             <Link href={`/${locale}/themes`} className="hover:text-brand-pink transition-all whitespace-nowrap">{dict.common.themes}</Link>
             <Link href={`/${locale}/pricing`} className="hover:text-brand-pink transition-all whitespace-nowrap">{dict.common.pricing}</Link>
+            <Link href={`/${locale}/gift`} className="text-emerald-700 hover:text-brand-pink transition-all whitespace-nowrap">🎄 Gift</Link>
             <Link href={`/${locale}/faq`} className="hover:text-brand-pink transition-all whitespace-nowrap">{dict.common.faq}</Link>
             <Link href={`/${locale}/contact`} className="hover:text-brand-pink transition-all whitespace-nowrap">{dict.common.contact}</Link>
             <Link
@@ -110,12 +111,17 @@ export default async function MarketingLayout(props: {
             <div>
               <h4 className="font-black text-white mb-8 uppercase tracking-[0.2em] text-[10px]">{dict.common.product}</h4>
               <ul className="space-y-4 text-sm font-bold text-gray-400">
+                <li><Link href={`/${locale}/gift`} className="text-emerald-400 hover:text-white transition-colors">🎄 Gift a Murder Mystery</Link></li>
+                <li><Link href={`/${locale}/gift/claim`} className="text-amber-300 hover:text-white transition-colors">🎟️ Claim a Gift Code</Link></li>
                 <li><Link href={`/${locale}/custom-murder-mystery`} className="text-brand-pink hover:text-white transition-colors">Custom Murder Mystery</Link></li>
                 <li><Link href={`/${locale}/play-online`} className="text-sky-400 hover:text-white transition-colors">🌍 Play Online (Zoom &amp; FaceTime)</Link></li>
                 <li><Link href={`/${locale}/free-murder-mystery-game`} className="text-white hover:text-brand-pink transition-colors">🎁 Free Murder Mystery Game</Link></li>
                 <li><Link href={`/${locale}/themes`} className="hover:text-brand-pink transition-colors">{dict.common.themes}</Link></li>
                 <li><Link href={`/${locale}/how-it-works`} className="hover:text-brand-pink transition-colors">{dict.common.howItWorks}</Link></li>
                 <li><Link href={`/${locale}/pricing`} className="hover:text-brand-pink transition-colors">{dict.common.pricing}</Link></li>
+                <li><Link href={`/${locale}/tools/party-timeline-calculator`} className="text-emerald-400 hover:text-white transition-colors">🍽️ Free Party &amp; Cost Calculator</Link></li>
+                <li><Link href={`/${locale}/tools/party-invitation-generator`} className="hover:text-brand-pink transition-colors">💌 Free WhatsApp Invite Card</Link></li>
+                <li><Link href={`/${locale}/tools/party-icebreaker-generator`} className="hover:text-brand-pink transition-colors">🃏 Free Holiday Icebreaker Deck</Link></li>
               </ul>
             </div>
             

@@ -2,7 +2,11 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { ClueViewProps } from './ChatClueView';
-import { stripCustomerFacingTitle } from '@/utils/clue-format';
+import {
+  extractPrimaryClueTimestamp,
+  stripCustomerFacingTitle,
+  stripRedundantClueTimestamp,
+} from '@/utils/clue-format';
 import { parseAudioTranscript, VoiceRegion } from '@/lib/voices';
 import { generateAudioClueAction } from '@/app/actions/audio-generator';
 import { buildCharacterAvatarIndex } from '@/utils/clue-speaker-avatar';
@@ -244,11 +248,14 @@ export function AudioClueView({
     return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
   };
 
-  const detectedTimestamp = useMemo(() => {
-    const combined = `${rawTitle}\n${rawTranscript}\n${clue.internal_notes || ''}`;
-    const m = combined.match(/\b(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM))\b/i);
-    return m ? m[1].toUpperCase().replace(/\s+/g, ' ').trim() : null;
-  }, [rawTitle, rawTranscript, clue.internal_notes]);
+  const detectedTimestamp = useMemo(
+    () => extractPrimaryClueTimestamp(rawTitle, rawTranscript, clue.internal_notes),
+    [rawTitle, rawTranscript, clue.internal_notes]
+  );
+  const displayTitle = useMemo(
+    () => stripRedundantClueTimestamp(title, detectedTimestamp) || title,
+    [title, detectedTimestamp]
+  );
 
   const structuredDialogueLines = useMemo(() => {
     const toneStyleMap: Record<string, { label: string; badgeClass: string }> = {
@@ -444,7 +451,7 @@ export function AudioClueView({
               </span>
             </div>
             <div className="text-xs font-black text-white truncate mt-0.5">
-              {title}
+              {displayTitle}
             </div>
           </div>
 

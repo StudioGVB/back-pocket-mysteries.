@@ -25,6 +25,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/play-online',
     '/free-murder-mystery-game',
     '/occasions',
+    '/tools',
+    '/tools/party-timeline-calculator',
+    '/tools/party-invitation-generator',
+    '/tools/party-icebreaker-generator',
     '/themes',
     '/pricing',
     '/how-it-works',
@@ -50,7 +54,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           : path === '/free-murder-mystery-game' ||
             path === '/custom-murder-mystery' ||
             path === '/play-online' ||
-            path === '/occasions'
+            path === '/occasions' ||
+            path.startsWith('/tools')
           ? 0.95
           : 0.85
       sitemapEntries.push({

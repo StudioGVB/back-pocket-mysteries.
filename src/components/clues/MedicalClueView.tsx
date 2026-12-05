@@ -5,6 +5,7 @@ import {
   extractPrimaryClueTimestamp,
   parseMedicalClue,
   stripCustomerFacingTitle,
+  stripRedundantClueTimestamp,
 } from '@/utils/clue-format';
 import { ClueViewProps } from './ChatClueView';
 
@@ -22,6 +23,12 @@ export function MedicalClueView({
     rawText,
     clue.internal_notes
   );
+  const displayMedication =
+    stripRedundantClueTimestamp(parsed.medication, detectedTimestamp) ||
+    parsed.medication;
+  const displayIssueDate =
+    stripRedundantClueTimestamp(parsed.issueDate, detectedTimestamp) ||
+    parsed.issueDate;
 
   return (
     <div className="w-full space-y-3">
@@ -59,7 +66,7 @@ export function MedicalClueView({
               MEDICATION DISPENSED
             </div>
             <div className="text-sm font-black text-stone-950 mt-0.5 break-words">
-              {parsed.medication}
+              {displayMedication}
             </div>
           </div>
 
@@ -78,7 +85,7 @@ export function MedicalClueView({
                 ISSUE DATE
               </span>
               <span className="font-bold text-stone-900 break-words">
-                {parsed.issueDate}
+                {displayIssueDate}
               </span>
             </div>
           </div>

@@ -445,7 +445,10 @@ export function normalizeChatHeaderTitle(
   explicitContactHeader?: string
 ): string {
   const base = stripCustomerFacingTitle(rawTitle || '')
-    .replace(/\s*\(\d{1,2}:\d{2}\s*(?:AM|PM)?(?:\s*[-–]\s*\d{1,2}:\d{2}\s*(?:AM|PM)?)?\)\s*$/i, '')
+    .replace(
+      /\s*(?:\(\d{1,2}[:.]\d{2}\s*(?:AM|PM)?(?:\s*[-–—]\s*\d{1,2}[:.]\d{2}\s*(?:AM|PM)?)?\)|[-–—|•]\s*\d{1,2}[:.]\d{2}\s*(?:AM|PM))\s*$/i,
+      ''
+    )
     .trim();
 
   if (explicitContactHeader && explicitContactHeader.trim()) {
@@ -1012,13 +1015,33 @@ export function parseCctvClue(
   let camera = 'CAM 03 • MAIN HALL';
   let timestamp = '2026-10-31 23:14:08 UTC';
 
+  const timeRangeMatch = rawDesc.match(/Time\s*Range\s*:\s*([^\n]+)/i);
+  const explicitTimestampMatch = rawDesc.match(/^Timestamp\s*:\s*([^\n]+)/im);
+  const clockTimeMatch = rawDesc.match(/\b(\d{1,2}[:.]\d{2}(?::\d{2})?\s*(?:AM|PM|UTC))\b/i);
+  const clipDurationMatch = rawDesc.match(/\((\d{1,2}:\d{2})\)/);
+
+  if (timeRangeMatch) {
+    timestamp = timeRangeMatch[1].trim().toUpperCase();
+  } else if (explicitTimestampMatch) {
+    timestamp = explicitTimestampMatch[1].trim().toUpperCase();
+  } else if (clockTimeMatch) {
+    timestamp = clockTimeMatch[1]
+      .replace(/^0(\d[:.])/, '$1')
+      .replace(/(\d{1,2})\.(\d{2})/, '$1:$2')
+      .replace(/\s*(AM|PM|UTC)$/i, ' $1')
+      .trim()
+      .toUpperCase();
+  } else if (clipDurationMatch) {
+    timestamp = `CLIP LENGTH • ${clipDurationMatch[1]}`;
+  }
+
   const headerMatch = rawDesc.match(/^Header:\s*(.+)$/im);
   const fileMatch = rawDesc.match(/^File:\s*([^\n(]+)/im);
   const secCamBracketMatch = rawDesc.match(/SEC\s*CAM[_#\-\s]*([0-9A-Za-z]+)(?:\s*\[([^\]]+)\])?/i);
   const genericCamMatch = rawDesc.match(/CAM(?:ERA)?[_#\-\s]+([0-9A-Za-z]+(?:\s*[•\-]\s*[A-Za-z0-9\s]+)?)/i);
 
   if (headerMatch) {
-    camera = headerMatch[1].trim().toUpperCase();
+    camera = stripRedundantClueTimestamp(headerMatch[1].trim(), timestamp).toUpperCase() || headerMatch[1].trim().toUpperCase();
   } else if (fileMatch) {
     camera = `FILE • ${fileMatch[1].trim().toUpperCase()}`;
   } else if (secCamBracketMatch) {
@@ -1028,28 +1051,15 @@ export function parseCctvClue(
   } else if (genericCamMatch) {
     camera = `CAM ${genericCamMatch[1].trim().toUpperCase()}`;
   } else if (cleanTitle) {
-    const shortLoc = cleanTitle
+    const titleWithoutTime = stripRedundantClueTimestamp(cleanTitle, timestamp);
+    const shortLoc = titleWithoutTime
       .replace(/cctv|security|camera|footage|video|frame|still|log|of|the/gi, '')
+      .replace(/\s{2,}/g, ' ')
       .trim()
       .toUpperCase();
     if (shortLoc) {
       camera = `CAM 03 • ${shortLoc.slice(0, 18)}`;
     }
-  }
-
-  const timeRangeMatch = rawDesc.match(/Time\s*Range\s*:\s*([^\n]+)/i);
-  const explicitTimestampMatch = rawDesc.match(/^Timestamp\s*:\s*([^\n]+)/im);
-  const clockTimeMatch = rawDesc.match(/\b(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|UTC))\b/i);
-  const clipDurationMatch = rawDesc.match(/\((\d{1,2}:\d{2})\)/);
-
-  if (timeRangeMatch) {
-    timestamp = timeRangeMatch[1].trim().toUpperCase();
-  } else if (explicitTimestampMatch) {
-    timestamp = explicitTimestampMatch[1].trim().toUpperCase();
-  } else if (clockTimeMatch) {
-    timestamp = clockTimeMatch[1].trim().toUpperCase();
-  } else if (clipDurationMatch) {
-    timestamp = `CLIP LENGTH • ${clipDurationMatch[1]}`;
   }
 
   // Strip backend Context:, Header:, Timestamp:, File:, and Visual: prefix from bottom text
@@ -1680,7 +1690,155 @@ export function extractPrimaryClueTimestamp(
   internalNotes?: string | null
 ): string | null {
   const combined = `${title || ''}\n${description || ''}\n${internalNotes || ''}`;
-  const match = combined.match(/\b(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM))\b/i);
+  const match = combined.match(/\b(\d{1,2}[:.]\d{2}(?::\d{2})?\s*(?:AM|PM))\b/i);
   if (!match) return null;
-  return match[1].toUpperCase().replace(/\s+/g, ' ').trim();
+  return match[1]
+    .replace(/^0(\d[:.])/, '$1')
+    .replace(/(\d{1,2})\.(\d{2})/, '$1:$2')
+    .replace(/\s*(AM|PM)$/i, ' $1')
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim();
 }
+
+function escapeClueRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildClueTimestampRegexPattern(timestamp: string): {
+  pattern: string;
+  isSingleClockTime: boolean;
+} | null {
+  const trimmed = timestamp.trim();
+  if (!trimmed) return null;
+
+  const clockMatch = trimmed.match(/^0?(\d{1,2})[:.](\d{2})(?::(\d{2}))?\s*(AM|PM)$/i);
+  if (clockMatch) {
+    const hour = parseInt(clockMatch[1], 10);
+    const min = clockMatch[2];
+    const sec = clockMatch[3];
+    const mer = clockMatch[4];
+    const hourPart = hour < 10 ? `0?${hour}` : `${hour}`;
+    const secPart = sec ? `[:.]${sec}` : `(?::00)?`;
+    return {
+      pattern: `(?<!\\d)${hourPart}[:.]${min}${secPart}\\s*${mer}\\b`,
+      isSingleClockTime: true,
+    };
+  }
+
+  return {
+    pattern: `(?<!\\w)${escapeClueRegex(trimmed).replace(/\s+/g, '\\s+')}(?!\\w)`,
+    isSingleClockTime: false,
+  };
+}
+
+/**
+ * Strips redundant inline occurrences of the clue's primary badge timestamp (e.g. "(8:14 PM)",
+ * "— 8:14 PM", "at 8:14 PM") from titles, RECOVERED/location headers, and duplicate metadata
+ * fields so the "🕒 8:14 PM" pill badge is the single clean place displaying that time.
+ * Preserves unrelated timestamps and time ranges (e.g. "8:14 PM – 8:20 PM").
+ */
+export function stripRedundantClueTimestamp(
+  text: string | null | undefined,
+  timestamp: string | null | undefined
+): string {
+  const raw = (text || '').trim();
+  if (!raw || !timestamp || !timestamp.trim()) return raw;
+
+  const built = buildClueTimestampRegexPattern(timestamp);
+  if (!built) return raw;
+
+  const { pattern: tsPattern, isSingleClockTime } = built;
+
+  const safeReplace = (
+    input: string,
+    regex: RegExp,
+    replacement: string
+  ): string => {
+    if (!isSingleClockTime) {
+      return input.replace(regex, replacement);
+    }
+    return input.replace(regex, (match, ...args) => {
+      const offset = args[args.length - 2] as number;
+      const fullStr = args[args.length - 1] as string;
+      const before = fullStr.slice(Math.max(0, offset - 28), offset);
+      const after = fullStr.slice(offset + match.length, Math.min(fullStr.length, offset + match.length + 28));
+      // Never strip half of a time range like "7:50 PM – 8:14 PM" or "8:14 PM – 8:20 PM"
+      if (/\d{1,2}[:.]\d{2}(?:\s*(?:AM|PM))?(?:\s*(?:[-–—]|to))?\s*$/i.test(before) && /^\s*(?:[-–—]|to)/i.test(match)) {
+        return match;
+      }
+      if (/\d{1,2}[:.]\d{2}(?:\s*(?:AM|PM))?\s*(?:[-–—]|to)\s*$/i.test(before)) {
+        return match;
+      }
+      if (/(?:[-–—]|\bto)\s*$/i.test(match) && /^\s*\d{1,2}[:.]\d{2}/i.test(after)) {
+        return match;
+      }
+      if (/^\s*(?:[-–—]|to)\s*\d{1,2}[:.]\d{2}/i.test(after)) {
+        return match;
+      }
+      return replacement;
+    });
+  };
+
+  let cleaned = raw;
+
+  // 1. Standalone parenthetical or bracketed timestamp, e.g. "(8:14 PM)", "[8:14 PM]", "(recovered at 8:14 PM)"
+  cleaned = safeReplace(
+    cleaned,
+    new RegExp(
+      `\\s*[\\(\\[]\\s*(?:(?:recovered|found|recorded|logged|sent|saved|taken|captured|timestamp|time)\\s+)?(?:(?:at|@|around|approx\\.?|circa|:)\\s*)?${tsPattern}\\s*[\\)\\]]`,
+      'gi'
+    ),
+    ''
+  );
+
+  // 2. Timestamp at the start or end inside a multi-part parenthetical, e.g. "(8:14 PM, Kitchen)" or "(Kitchen, 8:14 PM)"
+  cleaned = safeReplace(
+    cleaned,
+    new RegExp(`\\(\\s*(?:(?:at|@)\\s*)?${tsPattern}\\s*[,•\\-–—|:]\\s*`, 'gi'),
+    '('
+  );
+  cleaned = safeReplace(
+    cleaned,
+    new RegExp(`\\s*(?:[,•\\-–—|:]\\s*|\\s+(?:at|@)\\s+)${tsPattern}\\s*\\)`, 'gi'),
+    ')'
+  );
+
+  // 3. Leading timestamp at the start of the string, e.g. "8:14 PM — Note" or standalone "8:14 PM"
+  cleaned = safeReplace(
+    cleaned,
+    new RegExp(
+      `^\\s*(?:(?:at|@|around|approx\\.?|circa)\\s+)?${tsPattern}(?:\\s*[-–—|•:,]\\s*|\\s+|$)`,
+      'gi'
+    ),
+    ''
+  );
+
+  // 4. Trailing timestamp at the end of the string (before optional terminal punctuation), e.g. "Note — 8:14 PM" or "Found in bin at 8:14 PM."
+  cleaned = safeReplace(
+    cleaned,
+    new RegExp(
+      `(?:\\s*[-–—|•,:]\\s*|\\s+(?:at|@|around|approx\\.?)\\s+|\\s+)${tsPattern}(?=\\s*[.!?]?\\s*$)`,
+      'gi'
+    ),
+    ''
+  );
+
+  // 5. Middle timestamp between separators, e.g. "Dec 24 • 8:14 PM • Kitchen"
+  cleaned = safeReplace(
+    cleaned,
+    new RegExp(`\\s*[•|—–]\\s*(?:(?:at|@)\\s*)?${tsPattern}(?=\\s*[•|—–])`, 'gi'),
+    ''
+  );
+
+  // 6. Clean up empty parens/brackets, collapsed whitespace, and dangling edge separators
+  cleaned = cleaned
+    .replace(/\(\s*\)|\[\s*\]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s\-–—•|:,]+/, '')
+    .replace(/[\s\-–—•|:,]+$/, '')
+    .trim();
+
+  return cleaned;
+}
+

@@ -1,7 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { extractPrimaryClueTimestamp } from '@/utils/clue-format';
+import {
+  extractPrimaryClueTimestamp,
+  stripCustomerFacingTitle,
+  stripRedundantClueTimestamp,
+} from '@/utils/clue-format';
 import { ClueViewProps } from './ChatClueView';
 
 export function PropClueView({
@@ -11,7 +15,8 @@ export function PropClueView({
   compact = false,
   showImage = true,
 }: ClueViewProps) {
-  const title = hydratedTitle || clue.title || 'Physical Evidence';
+  const rawTitle = hydratedTitle || clue.title || 'Physical Evidence';
+  const title = stripCustomerFacingTitle(rawTitle) || 'Physical Evidence';
   const description = (hydratedDescription ?? clue.description ?? '').trim();
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
@@ -20,6 +25,8 @@ export function PropClueView({
     description,
     clue.internal_notes
   );
+  const displayTitle =
+    stripRedundantClueTimestamp(title, detectedTimestamp) || title;
 
   return (
     <>
@@ -42,7 +49,7 @@ export function PropClueView({
             {clue.static_image_url ? (
               <img
                 src={clue.static_image_url}
-                alt={title}
+                alt={displayTitle}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
             ) : (
@@ -75,7 +82,7 @@ export function PropClueView({
         <div className="px-4 py-3 space-y-1.5 bg-slate-950 border-t border-slate-800/80">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-400/90">
-              EXHIBIT • {title}
+              EXHIBIT • {displayTitle}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               {!showImage && detectedTimestamp && (
@@ -124,7 +131,7 @@ export function PropClueView({
                   )}
                 </div>
                 <h4 className="text-sm sm:text-base font-black text-white truncate mt-0.5">
-                  {title}
+                  {displayTitle}
                 </h4>
               </div>
               <button
@@ -139,7 +146,7 @@ export function PropClueView({
             <div className="bg-black flex items-center justify-center max-h-[68vh] overflow-hidden">
               <img
                 src={clue.static_image_url}
-                alt={title}
+                alt={displayTitle}
                 className="w-full max-h-[68vh] object-contain"
               />
             </div>

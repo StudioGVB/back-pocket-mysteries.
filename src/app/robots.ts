@@ -43,6 +43,7 @@ export default function robots(): MetadataRoute.Robots {
             `/${locale}/free-murder-mystery-game`,
             `/${locale}/giveaway`,
             `/${locale}/occasions`,
+            `/${locale}/tools`,
             `/${locale}/themes`,
             `/${locale}/pricing`,
             `/${locale}/how-it-works`,

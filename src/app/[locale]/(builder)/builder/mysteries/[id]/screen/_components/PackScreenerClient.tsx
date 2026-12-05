@@ -6,6 +6,7 @@ import {
   inferClueFormat,
   stripCustomerFacingTitle,
   stripFormatTagFromNotes,
+  stripRedundantClueTimestamp,
   shuffleRoundCluesDeterministically,
 } from '@/utils/clue-format';
 import {
@@ -1738,7 +1739,9 @@ export function PackScreenerClient({
                         <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] font-black uppercase shrink-0">
                           R{round} • #{indexInRound}
                         </span>
-                        <span className="font-bold text-white truncate">{cTitle}</span>
+                        <span className="font-bold text-white truncate">
+                          {stripRedundantClueTimestamp(cTitle, timeInfo.label) || cTitle}
+                        </span>
                       </div>
                       {tag && (
                         <span

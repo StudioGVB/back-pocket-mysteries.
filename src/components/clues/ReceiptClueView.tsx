@@ -4,6 +4,7 @@ import React from 'react';
 import {
   extractPrimaryClueTimestamp,
   parseReceiptClue,
+  stripRedundantClueTimestamp,
 } from '@/utils/clue-format';
 import { ClueViewProps } from './ChatClueView';
 
@@ -18,6 +19,9 @@ export function ReceiptClueView({
   const detectedTimestamp =
     extractPrimaryClueTimestamp(title, rawText, clue.internal_notes) ||
     parsed.timestamp;
+  const displayMerchant =
+    stripRedundantClueTimestamp(parsed.merchant, detectedTimestamp) ||
+    parsed.merchant;
 
   const sawtoothTopStyle: React.CSSProperties = {
     backgroundImage:
@@ -45,7 +49,7 @@ export function ReceiptClueView({
           {/* Merchant Header */}
           <div className="text-center space-y-1">
             <div className="text-sm font-black tracking-widest uppercase text-stone-950">
-              {parsed.merchant}
+              {displayMerchant}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] text-stone-600 uppercase tracking-wider">
               <span>{parsed.receiptNumber}</span>

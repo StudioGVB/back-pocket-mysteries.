@@ -55,6 +55,30 @@ export async function POST(req: Request) {
     case 'customer.subscription.created': {
       const obj = event.data.object as unknown as Record<string, any>;
       const metadata = (obj.metadata as Record<string, string> | undefined) || {};
+
+      // Handle Digital Gift Voucher Checkout & PaymentIntent fulfillment (idempotent & webhook-verified)
+      if (metadata.purchaseKind === 'gift_voucher' && metadata.giftVoucherId) {
+        try {
+          const { fulfillPaidGiftVoucherFromStripe } = await import('@/app/actions/gifts');
+          await fulfillPaidGiftVoucherFromStripe({
+            voucherId: metadata.giftVoucherId,
+            stripePaymentIntentId:
+              typeof obj.payment_intent === 'string'
+                ? obj.payment_intent
+                : event.type === 'payment_intent.succeeded'
+                  ? String(obj.id || '')
+                  : null,
+            stripeCheckoutSessionId:
+              event.type === 'checkout.session.completed' ? String(obj.id || '') : null,
+            rawManageToken: metadata.rawManageToken || null,
+            locale: metadata.locale || 'en',
+          });
+        } catch (giftErr) {
+          console.error('[STRIPE WEBHOOK] Gift voucher fulfillment error:', giftErr);
+        }
+        break;
+      }
+
       const mysteryId = metadata.mysteryId;
       const slug = metadata.slug;
       const orderId = metadata.orderId;
@@ -181,6 +205,33 @@ export async function POST(req: Request) {
         orderId: orderId || String(obj.id || ''),
       });
 
+      break;
+    }
+
+    case 'charge.refunded': {
+      // Automatically revoke any UNCLAIMED gift voucher tied to a refunded Stripe PaymentIntent
+      const chargeObj = event.data.object as unknown as Record<string, any>;
+      const piId = typeof chargeObj.payment_intent === 'string' ? chargeObj.payment_intent : null;
+      if (piId) {
+        try {
+          const { hashGiftSecret } = await import('@/lib/gift-crypto');
+          const revokedHash = hashGiftSecret(`REFUNDED_${piId}_${Date.now()}`);
+          await (supabase as any)
+            .from('gift_vouchers')
+            .update({
+              status: 'refunded',
+              claim_token_hash: revokedHash,
+              backup_code_hash: null,
+              claim_token_encrypted: null,
+              backup_code_encrypted: null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('stripe_payment_intent_id', piId)
+            .in('status', ['pending_payment', 'scheduled', 'sent']);
+        } catch (refundErr) {
+          console.warn('[STRIPE WEBHOOK] Gift voucher refund revocation warning:', refundErr);
+        }
+      }
       break;
     }
 

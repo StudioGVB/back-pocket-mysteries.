@@ -5,6 +5,7 @@ import {
   extractPrimaryClueTimestamp,
   parseSocialClue,
   stripCustomerFacingTitle,
+  stripRedundantClueTimestamp,
 } from '@/utils/clue-format';
 import { ClueViewProps } from './ChatClueView';
 
@@ -20,6 +21,11 @@ export function SocialClueView({
   const detectedTimestamp =
     extractPrimaryClueTimestamp(title, rawText, clue.internal_notes) ||
     parsed.draftTime;
+  const displayTitle =
+    stripRedundantClueTimestamp(title, detectedTimestamp) || title;
+  const displayDraftTime = parsed.draftTime
+    ? stripRedundantClueTimestamp(parsed.draftTime, detectedTimestamp)
+    : '';
 
   return (
     <div className="w-full space-y-3">
@@ -35,11 +41,11 @@ export function SocialClueView({
             </div>
             <div className="min-w-0">
               <div className="text-xs font-black text-white truncate">
-                {parsed.isDraft ? title : parsed.handle}
+                {parsed.isDraft ? displayTitle : parsed.handle}
               </div>
               <div className="text-[10px] font-medium text-pink-400 truncate">
                 {parsed.isDraft
-                  ? `Saved Draft${parsed.draftTime ? ` • ${parsed.draftTime}` : ''}`
+                  ? `Saved Draft${displayDraftTime ? ` • ${displayDraftTime}` : ''}`
                   : 'Public Fanpage Account'}
               </div>
             </div>

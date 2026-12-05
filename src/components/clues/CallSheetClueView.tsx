@@ -5,6 +5,7 @@ import {
   extractPrimaryClueTimestamp,
   parseCallSheetClue,
   stripCustomerFacingTitle,
+  stripRedundantClueTimestamp,
 } from '@/utils/clue-format';
 import { ClueViewProps } from './ChatClueView';
 
@@ -73,6 +74,9 @@ export function CallSheetClueView({
     rawText,
     clue.internal_notes
   );
+  const displayHeaderTitle =
+    stripRedundantClueTimestamp(parsed.headerTitle, detectedTimestamp) ||
+    parsed.headerTitle;
 
   return (
     <div className="w-full space-y-3">
@@ -91,7 +95,7 @@ export function CallSheetClueView({
                 {kicker}
               </div>
               <div className="text-xs font-black uppercase text-stone-950 mt-0.5 break-words">
-                {parsed.headerTitle}
+                {displayHeaderTitle}
               </div>
             </div>
             <div className="flex flex-col items-end gap-1 shrink-0">
