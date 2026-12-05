@@ -169,6 +169,7 @@ export function PackScreenerClient({
     total: number;
     label: string;
   } | null>(null);
+  const [generationError, setGenerationError] = useState<string | null>(null);
   const [latestQaReport, setLatestQaReport] = useState<CustomerPackQaGateResult | null>(
     initialQaReport
   );
@@ -662,6 +663,7 @@ export function PackScreenerClient({
       const fId = friendAssignments[characterId];
       const friend = liveFriends.find((f) => f.id === fId);
 
+      setGenerationError(null);
       setRegeneratingCharIds((prev) => new Set(prev).add(characterId));
       try {
         const charRes = await generateStandardCharacterPhotoAction(
@@ -681,7 +683,7 @@ export function PackScreenerClient({
               }
             : undefined
         );
-        if (charRes?.imageUrl) {
+        if (charRes?.imageUrl && !charRes?.error) {
           const freshPortrait = charRes.imageUrl.startsWith('data:')
             ? charRes.imageUrl
             : `${charRes.imageUrl.split('?')[0]}?t=${Date.now()}`;
@@ -707,9 +709,20 @@ export function PackScreenerClient({
             guestId: friend?.id || char.profile_data?.guest_id || null,
             guestName: friend?.name || char.profile_data?.guest_name || null,
           });
+        } else {
+          setGenerationError(
+            `Could not generate costume portrait for ${friend?.name || char.name}: ${
+              charRes?.error || 'Image service returned an empty response. Click 🔄 on their card to retry.'
+            }`
+          );
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error('Failed to regenerate single character portrait:', err);
+        setGenerationError(
+          `Could not generate costume portrait for ${friend?.name || char.name}: ${
+            err?.message || 'Network or timeout error. Click 🔄 on their card to retry.'
+          }`
+        );
       } finally {
         setRegeneratingCharIds((prev) => {
           const next = new Set(prev);
@@ -724,16 +737,39 @@ export function PackScreenerClient({
   const handleGenerateForSelectedCast = useCallback(async () => {
     if (!mystery?.id || isGeneratingCastMedia) return;
     setIsGeneratingCastMedia(true);
+    setGenerationError(null);
 
     try {
-      // 1. Build payload of currently selected friends for each character
-      // Always regenerate all 6 character portraits when explicitly triggered so all backgrounds & waist-up framing stay 100% synced
+      // 1. Build payload of currently selected friends for each character.
+      // Smart diff: ONLY regenerate portraits for characters whose assigned friend changed OR who don't yet have
+      // a genuine generated costume portrait (/standard-characters/ or data: URI distinct from their studio avatar).
       const assignmentsPayload = rawCharacters
         .map((c) => {
           const fId = friendAssignments[c.id];
           const friend = liveFriends.find((f) => f.id === fId);
           if (!friend) return null;
-          const needsNewPortrait = true;
+
+          const existingStdUrl = String(c.profile_data?.standard_character_photo_url || '').trim();
+          const prevGuestId = String(c.profile_data?.guest_id || '').trim().toLowerCase();
+          const prevGuestName = String(c.profile_data?.guest_name || '').trim().toLowerCase();
+          const nextGuestId = String(friend.id || '').trim().toLowerCase();
+          const nextGuestName = String(friend.name || '').trim().toLowerCase();
+
+          const isSameFriend =
+            (Boolean(prevGuestId) && prevGuestId === nextGuestId) ||
+            (Boolean(prevGuestName) && prevGuestName === nextGuestName);
+
+          const rawFriendAvatar = String(friend.photoUrl || friend.avatar_url || '').split('?')[0];
+          const cleanStdUrl = existingStdUrl.split('?')[0];
+          const isGenuineCostumePortrait =
+            Boolean(cleanStdUrl) &&
+            !cleanStdUrl.includes('api.dicebear.com') &&
+            (!rawFriendAvatar || cleanStdUrl !== rawFriendAvatar) &&
+            (cleanStdUrl.includes('/standard-characters/') ||
+              cleanStdUrl.startsWith('data:image/'));
+
+          const needsNewPortrait = !isSameFriend || !isGenuineCostumePortrait;
+
           return {
             characterId: c.id,
             roleTitle: getCharacterRoleTitle(c) || c.name,
@@ -747,8 +783,10 @@ export function PackScreenerClient({
               eye_color: friend.eye_color,
               height: friend.height,
               ethnicity: friend.ethnicity,
-              standard_character_photo_url: null,
-              standard_character_photo_hash: null,
+              standard_character_photo_url: needsNewPortrait ? null : existingStdUrl,
+              standard_character_photo_hash: needsNewPortrait
+                ? null
+                : c.profile_data?.standard_character_photo_hash || null,
             },
           };
         })
@@ -803,6 +841,20 @@ export function PackScreenerClient({
         }))
       );
 
+      // Clear stale localStorage portrait cache for any character being regenerated
+      if (typeof window !== 'undefined' && charsToRegenPortrait.length > 0) {
+        try {
+          const key = `bpm_screener_char_portraits_v2_${mystery.id}`;
+          const existing = JSON.parse(window.localStorage.getItem(key) || '{}');
+          for (const item of charsToRegenPortrait) {
+            delete existing[item.characterId];
+          }
+          window.localStorage.setItem(key, JSON.stringify(existing));
+        } catch {
+          // ignore
+        }
+      }
+
       // Update local rawCharacters with the new guest_id and guest_name right away
       setRawCharacters((prev) =>
         prev.map((c) => {
@@ -827,63 +879,89 @@ export function PackScreenerClient({
         })
       );
 
-      // 2. STAGE 1: Generate Standard Character Costume Portraits sequentially
+      // 2. STAGE 1: Generate Standard Character Costume Portraits sequentially (only for changed/missing portraits)
+      const failedPortraits: string[] = [];
       for (let pIdx = 0; pIdx < charsToRegenPortrait.length; pIdx++) {
         const item = charsToRegenPortrait[pIdx];
         currentStep++;
         setGenerationProgress({
           current: currentStep,
           total: totalSteps,
-          label: `Stage 1: Generating character costume portrait: ${item.friend.name} (${item.roleTitle})...`,
+          label: `Stage 1: Generating character costume portrait (${pIdx + 1}/${charsToRegenPortrait.length}): ${item.friend.name} (${item.roleTitle})...`,
         });
 
+        setRegeneratingCharIds((prev) => new Set(prev).add(item.characterId));
         let charRes: any = null;
-        for (let attempt = 1; attempt <= 2; attempt++) {
-          charRes = await generateStandardCharacterPhotoAction(
-            mystery.id,
-            item.characterId,
-            true,
-            item.friend
-          );
-          if (charRes?.imageUrl) break;
-          if (attempt < 2) await sleep(3500);
-        }
+        try {
+          for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+              charRes = await generateStandardCharacterPhotoAction(
+                mystery.id,
+                item.characterId,
+                true,
+                item.friend
+              );
+              if (charRes?.imageUrl && !charRes?.error) break;
+            } catch (singleErr: any) {
+              console.warn(
+                `Stage 1 portrait attempt ${attempt}/2 failed for ${item.friend.name}:`,
+                singleErr
+              );
+              charRes = { error: singleErr?.message || 'Request timed out' };
+            }
+            if (attempt < 2) await sleep(2500);
+          }
 
-        if (charRes?.imageUrl) {
-          item.friend.standard_character_photo_url = charRes.imageUrl;
-          item.friend.standard_character_photo_hash = charRes.identityHash || null;
+          if (charRes?.imageUrl && !charRes?.error) {
+            item.friend.standard_character_photo_url = charRes.imageUrl;
+            item.friend.standard_character_photo_hash = charRes.identityHash || null;
 
-          const freshPortrait = charRes.imageUrl.startsWith('data:')
-            ? charRes.imageUrl
-            : `${charRes.imageUrl.split('?')[0]}?t=${Date.now()}`;
-          setRawCharacters((prev) =>
-            prev.map((c) =>
-              c.id === item.characterId
-                ? {
-                    ...c,
-                    profile_data: {
-                      ...(c.profile_data || {}),
-                      guest_id: item.friend.id,
-                      guest_name: item.friend.name,
-                      standard_character_photo_url: freshPortrait,
-                      standard_character_photo_hash: charRes.identityHash,
-                      outfit_image_url: freshPortrait,
-                    },
-                  }
-                : c
-            )
-          );
-          persistCharPortraitLocal(item.characterId, {
-            url: freshPortrait,
-            hash: charRes.identityHash || null,
-            guestId: item.friend.id,
-            guestName: item.friend.name,
+            const freshPortrait = charRes.imageUrl.startsWith('data:')
+              ? charRes.imageUrl
+              : `${charRes.imageUrl.split('?')[0]}?t=${Date.now()}`;
+            setRawCharacters((prev) =>
+              prev.map((c) =>
+                c.id === item.characterId
+                  ? {
+                      ...c,
+                      profile_data: {
+                        ...(c.profile_data || {}),
+                        guest_id: item.friend.id,
+                        guest_name: item.friend.name,
+                        standard_character_photo_url: freshPortrait,
+                        standard_character_photo_hash: charRes.identityHash,
+                        outfit_image_url: freshPortrait,
+                      },
+                    }
+                  : c
+              )
+            );
+            persistCharPortraitLocal(item.characterId, {
+              url: freshPortrait,
+              hash: charRes.identityHash || null,
+              guestId: item.friend.id,
+              guestName: item.friend.name,
+            });
+          } else {
+            failedPortraits.push(`${item.friend.name} (${item.roleTitle})`);
+          }
+        } finally {
+          setRegeneratingCharIds((prev) => {
+            const next = new Set(prev);
+            next.delete(item.characterId);
+            return next;
           });
         }
 
         if (pIdx < charsToRegenPortrait.length - 1) {
-          await sleep(2000);
+          await sleep(1500);
         }
+      }
+
+      if (failedPortraits.length > 0) {
+        setGenerationError(
+          `Portrait generation hit a temporary hiccup for: ${failedPortraits.join(', ')}. Click 🔄 on their card(s) to retry.`
+        );
       }
 
       const castOverridesForClues = assignmentsPayload.map((a) => ({
@@ -1037,8 +1115,11 @@ export function PackScreenerClient({
       }
 
       setHasUnsavedRecast(false);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error generating cast & clues for selected friends:', err);
+      setGenerationError(
+        err?.message || 'Generation interrupted due to a temporary network/timeout error. Please try again.'
+      );
     } finally {
       setIsGeneratingCastMedia(false);
       setGenerationProgress(null);
@@ -2157,6 +2238,19 @@ export function PackScreenerClient({
                 }}
               />
             </div>
+          </div>
+        )}
+
+        {generationError && (
+          <div className="rounded-xl bg-rose-950/90 border border-rose-500/50 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs font-bold text-rose-200">
+            <span>⚠️ {generationError}</span>
+            <button
+              type="button"
+              onClick={() => setGenerationError(null)}
+              className="px-2 py-0.5 rounded-lg bg-rose-900/80 hover:bg-rose-800 text-rose-100 text-[10px] font-black uppercase cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 

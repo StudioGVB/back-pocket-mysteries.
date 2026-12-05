@@ -44,7 +44,12 @@ import {
   verifyCluePhotoWithProfileReferences,
   verifyPackBookletsAndBlindDetectiveSolvabilityAction,
 } from '@/app/actions/clue-verifier';
-import { savePackQaAuditToSupabase } from '@/lib/pack-qa-persistence';
+import {
+  savePackQaAuditToSupabase,
+  verifyPackAssetUrlsIntegrity,
+  sendAdminQaEscalationEmail,
+  estimatePackQaCostUsd,
+} from '@/lib/pack-qa-persistence';
 import {
   sanitizePromptForImageSafety,
   buildSafetyFallbackImagePrompt,
@@ -860,7 +865,7 @@ MANDATORY CAMERA CROP & UNIFIED BACKDROP GUARDRAILS (MUST MATCH ALL OTHER CHARAC
     let outUsage: any = null;
     let currentPortraitPrompt = portraitPromptToRun;
 
-    for (let attempt = 1; attempt <= 4; attempt++) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         const activeRefParts = includeRefParts && attempt <= 2 ? referenceParts : [];
         const payload = {
@@ -884,11 +889,11 @@ MANDATORY CAMERA CROP & UNIFIED BACKDROP GUARDRAILS (MUST MATCH ALL OTHER CHARAC
         });
 
         if (res.status === 429 || res.status === 403 || res.status >= 500) {
-          const waitMs = 4500 * attempt;
+          const waitMs = 2000 * attempt;
           console.warn(
-            `[STAGE 1: STANDARD CHAR PHOTO] Gemini HTTP ${res.status} on attempt ${attempt}/4 for ${guestName}. Waiting ${waitMs}ms before retry...`
+            `[STAGE 1: STANDARD CHAR PHOTO] Gemini HTTP ${res.status} on attempt ${attempt}/3 for ${guestName}. Waiting ${waitMs}ms before retry...`
           );
-          if (attempt < 4) {
+          if (attempt < 3) {
             await new Promise(r => setTimeout(r, waitMs));
             continue;
           }
@@ -905,24 +910,24 @@ MANDATORY CAMERA CROP & UNIFIED BACKDROP GUARDRAILS (MUST MATCH ALL OTHER CHARAC
           }
           const finishReason = data.candidates?.[0]?.finishReason || '';
           console.warn(
-            `[STAGE 1: STANDARD CHAR PHOTO] Empty image payload (finishReason=${finishReason}) on attempt ${attempt}/4 for ${guestName}. Retrying with ultra-safe portrait prompt...`
+            `[STAGE 1: STANDARD CHAR PHOTO] Empty image payload (finishReason=${finishReason}) on attempt ${attempt}/3 for ${guestName}. Retrying with ultra-safe portrait prompt...`
           );
           currentPortraitPrompt = currentPortraitPrompt.replace(/CHARACTER VIBE \/ PERSONA:[^\n]+\n?/i, '');
         } else {
           console.error(
-            `[STAGE 1: STANDARD CHAR PHOTO] Gemini error (${res.status}) on attempt ${attempt}/4:`,
+            `[STAGE 1: STANDARD CHAR PHOTO] Gemini error (${res.status}) on attempt ${attempt}/3:`,
             await res.text()
           );
         }
       } catch (fetchErr) {
         console.warn(
-          `[STAGE 1: STANDARD CHAR PHOTO] Network error on attempt ${attempt}/4 for ${guestName}:`,
+          `[STAGE 1: STANDARD CHAR PHOTO] Network error on attempt ${attempt}/3 for ${guestName}:`,
           fetchErr
         );
       }
 
-      if (attempt < 4) {
-        await new Promise(r => setTimeout(r, 4000 * attempt));
+      if (attempt < 3) {
+        await new Promise(r => setTimeout(r, 2000 * attempt));
       }
     }
 
@@ -1006,6 +1011,16 @@ Respond with valid JSON ONLY:
   }
 
   if (!base64Image) {
+    // CRITICAL: When forceRegenerate is explicitly requested, NEVER silently pretend the friend's raw studio
+    // headshot is a newly generated costume portrait — return null so the caller retries or surfaces an error!
+    if (forceRegenerate) {
+      return {
+        photoUrl: null,
+        identityHash,
+        physicalDesc,
+        outfit,
+      };
+    }
     const fallbackUrl = existingStandardUrl || guestHeadshotUrl || char.image_url || null;
     return {
       photoUrl: fallbackUrl,
@@ -3656,7 +3671,7 @@ Respond with valid JSON ONLY:
     }
 
     // =========================================================================
-    // LAYER-1 FINAL PACK AUDIT, OVERALL QA SCORE & DURABLE SUPABASE PERSISTENCE
+    // LAYER-1 + LAYER-1.5 ASSET BYTE-SIZE CHECK, SCORE & DURABLE PERSISTENCE
     // =========================================================================
     const finalDeterministicAudit = runDeterministicPackAudit({
       mystery,
@@ -3664,6 +3679,27 @@ Respond with valid JSON ONLY:
       clues: allClues,
       plotBeats: allPlotBeats,
     });
+
+    // Layer-1.5: Verify every generated portrait/photo (>= 15 KB) and MP3 audio (>= 5 KB) returns valid bytes
+    const assetIntegrityResults = await verifyPackAssetUrlsIntegrity({
+      characters: hydratedCharacters,
+      clues: allClues,
+    }).catch(() => []);
+
+    for (const check of assetIntegrityResults) {
+      if (!check.ok) {
+        finalDeterministicAudit.issues.push({
+          clueId: check.targetType === 'portrait' ? undefined : check.targetId,
+          targetTitle: check.targetTitle,
+          severity: 'critical',
+          code: 'ASSET_INTEGRITY_FAILED',
+          message: check.error || `Asset URL failed integrity check (${check.bytes ?? 0} bytes).`,
+        });
+        finalDeterministicAudit.missingMediaCount++;
+        finalDeterministicAudit.passed = false;
+      }
+    }
+
     result.deterministicAudit = finalDeterministicAudit;
 
     const allScores = [
@@ -3678,11 +3714,37 @@ Respond with valid JSON ONLY:
     } else {
       result.overallScore = finalDeterministicAudit.passed ? 96 : 75;
     }
+
+    const escalationReasons: string[] = [];
+    for (const p of result.portraitScores) {
+      if (p.finalScore < 80) {
+        escalationReasons.push(`Portrait "${p.name}" scored ${p.finalScore}/100 after retries (${p.note || 'visual drift'})`);
+      }
+    }
+    for (const c of result.clueScores) {
+      if (c.finalScore < 80) {
+        escalationReasons.push(`Visual clue "${c.title}" scored ${c.finalScore}/100 after retries (${c.note || 'visual mismatch'})`);
+      }
+    }
+    for (const a of result.audioScores) {
+      if (a.finalScore < 80) {
+        escalationReasons.push(`Audio clue "${a.title}" scored ${a.finalScore}/100 after retries (${a.note || 'voice/accent mismatch'})`);
+      }
+    }
+    for (const iss of finalDeterministicAudit.issues) {
+      if (iss.severity === 'critical') {
+        escalationReasons.push(`[${iss.code}] ${iss.targetTitle}: ${iss.message}`);
+      }
+    }
+
     const anyAssetBelowThreshold = allScores.some((s) => s < 80);
     result.passed =
       result.overallScore >= 82 &&
       finalDeterministicAudit.passed &&
       !anyAssetBelowThreshold;
+
+    const needsAdminReview =
+      !result.passed || anyAssetBelowThreshold || !finalDeterministicAudit.passed || escalationReasons.length > 0;
 
     if (cachedMystery) {
       cacheMysterySnapshot(mysteryId, {
@@ -3696,20 +3758,39 @@ Respond with valid JSON ONLY:
       qaReport: result,
     });
 
+    const recordToPersist = {
+      mysteryId,
+      mysteryTitle: mystery?.title || 'Custom Mystery Pack',
+      updatedAt: result.auditedAt,
+      overallScore: result.overallScore,
+      passed: result.passed,
+      needsAdminReview,
+      escalationReasons,
+      qaReport: result,
+      deterministicAudit: finalDeterministicAudit,
+      blindDetectiveProof: result.blindDetectiveProof || null,
+    };
+
+    const estimatedQaCostUsd = estimatePackQaCostUsd(recordToPersist);
+
     // Durably persist to Supabase Postgres so QA scorecards NEVER vanish on Vercel cold starts
     await savePackQaAuditToSupabase(
       {
-        mysteryId,
-        updatedAt: result.auditedAt,
-        overallScore: result.overallScore,
-        passed: result.passed,
-        needsAdminReview: !result.passed || anyAssetBelowThreshold || !finalDeterministicAudit.passed,
-        qaReport: result,
-        deterministicAudit: finalDeterministicAudit,
-        blindDetectiveProof: result.blindDetectiveProof || null,
+        ...recordToPersist,
+        estimatedQaCostUsd,
       },
       supabase
     );
+
+    // #5 Pre-Party Safety Net: Send instant admin alert email if any asset failed after retries
+    if (needsAdminReview && escalationReasons.length > 0) {
+      await sendAdminQaEscalationEmail({
+        mysteryId,
+        mysteryTitle: mystery?.title || 'Custom Mystery Pack',
+        overallScore: result.overallScore,
+        escalationReasons,
+      }).catch(() => {});
+    }
 
     return result;
   } catch (err) {

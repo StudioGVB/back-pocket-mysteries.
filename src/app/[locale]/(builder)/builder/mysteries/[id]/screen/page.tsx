@@ -12,6 +12,8 @@ import { generateGuestAvatarAction } from '@/app/actions/ai-guests';
 import { loadPackQaAuditFromSupabase } from '@/lib/pack-qa-persistence';
 import { PackScreenerClient, FriendRosterItem } from './_components/PackScreenerClient';
 
+export const maxDuration = 300;
+
 function hasValidAiHeadshot(avatarUrl?: string | null): boolean {
   if (!avatarUrl) return false;
   const resolved = resolveDisplayAvatarUrl(avatarUrl);

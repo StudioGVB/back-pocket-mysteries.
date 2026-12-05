@@ -20,6 +20,7 @@ import {
   serializeMysteryImageField,
 } from '@/utils/moodboard';
 import { requireAdmin } from '@/utils/admin-auth';
+import { listAllPackQaAuditsFromSupabase } from '@/lib/pack-qa-persistence';
 import {
   getAllCachedMysteries,
   getAllStoredGameSessions,

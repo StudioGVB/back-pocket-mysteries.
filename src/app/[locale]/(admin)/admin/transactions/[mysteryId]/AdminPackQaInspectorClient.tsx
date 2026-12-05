@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   auditAndHealCustomerPackAction,
   generateClueImageAction,
+  generateStandardCharacterPhotoAction,
   CustomerPackQaGateResult,
 } from '@/app/actions/generator';
 import { generateAudioClueAction } from '@/app/actions/audio-generator';
@@ -81,10 +82,11 @@ export default function AdminPackQaInspectorClient({
   orderInfo,
   initialQaReport,
   initialDeterministicAudit = null,
-  characters,
+  characters: initialCharacters,
   clues: initialClues,
 }: AdminPackQaInspectorClientProps) {
   const router = useRouter();
+  const [characters, setCharacters] = useState<InspectCharacterItem[]>(initialCharacters);
   const [clues, setClues] = useState<InspectClueItem[]>(initialClues);
   const [qaReport, setQaReport] = useState<CustomerPackQaGateResult | null>(initialQaReport);
   const [deterministicAudit, setDeterministicAudit] = useState<DeterministicPackAudit | null>(
@@ -95,6 +97,33 @@ export default function AdminPackQaInspectorClient({
   const [activeTab, setActiveTab] = useState<'both' | 'qa' | 'pack'>('both');
   const [selectedRound, setSelectedRound] = useState<number | 'all'>('all');
   const [busyClueAction, setBusyClueAction] = useState<Record<string, 'verify' | 'photo' | 'audio'>>({});
+  const [busyPortraitId, setBusyPortraitId] = useState<string | null>(null);
+
+  const handleRegeneratePortrait = async (characterId: string) => {
+    if (busyPortraitId) return;
+    setBusyPortraitId(characterId);
+    setQaError(null);
+    try {
+      const res = await generateStandardCharacterPhotoAction(mystery.id, characterId, true);
+      if (res?.imageUrl) {
+        const freshUrl = res.imageUrl.startsWith('data:')
+          ? res.imageUrl
+          : `${res.imageUrl.split('?')[0]}?t=${Date.now()}`;
+        setCharacters((prev) =>
+          prev.map((c) =>
+            c.id === characterId ? { ...c, standardPortraitUrl: freshUrl } : c
+          )
+        );
+      } else if (res?.error) {
+        setQaError(res.error);
+      }
+      router.refresh();
+    } catch (err: any) {
+      setQaError(err?.message || 'Failed to regenerate character portrait.');
+    } finally {
+      setBusyPortraitId(null);
+    }
+  };
 
   const handleRunQaNow = async () => {
     if (isRunningQa) return;
@@ -720,11 +749,27 @@ export default function AdminPackQaInspectorClient({
                             : '🕵️ Suspect'}
                         </span>
 
-                        {portraitQa && (
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-500 text-white shadow">
-                            🛡️ QA {portraitQa.finalScore}/100
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={Boolean(busyPortraitId)}
+                            onClick={() => void handleRegeneratePortrait(char.id)}
+                            className="px-2.5 py-1 rounded-full text-[10px] font-black bg-slate-900/90 hover:bg-brand-pink text-white border border-white/20 shadow transition-all cursor-pointer disabled:opacity-50"
+                          >
+                            {busyPortraitId === char.id ? '⏳...' : '🎭 Regen Portrait'}
+                          </button>
+                          {portraitQa && (
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-black shadow ${
+                                portraitQa.finalScore >= 82
+                                  ? 'bg-emerald-500 text-white'
+                                  : 'bg-rose-600 text-white'
+                              }`}
+                            >
+                              🛡️ QA {portraitQa.finalScore}/100
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <div className="absolute bottom-3 inset-x-4">
