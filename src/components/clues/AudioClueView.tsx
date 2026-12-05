@@ -450,7 +450,7 @@ export function AudioClueView({
                   : 'AUDIO EXHIBIT • TAP PLAY'}
               </span>
             </div>
-            <div className="text-xs font-black text-white truncate mt-0.5">
+            <div className="text-[13px] font-black text-white leading-snug line-clamp-2 mt-0.5">
               {displayTitle}
             </div>
           </div>

@@ -98,14 +98,14 @@ export function ChatClueView({
 
       {/* Message Bubbles Container */}
       <div className="p-3.5 space-y-2.5">
-        {parsed.bubbles.map((bubble) => {
+        {parsed.bubbles.map((bubble, idx) => {
           if (bubble.isRedacted) {
             return (
               <div
                 key={bubble.id}
                 className="px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800/90 text-[10px] font-mono text-slate-400 flex items-center justify-between gap-2 select-none"
               >
-                <span className="uppercase tracking-wider text-[9px] text-slate-500 shrink-0">
+                <span className="uppercase tracking-wider text-[10px] text-slate-500 shrink-0">
                   Earlier Messages
                 </span>
                 <span className="tracking-widest text-slate-600 truncate">
@@ -115,40 +115,64 @@ export function ChatClueView({
             );
           }
 
-          const showSenderLabel = !/^(sender|unknown|me|you|self|outgoing)$/i.test(
-            bubble.sender.trim()
+          const prevBubble = idx > 0 ? parsed.bubbles[idx - 1] : null;
+          const isGroupedWithPrev = Boolean(
+            prevBubble &&
+              !prevBubble.isRedacted &&
+              prevBubble.sender.trim().toLowerCase() === bubble.sender.trim().toLowerCase()
           );
-          const senderAvatar = showSenderLabel
-            ? lookupSpeakerAvatar(bubble.sender)
-            : null;
+          const nextBubble = idx < parsed.bubbles.length - 1 ? parsed.bubbles[idx + 1] : null;
+          const isGroupedWithNext = Boolean(
+            nextBubble &&
+              !nextBubble.isRedacted &&
+              nextBubble.sender.trim().toLowerCase() === bubble.sender.trim().toLowerCase()
+          );
+
+          const showSenderLabel =
+            !isGroupedWithPrev &&
+            !/^(sender|unknown|me|you|self|outgoing)$/i.test(bubble.sender.trim());
+          const senderAvatar =
+            !isGroupedWithNext && !/^(sender|unknown|me|you|self|outgoing)$/i.test(bubble.sender.trim())
+              ? lookupSpeakerAvatar(bubble.sender)
+              : null;
+
+          const isLastBubble = idx === parsed.bubbles.length - 1;
+          const showStatus = Boolean(
+            bubble.status && (isLastBubble || bubble.hasExplicitStatus)
+          );
+          const showMetaRow = Boolean(bubble.timestamp || showStatus);
 
           return (
             <div
               key={bubble.id}
               className={`flex items-end gap-2 ${
                 bubble.isPrimary ? 'flex-row-reverse' : 'flex-row'
-              }`}
+              } ${isGroupedWithPrev ? '-mt-1' : ''}`}
             >
-              {/* Sender Character Portrait / Initials Fallback */}
-              <div
-                className={`w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-[10px] font-black shrink-0 shadow-md ${
-                  bubble.isPrimary
-                    ? 'bg-emerald-600 text-white border-2 border-emerald-400/50'
-                    : 'bg-slate-800 text-slate-300 border-2 border-slate-700'
-                }`}
-                title={showSenderLabel ? bubble.sender : 'Message'}
-              >
-                {senderAvatar?.photoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={senderAvatar.photoUrl}
-                    alt={bubble.sender}
-                    className="w-full h-full object-cover object-top"
-                  />
-                ) : (
-                  bubble.initials
-                )}
-              </div>
+              {/* Sender Character Portrait / Initials Fallback (only on bottom bubble of a group) */}
+              {isGroupedWithNext ? (
+                <div className="w-8 shrink-0" aria-hidden="true" />
+              ) : (
+                <div
+                  className={`w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-[10px] font-black shrink-0 shadow-md ${
+                    bubble.isPrimary
+                      ? 'bg-emerald-600 text-white border-2 border-emerald-400/50'
+                      : 'bg-slate-800 text-slate-300 border-2 border-slate-700'
+                  }`}
+                  title={!/^(sender|unknown|me|you|self|outgoing)$/i.test(bubble.sender.trim()) ? bubble.sender : 'Message'}
+                >
+                  {senderAvatar?.photoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={senderAvatar.photoUrl}
+                      alt={bubble.sender}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  ) : (
+                    bubble.initials
+                  )}
+                </div>
+              )}
 
               {/* Bubble + Metadata */}
               <div
@@ -157,12 +181,12 @@ export function ChatClueView({
                 }`}
               >
                 {showSenderLabel && (
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mb-0.5 px-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5 px-1">
                     {bubble.sender}
                   </span>
                 )}
                 <div
-                  className={`px-3 py-2 text-xs leading-relaxed font-medium shadow-md break-words ${
+                  className={`px-3.5 py-2 text-[13px] leading-relaxed font-medium shadow-md break-words ${
                     bubble.isPrimary
                       ? 'bg-gradient-to-br from-emerald-600 to-teal-600 text-white rounded-2xl rounded-br-xs'
                       : 'bg-slate-800/95 text-slate-100 border border-slate-700/70 rounded-2xl rounded-bl-xs'
@@ -170,17 +194,17 @@ export function ChatClueView({
                 >
                   {bubble.message}
                 </div>
-                <div className="flex items-center gap-1.5 mt-1 px-1 text-[9px] font-mono text-slate-500">
-                  {bubble.timestamp && (
-                    <>
-                      <span>{bubble.timestamp}</span>
-                      <span>•</span>
-                    </>
-                  )}
-                  <span className={bubble.isPrimary ? 'text-emerald-400/80' : 'text-slate-500'}>
-                    {bubble.status}
-                  </span>
-                </div>
+                {showMetaRow && (
+                  <div className="flex items-center gap-1.5 mt-1 px-1 text-[10px] font-mono text-slate-400">
+                    {bubble.timestamp && <span>{bubble.timestamp}</span>}
+                    {bubble.timestamp && showStatus && <span>•</span>}
+                    {showStatus && (
+                      <span className={bubble.isPrimary ? 'text-emerald-400/90' : 'text-slate-400'}>
+                        {bubble.status}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           );

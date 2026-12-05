@@ -91,19 +91,19 @@ export function CallSheetClueView({
         <div className="rounded-lg bg-[#faf7f0] text-stone-900 p-4 font-mono space-y-3 shadow-inner">
           <div className="border-b-2 border-stone-900 pb-2 flex items-start justify-between gap-2">
             <div>
-              <div className="text-[9px] font-black uppercase tracking-[0.2em] text-red-700">
+              <div className="text-[10px] font-black uppercase tracking-[0.18em] text-red-700">
                 {kicker}
               </div>
-              <div className="text-xs font-black uppercase text-stone-950 mt-0.5 break-words">
+              <div className="text-[13px] font-black uppercase text-stone-950 mt-0.5 break-words leading-snug">
                 {displayHeaderTitle}
               </div>
             </div>
             <div className="flex flex-col items-end gap-1 shrink-0">
-              <span className="px-2 py-0.5 bg-red-700 text-white text-[9px] font-black uppercase tracking-widest rounded-xs">
+              <span className="px-2 py-0.5 bg-red-700 text-white text-[10px] font-black uppercase tracking-widest rounded-xs">
                 {badge}
               </span>
               {detectedTimestamp && (
-                <span className="px-2 py-0.5 bg-amber-200/90 border border-amber-500/60 text-stone-950 text-[9px] font-mono font-black uppercase tracking-wider rounded-xs">
+                <span className="px-2 py-0.5 bg-amber-200/90 border border-amber-500/60 text-stone-950 text-[10px] font-mono font-black uppercase tracking-wider rounded-xs">
                   🕒 {detectedTimestamp}
                 </span>
               )}
@@ -112,7 +112,7 @@ export function CallSheetClueView({
 
           {/* Bullet Directives */}
           {parsed.directives.length > 0 && (
-            <div className="space-y-1.5 text-xs">
+            <div className="space-y-1.5 text-[13px]">
               {parsed.directives.map((dir, idx) => (
                 <div
                   key={idx}
@@ -128,7 +128,7 @@ export function CallSheetClueView({
           )}
 
           {parsed.footerDirective && (
-            <div className="text-xs font-black uppercase tracking-wider text-stone-800 pt-1">
+            <div className="text-[13px] font-black uppercase tracking-wider text-stone-800 pt-1">
               {parsed.footerDirective}
             </div>
           )}
@@ -136,14 +136,14 @@ export function CallSheetClueView({
           {/* Pinned Yellow Sticky Note at Bottom */}
           {parsed.stickyNote && (
             <div className="mt-3 -rotate-1 rounded-md bg-[#fef08a] border border-yellow-400/90 p-3.5 shadow-md text-stone-900 font-['Caveat','Bradley_Hand','Segoe_Print',cursive,serif] italic">
-              <div className="text-[9px] font-mono font-black uppercase tracking-widest text-amber-900/70 not-italic mb-1">
+              <div className="text-[10px] font-mono font-black uppercase tracking-widest text-amber-900/75 not-italic mb-1">
                 📌 Handwritten Sticky Note Attached:
               </div>
-              <p className="text-sm leading-relaxed break-words">
+              <p className="text-[15px] leading-relaxed break-words">
                 &ldquo;{parsed.stickyNote}&rdquo;
               </p>
               {parsed.stickyAuthor && (
-                <div className="text-right text-xs font-bold text-stone-900 mt-1">
+                <div className="text-right text-[13px] font-bold text-stone-900 mt-1">
                   {parsed.stickyAuthor}
                 </div>
               )}

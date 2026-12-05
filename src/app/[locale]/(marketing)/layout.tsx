@@ -120,7 +120,7 @@ export default async function MarketingLayout(props: {
                 <li><Link href={`/${locale}/how-it-works`} className="hover:text-brand-pink transition-colors">{dict.common.howItWorks}</Link></li>
                 <li><Link href={`/${locale}/pricing`} className="hover:text-brand-pink transition-colors">{dict.common.pricing}</Link></li>
                 <li><Link href={`/${locale}/tools/party-timeline-calculator`} className="text-emerald-400 hover:text-white transition-colors">🍽️ Free Party &amp; Cost Calculator</Link></li>
-                <li><Link href={`/${locale}/tools/party-invitation-generator`} className="hover:text-brand-pink transition-colors">💌 Free WhatsApp Invite Card</Link></li>
+                <li><Link href={`/${locale}/tools/party-invitation-generator`} className="hover:text-brand-pink transition-colors">💌 Free Party Invitation Studio</Link></li>
                 <li><Link href={`/${locale}/tools/party-icebreaker-generator`} className="hover:text-brand-pink transition-colors">🃏 Free Holiday Icebreaker Deck</Link></li>
               </ul>
             </div>

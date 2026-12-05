@@ -62,11 +62,11 @@ const FREE_TOOLS = [
   {
     slug: 'party-invitation-generator',
     emoji: '💌',
-    badge: 'WhatsApp Copy + 1080×1350 Card PNG',
-    title: 'Party Invitation & WhatsApp Card Generator',
+    badge: '7 Visual Styles • PNG, Print & .ics',
+    title: 'Free Party Invitation Studio',
     description:
-      'Generate dramatic noir, festive Christmas, hilarious roast, or HR-safe office party invites in 10 seconds—complete with a 24-hour reminder text and a downloadable high-res digital invite card.',
-    cta: 'Generate Party Invites →',
+      'Enter your details once and switch live between 7 designer templates (Noir Gold, Festive Velvet, Editorial Ivory, Case Dossier & more). Export as a high-res PNG, Print PDF, .ics Calendar invite, or Email/Text wording.',
+    cta: 'Open Invite Studio →',
   },
   {
     slug: 'party-icebreaker-generator',

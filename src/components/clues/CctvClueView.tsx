@@ -118,10 +118,14 @@ export function CctvClueView({
 
               {/* Bottom Row: Digital Green Monospace Timestamp (Bottom-Left) + Tap to Zoom (Bottom-Right) */}
               <div className="flex items-end justify-between gap-2">
-                <div className="bg-black/80 border border-emerald-500/40 px-2.5 py-1 rounded text-emerald-400 font-bold tracking-wider shadow-sm">
-                  🕒 {cctv.timestamp}
-                </div>
-                <div className="bg-black/75 border border-white/15 px-2.5 py-1 rounded text-[9px] text-white/90 font-black uppercase tracking-wider group-hover:bg-brand-pink group-hover:border-brand-pink transition-all">
+                {cctv.timestamp ? (
+                  <div className="bg-black/80 border border-emerald-500/40 px-2.5 py-1 rounded text-emerald-400 font-bold tracking-wider shadow-sm">
+                    🕒 {cctv.timestamp}
+                  </div>
+                ) : (
+                  <div />
+                )}
+                <div className="bg-black/75 border border-white/15 px-2.5 py-1 rounded text-[10px] text-white/90 font-black uppercase tracking-wider group-hover:bg-brand-pink group-hover:border-brand-pink transition-all">
                   {imageUrl ? '🔍 Tap to Zoom' : '1080P • 30FPS'}
                 </div>
               </div>
@@ -131,12 +135,21 @@ export function CctvClueView({
 
         {/* Surveillance Log Description (only shown when text notes exist) */}
         {cctv.cleanDescription && (
-          <div className="px-4 py-3 bg-slate-950 border-t border-slate-800/90 space-y-1">
-            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-emerald-400/90">
+          <div className="px-4 py-3 bg-slate-950 border-t border-slate-800/90 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-mono uppercase tracking-widest text-emerald-400/90">
               <span>📹 SECURITY FEED</span>
-              <span>{cctv.camera}</span>
+              {!showImage && (
+                <div className="flex items-center gap-2">
+                  <span>{cctv.camera}</span>
+                  {cctv.timestamp && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold">
+                      🕒 {cctv.timestamp}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
-            <p className="text-xs font-medium text-slate-200 leading-relaxed whitespace-pre-line">
+            <p className="text-[13px] font-medium text-slate-200 leading-relaxed whitespace-pre-line">
               {cctv.cleanDescription}
             </p>
           </div>
@@ -158,15 +171,17 @@ export function CctvClueView({
           >
             <div className="px-5 py-3.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="flex items-center gap-2 font-mono text-[10px]">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
                   <span className="text-red-400 font-black uppercase tracking-widest">
                     ● REC • {cctv.camera}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold">
-                    🕒 {cctv.timestamp}
-                  </span>
+                  {cctv.timestamp && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold">
+                      🕒 {cctv.timestamp}
+                    </span>
+                  )}
                 </div>
-                <h4 className="text-sm sm:text-base font-black text-white truncate mt-0.5">
+                <h4 className="text-sm sm:text-base font-black text-white leading-snug line-clamp-2 mt-0.5">
                   {displayTitle}
                 </h4>
               </div>
