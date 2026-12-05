@@ -6,6 +6,7 @@ import {
   hydrateTextWithCharacters,
   getCharacterRoleTitle,
   adaptRoleTitleForGuestGender,
+  adaptOutfitForGuestGender,
 } from '@/utils/hydration';
 import {
   inferClueFormat,
@@ -15,6 +16,7 @@ import {
 } from '@/utils/clue-format';
 import { buildFullMysteryPackHtml } from '@/utils/export-full-mystery-pack';
 import { logAiUsage } from '@/utils/ai-logger';
+import { createClient } from '@/utils/supabase/server';
 
 export interface SyntheticTestGuest {
   id: string;
@@ -314,7 +316,7 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Tall',
     facialFeature: 'clean-shaven angular jawline and warm smile',
     quirk: 'Brings up his air fryer constantly',
-    avatar_url: '/generated-avatars/guest-9a667289-a24e-46ae-91fb-c2f107427b9e-1792412361631.jpg',
+    avatar_url: '/generated-avatars/luke-beveridge-front.jpg',
   },
   {
     id: 'sg-gabby',
@@ -326,7 +328,7 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Average',
     facialFeature: 'wavy dark brown hair and expressive hazel eyes',
     quirk: 'Secretly loves 80s pop ballads',
-    avatar_url: '/generated-avatars/guest-0ef82eb3-3056-48ef-8c82-366957c3d342-1792412392051.jpg',
+    avatar_url: '/generated-avatars/gabriella-blyth-front.jpg',
   },
   {
     id: 'sg-elia',
@@ -338,7 +340,7 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Petite',
     facialFeature: 'sleek dark brown hair and olive skin tone',
     quirk: 'Obsessed with true crime podcasts',
-    avatar_url: '/generated-avatars/guest-040bc772-732a-4c32-8942-052e90cf8343-1792412405606.jpg',
+    avatar_url: '/generated-avatars/elia-scrim-front.jpg',
   },
   {
     id: 'sg-kiri',
@@ -350,7 +352,7 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Tall',
     facialFeature: 'honey-blonde waves and bright green eyes',
     quirk: 'Addicted to iced oat lattes',
-    avatar_url: '/generated-avatars/guest-836496ba-98a4-47f8-9a2e-60b44e05161f-1792412420069.jpg',
+    avatar_url: '/generated-avatars/kiri-smyth-front.jpg',
   },
   {
     id: 'sg-jason',
@@ -362,7 +364,7 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Average',
     facialFeature: 'short brown hair and light Designer stubble',
     quirk: 'Puts hot sauce on everything',
-    avatar_url: '/generated-avatars/guest-26ca613a-8cd7-4589-b310-37bc60be6671-1792412377050.jpg',
+    avatar_url: '/generated-avatars/jason-dhillon-front.jpg',
   },
   {
     id: 'sg-matt',
@@ -372,9 +374,9 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     hairColor: 'Black',
     eyeColor: 'Brown',
     height: 'Average',
-    facialFeature: 'cropped dark hair and friendly grin',
+    facialFeature: 'cropped dark curly hair and friendly grin',
     quirk: 'Always losing his car keys',
-    avatar_url: '/generated-avatars/guest-558dc86c-655f-41f7-858a-0f15f03ab494-1792412432277.jpg',
+    avatar_url: '/generated-avatars/f460c1c6-4019-4c4f-a204-4f60f4c70ae9-matt-curly.jpg',
   },
 
   // Pack #2 Diverse Physical Anchors & Punctuation Cast (Indices 6..11)
@@ -388,7 +390,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Tall',
     facialFeature: 'short fade haircut and neatly sculpted full beard',
     quirk: 'Never goes anywhere without chapstick',
-    avatar_url: '/generated-avatars/qa-damon.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=DamonRoss&top=shortFlat&hairColor=282828&skinColor=614335&facialHair=beardLight',
   },
   {
     id: 'sg-siobhan',
@@ -400,7 +403,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Petite',
     facialFeature: 'vibrant copper-red wavy hair and light freckles',
     quirk: 'Terrified of pigeons and seagulls',
-    avatar_url: '/generated-avatars/qa-siobhan.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=SiobhanOConnor&top=longButNotTooLong&hairColor=d95319&skinColor=ffe0bd',
   },
   {
     id: 'sg-priya',
@@ -412,7 +416,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Average',
     facialFeature: 'long glossy jet-black hair and warm golden-brown skin',
     quirk: 'Checks her horoscope every hour',
-    avatar_url: '/generated-avatars/qa-priya.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=PriyaSharma&top=straight01&hairColor=282828&skinColor=ae5d29',
   },
   {
     id: 'sg-maya',
@@ -424,7 +429,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Petite',
     facialFeature: 'sharp chin-length black bob haircut',
     quirk: 'Eats dessert before dinner every time',
-    avatar_url: '/generated-avatars/qa-maya.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=MayaLin&top=bob&hairColor=282828&skinColor=eac086',
   },
   {
     id: 'sg-jeanluc',
@@ -436,7 +442,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Tall',
     facialFeature: 'distinguished silver-grey hair and tortoise-shell eyeglasses',
     quirk: 'Has strong opinions about fonts',
-    avatar_url: '/generated-avatars/qa-jeanluc.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=JeanLucVance&top=shortWaved&hairColor=e8e1e1&skinColor=ffcd94&accessories=prescription01',
   },
   {
     id: 'sg-marcus',
@@ -448,7 +455,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Average',
     facialFeature: 'modern textured black hair and black-rimmed glasses',
     quirk: 'Takes 50 photos of his dinner',
-    avatar_url: '/generated-avatars/qa-marcus.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=MarcusChen&top=shortFlat&hairColor=282828&skinColor=eac086&accessories=prescription01',
   },
 
   // Pack #3 Lookalike Suspects Collision Cast (Indices 12..17)
@@ -462,7 +470,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Tall',
     facialFeature: 'dark espresso hair and short boxed beard',
     quirk: 'Constantly quoting 90s action movies',
-    avatar_url: '/generated-avatars/qa-liam.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=LiamBrooks&top=shortWaved&hairColor=4a3123&skinColor=ffcd94&facialHair=beardLight',
   },
   {
     id: 'sg-zoe',
@@ -474,7 +483,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Tall',
     facialFeature: 'sleek platinum blonde hair and high cheekbones',
     quirk: 'Wears designer sunglasses indoors',
-    avatar_url: '/generated-avatars/qa-zoe.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=ZoeSterling&top=straight02&hairColor=f5e6ab&skinColor=ffe0bd',
   },
   {
     id: 'sg-chloe',
@@ -486,7 +496,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Tall',
     facialFeature: 'layered golden-blonde curls and bright blue eyes',
     quirk: 'Hoards luxury hotel mini shampoos',
-    avatar_url: '/generated-avatars/qa-chloe.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=ChloeMeyer&top=curly&hairColor=d6b370&skinColor=ffe0bd',
   },
   {
     id: 'sg-elena',
@@ -498,7 +509,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Average',
     facialFeature: 'swept-up honey blonde updo and sharp jawline',
     quirk: 'Collects vintage crystal glassware',
-    avatar_url: '/generated-avatars/qa-elena.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=ElenaRostova&top=bun&hairColor=e5c17b&skinColor=ffcd94',
   },
   {
     id: 'sg-charley',
@@ -510,7 +522,7 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Tall',
     facialFeature: 'wavy dark brown hair and full stubble beard',
     quirk: 'Obsessed with sourdough bread',
-    avatar_url: '/generated-avatars/qa-charley.jpg',
+    avatar_url: '/generated-avatars/charley-haywood-front.jpg',
   },
   {
     id: 'sg-noah',
@@ -522,7 +534,8 @@ export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
     height: 'Average',
     facialFeature: 'thick dark wavy hair and trimmed beard',
     quirk: 'Drinks four espressos after 8 PM',
-    avatar_url: '/generated-avatars/qa-noah.jpg',
+    avatar_url:
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=NoahPatel&top=shortWaved&hairColor=282828&skinColor=ae5d29&facialHair=beardLight',
   },
 ];
 

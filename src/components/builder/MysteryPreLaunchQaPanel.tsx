@@ -1361,45 +1361,48 @@ export function MysteryPreLaunchQaPanel({
             {/* =====================================================================
                 4. 4-PACK DEEP TEST CARDS (WITH DOWNLOAD FULL PACK .HTML & VISION CRITIC)
             ====================================================================== */}
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
                   <span className="text-[10px] font-black uppercase tracking-widest text-indigo-700">
-                    🔍 4 Deep Pre-Launch Test Packs (Real Casts + AI Critic + Downloadable HTML)
+                    🔍 4 Deep Pre-Launch Test Packs
                   </span>
                   <h3 className="text-base font-black uppercase text-slate-900">
-                    Click Any Test Pack (#1–#{suite.completedRunsCount}) to Inspect Clues, AI Critic Findings &amp; Generated Photos
+                    Inspect Test Packs (#1–#{suite.completedRunsCount})
                   </h3>
+                  <p className="text-xs text-slate-500">
+                    Select any pack to inspect hydrated clues, AI Critic notes, generated photos, and downloadable HTML.
+                  </p>
                 </div>
 
-                <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 gap-1">
+                <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200 gap-1 shrink-0 self-start sm:self-auto">
                   <button
                     type="button"
                     onClick={() => setVersionFilter('all')}
-                    className={`px-3 py-1 rounded-lg text-[11px] font-black uppercase cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase cursor-pointer whitespace-nowrap transition-all ${
                       versionFilter === 'all'
-                        ? 'bg-slate-900 text-white'
+                        ? 'bg-slate-900 text-white shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    All Packs ({suite.runs.length})
+                    All ({suite.runs.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setVersionFilter('flagged')}
-                    className={`px-3 py-1 rounded-lg text-[11px] font-black uppercase cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase cursor-pointer whitespace-nowrap transition-all ${
                       versionFilter === 'flagged'
-                        ? 'bg-amber-500 text-slate-950'
+                        ? 'bg-amber-500 text-slate-950 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    ⚠️ With Flagged Warnings ({flaggedRunsCount})
+                    ⚠️ Flagged ({flaggedRunsCount})
                   </button>
                 </div>
               </div>
 
               {/* 4-Pack Detailed Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {filteredRuns.map((run) => {
                   const isSelected = selectedRun?.runNumber === run.runNumber;
                   const hasWarning =
@@ -1411,142 +1414,142 @@ export function MysteryPreLaunchQaPanel({
                     <div
                       key={run.id}
                       onClick={() => setSelectedRunNumber(run.runNumber)}
-                      className={`rounded-2xl p-4 border-2 transition-all cursor-pointer space-y-3 ${
+                      className={`rounded-2xl p-4 sm:p-5 border-2 transition-all cursor-pointer flex flex-col justify-between gap-3.5 min-w-0 ${
                         isSelected
-                          ? 'bg-slate-900 text-white border-brand-pink ring-2 ring-brand-pink/30 shadow-lg'
+                          ? 'bg-slate-900 text-white border-brand-pink ring-2 ring-brand-pink/25 shadow-lg'
                           : !run.passed
                           ? 'bg-rose-50/80 border-rose-300 hover:border-rose-400'
                           : hasWarning
                           ? 'bg-amber-50/60 border-amber-300 hover:border-amber-400'
-                          : 'bg-white border-slate-200 hover:border-slate-300'
+                          : 'bg-white border-slate-200 hover:border-slate-300 shadow-xs'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="space-y-0.5 min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
-                                isSelected
-                                  ? 'bg-brand-pink text-white'
-                                  : 'bg-slate-900 text-white'
-                              }`}
-                            >
-                              Pack #{run.runNumber}
-                            </span>
-                            {run.visualsGenerated && (
+                      <div className="space-y-3 min-w-0">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span
-                                className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
                                   isSelected
-                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                                    : 'bg-emerald-100 text-emerald-800'
+                                    ? 'bg-brand-pink text-white'
+                                    : 'bg-slate-900 text-white'
                                 }`}
                               >
-                                🎨 Real Photos &amp; Vision Audited
+                                Pack #{run.runNumber}
                               </span>
-                            )}
-                          </div>
-                          <h4
-                            className={`text-xs sm:text-sm font-black uppercase leading-snug pt-0.5 ${
-                              isSelected ? 'text-white' : 'text-slate-900'
-                            }`}
-                          >
-                            {run.scenarioName.replace(/^Test Pack #\d+\s*•\s*/i, '')}
-                          </h4>
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <div
-                            className={`text-lg font-black ${
-                              isSelected
-                                ? 'text-emerald-300'
-                                : !run.passed
-                                ? 'text-rose-700'
-                                : hasWarning
-                                ? 'text-amber-700'
-                                : 'text-emerald-700'
-                            }`}
-                          >
-                            {run.healthScore}%{' '}
-                            {!run.passed ? '🛑' : hasWarning ? '⚠️' : '✅'}
-                          </div>
-                          <div
-                            className={`text-[9px] font-bold uppercase ${
-                              isSelected ? 'text-slate-400' : 'text-slate-500'
-                            }`}
-                          >
-                            R3 Solve: {run.blindDetective.r3ConfidencePct}%
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Cast Portrait Strip */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {run.castAssignments
-                          .filter((ca) => !ca.isDroppedOptional && ca.guest)
-                          .map((ca) => (
-                            <div
-                              key={ca.characterId}
-                              className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10px] ${
-                                isSelected
-                                  ? 'bg-slate-950 border-slate-800 text-slate-200'
-                                  : 'bg-slate-50 border-slate-200 text-slate-700'
+                              {run.visualsGenerated && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${
+                                    isSelected
+                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                  }`}
+                                >
+                                  🎨 Photos &amp; Vision Audited
+                                </span>
+                              )}
+                            </div>
+                            <h4
+                              className={`text-sm font-black uppercase leading-snug break-words ${
+                                isSelected ? 'text-white' : 'text-slate-900'
                               }`}
                             >
-                              {(ca.portraitUrl || ca.guest?.avatar_url) && (
-                                <img
-                                  src={ca.portraitUrl || ca.guest?.avatar_url}
-                                  alt={ca.guest?.name || ca.roleTitle}
-                                  className="w-5 h-5 rounded-full object-cover object-top border border-white/20"
-                                />
-                              )}
-                              <span className="font-black">{ca.guest?.name}</span>
-                              <span
-                                className={
-                                  isSelected ? 'text-slate-400' : 'text-slate-400'
-                                }
-                              >
-                                ({ca.roleTitle.replace(/^The\s+/i, '')})
-                              </span>
-                            </div>
-                          ))}
-                      </div>
+                              {run.scenarioName.replace(/^Test Pack #\d+\s*•\s*/i, '')}
+                            </h4>
+                          </div>
 
-                      {/* AI Critic Verdict */}
-                      {run.aiCriticSummary && (
-                        <p
-                          className={`text-[11px] leading-relaxed line-clamp-2 ${
-                            isSelected ? 'text-slate-300' : 'text-slate-600'
-                          }`}
-                        >
-                          <strong
-                            className={
-                              isSelected ? 'text-amber-300' : 'text-slate-900'
-                            }
+                          <div className="text-right shrink-0">
+                            <div
+                              className={`text-lg font-black leading-none ${
+                                isSelected
+                                  ? 'text-emerald-300'
+                                  : !run.passed
+                                  ? 'text-rose-700'
+                                  : hasWarning
+                                  ? 'text-amber-700'
+                                  : 'text-emerald-700'
+                              }`}
+                            >
+                              {run.healthScore}%{' '}
+                              {!run.passed ? '🛑' : hasWarning ? '⚠️' : '✅'}
+                            </div>
+                            <div
+                              className={`text-[10px] font-bold uppercase mt-1 ${
+                                isSelected ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
+                              R3 Solve: {run.blindDetective.r3ConfidencePct}%
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Cast Portrait Strip */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {run.castAssignments
+                            .filter((ca) => !ca.isDroppedOptional && ca.guest)
+                            .map((ca) => (
+                              <div
+                                key={ca.characterId}
+                                className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[10px] max-w-full ${
+                                  isSelected
+                                    ? 'bg-slate-950 border-slate-800 text-slate-200'
+                                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {(ca.portraitUrl || ca.guest?.avatar_url) && (
+                                  <img
+                                    src={ca.portraitUrl || ca.guest?.avatar_url}
+                                    alt={ca.guest?.name || ca.roleTitle}
+                                    className="w-5 h-5 rounded-full object-cover object-top border border-white/20 shrink-0"
+                                  />
+                                )}
+                                <span className="font-black truncate">{ca.guest?.name}</span>
+                                <span className="text-slate-400 truncate">
+                                  ({ca.roleTitle.replace(/^The\s+/i, '')})
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+
+                        {/* AI Critic Verdict */}
+                        {run.aiCriticSummary && (
+                          <p
+                            className={`text-xs leading-relaxed line-clamp-2 ${
+                              isSelected ? 'text-slate-300' : 'text-slate-600'
+                            }`}
                           >
-                            🤖 AI Critic:
-                          </strong>{' '}
-                          {run.aiCriticSummary}
-                        </p>
-                      )}
+                            <strong
+                              className={
+                                isSelected ? 'text-amber-300' : 'text-slate-900'
+                              }
+                            >
+                              🤖 AI Critic:
+                            </strong>{' '}
+                            {run.aiCriticSummary}
+                          </p>
+                        )}
+                      </div>
 
                       {/* Action Footer per Pack */}
                       <div
-                        className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/20"
+                        className={`flex flex-wrap items-center justify-between gap-2 pt-3 border-t ${
+                          isSelected ? 'border-slate-800' : 'border-slate-200/80'
+                        }`}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           {run.exportHtmlUrl && (
                             <a
                               href={run.exportHtmlUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all ${
+                              className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${
                                 isSelected
                                   ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
                                   : 'bg-slate-900 text-white hover:bg-slate-800'
                               }`}
                             >
-                              📥 View Full Pack #{run.runNumber} (.HTML) ↗
+                              📥 Pack #{run.runNumber} (.HTML) ↗
                             </a>
                           )}
 
@@ -1558,7 +1561,7 @@ export function MysteryPreLaunchQaPanel({
                             onClick={() =>
                               handleGeneratePackVisuals(run.runNumber, false)
                             }
-                            className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-50 ${
+                            className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-50 whitespace-nowrap transition-all ${
                               isSelected
                                 ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40 hover:bg-amber-400/30'
                                 : 'bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100'
@@ -1567,14 +1570,20 @@ export function MysteryPreLaunchQaPanel({
                             {isGeneratingThisPack
                               ? `🎨 Generating Photos & Vision Audit…`
                               : run.visualsGenerated
-                              ? '🔍 Re-Run AI Vision Critic'
-                              : '🎨 Generate Real Photos & Vision Audit'}
+                              ? '🔍 Re-Run Vision Critic'
+                              : '🎨 Generate Photos & Vision Audit'}
                           </button>
                         </div>
 
                         <span
-                          className={`text-[10px] font-black uppercase ${
-                            isSelected ? 'text-brand-pink' : 'text-indigo-700'
+                          className={`text-[10px] font-black uppercase whitespace-nowrap ${
+                            run.issues.length > 0
+                              ? isSelected
+                                ? 'text-amber-300'
+                                : 'text-amber-700'
+                              : isSelected
+                              ? 'text-emerald-300'
+                              : 'text-emerald-700'
                           }`}
                         >
                           {run.issues.length > 0
@@ -1592,94 +1601,101 @@ export function MysteryPreLaunchQaPanel({
                 5. LIVE VISUAL TEST PACK INSPECTOR (RENDERS ACTUAL CLUERENDERER CARDS!)
             ====================================================================== */}
             {selectedRun && (
-              <div className="rounded-3xl bg-slate-900 text-white border-2 border-brand-pink p-6 shadow-2xl space-y-5 animate-in fade-in duration-200">
-                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
-                  <div className="space-y-1">
+              <div className="rounded-3xl bg-slate-900 text-white border-2 border-brand-pink overflow-hidden shadow-xl min-w-0 animate-in fade-in duration-200">
+                {/* Band 1: Pack Identity, Stats & Prev/Next Switcher */}
+                <div className="px-5 pt-5 pb-4 sm:px-6 space-y-2.5 bg-slate-950">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full bg-brand-pink text-white text-[10px] font-black uppercase tracking-widest">
+                      <span className="px-2.5 py-1 rounded-full bg-brand-pink text-white text-[10px] font-black uppercase tracking-widest">
                         Test Pack #{selectedRun.runNumber} of {suite.completedRunsCount}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-slate-300 text-[10px] font-bold">
-                        {selectedRun.activePlayerCount} Active Players • Health: {selectedRun.healthScore}% • Visual Score: {selectedRun.visualPromptScore}%
+                      <span className="px-2.5 py-1 rounded-full bg-white/10 text-slate-300 text-[10px] font-bold">
+                        {selectedRun.activePlayerCount} Active Players · Health {selectedRun.healthScore}% · Visual {selectedRun.visualPromptScore}%
                       </span>
-                      {/* Prev / Next Pack Quick Switcher */}
-                      <div className="inline-flex items-center gap-1 ml-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelectedRunNumber(
-                              selectedRun.runNumber > 1
-                                ? selectedRun.runNumber - 1
-                                : suite.completedRunsCount
-                            )
-                          }
-                          className="px-2.5 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-black uppercase cursor-pointer"
-                        >
-                          ◀ Prev Pack
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelectedRunNumber(
-                              selectedRun.runNumber < suite.completedRunsCount
-                                ? selectedRun.runNumber + 1
-                                : 1
-                            )
-                          }
-                          className="px-2.5 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-black uppercase cursor-pointer"
-                        >
-                          Next Pack ▶
-                        </button>
-                      </div>
                     </div>
-                    <h3 className="text-lg font-black uppercase">
-                      {selectedRun.scenarioName}
-                    </h3>
+
+                    {/* Prev / Next Pack Quick Switcher */}
+                    <div className="inline-flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedRunNumber(
+                            selectedRun.runNumber > 1
+                              ? selectedRun.runNumber - 1
+                              : suite.completedRunsCount
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[10px] font-black uppercase cursor-pointer whitespace-nowrap transition-all"
+                      >
+                        ◀ Prev
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedRunNumber(
+                            selectedRun.runNumber < suite.completedRunsCount
+                              ? selectedRun.runNumber + 1
+                              : 1
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[10px] font-black uppercase cursor-pointer whitespace-nowrap transition-all"
+                      >
+                        Next ▶
+                      </button>
+                    </div>
                   </div>
 
+                  <h3 className="text-lg sm:text-xl font-black uppercase tracking-tight text-white break-words">
+                    {selectedRun.scenarioName}
+                  </h3>
+                </div>
+
+                {/* Band 2: Clean Dedicated Inspector Toolbar */}
+                <div className="bg-slate-900/90 border-y border-slate-800 px-5 py-3 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+                  {/* Toggle Visual Cards vs Compact Audit */}
+                  <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-950 p-1 border border-slate-800 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setInspectorViewMode('visual_cards')}
+                      className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer whitespace-nowrap transition-all ${
+                        inspectorViewMode === 'visual_cards'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      🎨 Live Visual Cards
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInspectorViewMode('compact_audit')}
+                      className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer whitespace-nowrap transition-all ${
+                        inspectorViewMode === 'compact_audit'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      📋 Compact Text Audit
+                    </button>
+                  </div>
+
+                  {/* Export & Screen Pack Actions */}
                   <div className="flex flex-wrap items-center gap-2">
                     {selectedRun.exportHtmlUrl && (
                       <a
                         href={selectedRun.exportHtmlUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider transition-all shadow-md"
+                        className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black uppercase tracking-wider transition-all shadow-sm whitespace-nowrap"
                       >
-                        📥 View / Download Full Pack #{selectedRun.runNumber} (.HTML) ↗
+                        📥 Full Pack #{selectedRun.runNumber} (.HTML) ↗
                       </a>
                     )}
-
-                    {/* Toggle Visual Cards vs Compact Audit */}
-                    <div className="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => setInspectorViewMode('visual_cards')}
-                        className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer ${
-                          inspectorViewMode === 'visual_cards'
-                            ? 'bg-emerald-500 text-slate-950'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        🎨 Live Visual Clue Cards
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setInspectorViewMode('compact_audit')}
-                        className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer ${
-                          inspectorViewMode === 'compact_audit'
-                            ? 'bg-emerald-500 text-slate-950'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        📋 Compact Text Audit
-                      </button>
-                    </div>
 
                     <button
                       type="button"
                       disabled={openingInScreener}
                       onClick={() => handleOpenVersionInScreener(selectedRun)}
-                      className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-md"
+                      className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer shadow-sm whitespace-nowrap disabled:opacity-50"
                     >
                       {openingInScreener
                         ? 'Loading…'
@@ -1688,328 +1704,331 @@ export function MysteryPreLaunchQaPanel({
                   </div>
                 </div>
 
-                {/* AI Critic Summary & Flagged Warnings on This Specific Pack */}
-                {selectedRun.aiCriticSummary && (
-                  <div className="rounded-2xl bg-slate-950 border border-slate-800 p-4 space-y-2">
-                    <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400">
-                      🤖 Gemini AI Critic Evaluation — Pack #{selectedRun.runNumber}
-                    </div>
-                    <p className="text-xs text-slate-200 leading-relaxed">
-                      {selectedRun.aiCriticSummary}
-                    </p>
-                  </div>
-                )}
-
-                {selectedRun.issues.length > 0 && (
-                  <div className="rounded-2xl bg-amber-950/50 border border-amber-400/40 p-3.5 space-y-2">
-                    <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
-                      ⚠️ Issues &amp; Recommendations Flagged on Test Pack #{selectedRun.runNumber} ({selectedRun.issues.length})
-                    </div>
-                    {selectedRun.issues.map((iss, idx) => (
-                      <div key={idx} className="text-xs text-amber-100 space-y-0.5">
-                        <div>
-                          • <strong>[{iss.code}] {iss.targetTitle}:</strong> {iss.message}
-                        </div>
-                        {iss.suggestedFix && (
-                          <div className="text-[11px] text-emerald-300 pl-3">
-                            💡 Suggested Fix: {iss.suggestedFix}
-                          </div>
-                        )}
+                {/* Inspector Body */}
+                <div className="p-5 sm:p-6 space-y-5 min-w-0">
+                  {/* AI Critic Summary & Flagged Warnings on This Specific Pack */}
+                  {selectedRun.aiCriticSummary && (
+                    <div className="rounded-2xl bg-slate-950 border border-slate-800 p-4 space-y-1.5 min-w-0">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400">
+                        🤖 Gemini AI Critic Evaluation — Pack #{selectedRun.runNumber}
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* 1. Assigned Cast Strip (With Real Costume Portraits) + AI Blind-Detective Verdict */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {selectedRun.castAssignments.map((ca) => (
-                      <div
-                        key={ca.characterId}
-                        className={`rounded-xl p-2.5 border text-xs flex items-center gap-2.5 ${
-                          ca.isDroppedOptional
-                            ? 'bg-slate-950/40 border-slate-800 text-slate-500'
-                            : ca.plotRole === 'killer'
-                            ? 'bg-rose-950/40 border-rose-500/40'
-                            : 'bg-slate-950/90 border-slate-800'
-                        }`}
-                      >
-                        {!ca.isDroppedOptional &&
-                          (ca.portraitUrl || ca.guest?.avatar_url) && (
-                            <img
-                              src={ca.portraitUrl || ca.guest?.avatar_url}
-                              alt={ca.guest?.name || ca.roleTitle}
-                              className="w-11 h-11 rounded-xl object-cover object-top border border-white/20 shrink-0"
-                            />
-                          )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-black text-white truncate">
-                              {ca.isDroppedOptional
-                                ? `${ca.roleTitle} (Dropped)`
-                                : `${ca.guest?.name}`}
-                            </span>
-                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
-                              {ca.plotRole === 'killer'
-                                ? '🔪 Killer'
-                                : ca.isVictim
-                                ? '💀 Victim'
-                                : ca.guest?.gender}
-                            </span>
-                          </div>
-                          <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                            {ca.roleTitle} • {ca.guest?.hairColor} hair
-                          </div>
-                          {ca.guest?.facialFeature && (
-                            <div className="text-[9px] text-slate-500 truncate">
-                              {ca.guest.facialFeature}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="lg:col-span-5 rounded-xl bg-slate-950 border border-slate-800 p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between text-[10px] font-black uppercase text-amber-400">
-                      <span>AI Blind-Detective ({selectedRun.blindDetective.persona})</span>
-                      <span className="text-emerald-400">
-                        Confidence: {selectedRun.blindDetective.r3ConfidencePct}%
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 text-[11px]">
-                      <div className="rounded-lg bg-slate-900 p-2 border border-slate-800">
-                        <span className="text-[9px] text-slate-400 block uppercase">R1 Pick</span>
-                        <strong className="text-white truncate block">
-                          {selectedRun.blindDetective.r1GuessName.split(' (')[0]}{' '}
-                          {selectedRun.blindDetective.r1Correct ? '⚠️' : '🎭'}
-                        </strong>
-                      </div>
-                      <div className="rounded-lg bg-slate-900 p-2 border border-slate-800">
-                        <span className="text-[9px] text-slate-400 block uppercase">R2 Pick</span>
-                        <strong className="text-white truncate block">
-                          {selectedRun.blindDetective.r2GuessName.split(' (')[0]}{' '}
-                          {selectedRun.blindDetective.r2Correct ? '🔎' : '🎭'}
-                        </strong>
-                      </div>
-                      <div className="rounded-lg bg-slate-900 p-2 border border-slate-800">
-                        <span className="text-[9px] text-slate-400 block uppercase">R3 Final</span>
-                        <strong className="text-emerald-300 truncate block">
-                          {selectedRun.blindDetective.r3GuessName.split(' (')[0]}{' '}
-                          {selectedRun.blindDetective.r3Correct ? '🔪✅' : '❌'}
-                        </strong>
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-slate-300 leading-snug">
-                      <strong className="text-emerald-400">R3 Deduction:</strong>{' '}
-                      {selectedRun.blindDetective.r3Reasoning}
-                    </p>
-                  </div>
-                </div>
-
-                {/* 2. Live Visual Clue Cards or Compact Audit Grid */}
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                      {inspectorViewMode === 'visual_cards'
-                        ? `🎨 Live Rendered Clue Cards for Test Pack #${selectedRun.runNumber}`
-                        : `📋 Hydrated Clue Text Audit for Test Pack #${selectedRun.runNumber}`}
-                    </span>
-                    <div className="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800">
-                      {(['all', 1, 2, 3] as const).map((rf) => (
-                        <button
-                          key={String(rf)}
-                          type="button"
-                          onClick={() => setInspectorRoundFilter(rf)}
-                          className={`px-2.5 py-1 rounded text-[10px] font-black uppercase cursor-pointer ${
-                            inspectorRoundFilter === rf
-                              ? 'bg-brand-pink text-white'
-                              : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {rf === 'all' ? 'All Rounds' : `Round ${rf}`}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {inspectorViewMode === 'visual_cards' ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[680px] overflow-y-auto pr-1">
-                      {selectedRun.evaluatedClues
-                        .filter(
-                          (ec) =>
-                            inspectorRoundFilter === 'all' ||
-                            ec.round === inspectorRoundFilter
-                        )
-                        .map((ec) => (
-                          <div
-                            key={ec.clueId}
-                            className="rounded-2xl bg-white text-slate-900 border border-slate-200 p-4 space-y-3 shadow-md"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                              <div className="flex items-center gap-1.5">
-                                <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[9px] font-black uppercase">
-                                  Round {ec.round} • #{ec.indexInRound}
-                                </span>
-                                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[9px] font-black uppercase">
-                                  {ec.format.replace(/_/g, ' ')}
-                                </span>
-                              </div>
-                              <span
-                                className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
-                                  ec.isFake
-                                    ? ec.round === 3
-                                      ? 'bg-sky-100 text-sky-800'
-                                      : 'bg-rose-100 text-rose-800'
-                                    : 'bg-emerald-100 text-emerald-800'
-                                }`}
-                              >
-                                {ec.isFake
-                                  ? ec.round === 3
-                                    ? '🛡️ R3 Alibi'
-                                    : '🎭 Decoy'
-                                  : `✓ Real (Beat ${ec.beatNumber || '?'})`}
-                              </span>
-                            </div>
-
-                            <ClueRenderer
-                              clue={{
-                                id: ec.clueId,
-                                title: ec.title,
-                                description: ec.hydratedDescription,
-                                format: ec.format,
-                                round_number: ec.round,
-                                static_image_url: ec.staticImageUrl,
-                                audio_url: ec.audioUrl,
-                                voice_region: ec.voiceRegion,
-                                internal_notes: ec.internalNotes,
-                              }}
-                              formatOverride={ec.format as ClueFormat}
-                              hydratedTitle={ec.hydratedTitle}
-                              hydratedDescription={ec.hydratedDescription}
-                              characters={selectedVersionCharacters}
-                              showImage={true}
-                            />
-
-                            {(ec.format === 'physical_prop' || ec.format === 'cctv') &&
-                            ec.visualCriticNote ? (
-                              <div
-                                className={`rounded-xl px-3 py-2 text-[11px] border ${
-                                  ec.visualCriticPassed === false
-                                    ? 'bg-amber-50 border-amber-300 text-amber-900'
-                                    : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
-                                }`}
-                              >
-                                <strong>
-                                  👁️ AI Vision Critic ({ec.visualCriticScore ?? 92}%):
-                                </strong>{' '}
-                                {ec.visualCriticNote}
-                              </div>
-                            ) : ec.blindDetectiveNote ? (
-                              <div className="rounded-xl px-3 py-2 text-[11px] border bg-indigo-50/70 border-indigo-200 text-indigo-950">
-                                <strong>🧠 AI Forensic Logic Critic:</strong>{' '}
-                                {ec.blindDetectiveNote}
-                              </div>
-                            ) : null}
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
-                              <span className="text-slate-600">
-                                <strong>AI Blind-Solver Tag:</strong>{' '}
-                                {ec.blindDetectiveTag === 'key'
-                                  ? '🔑 Key Evidence'
-                                  : ec.blindDetectiveTag === 'alibi'
-                                  ? '🛡️ Alibi'
-                                  : '🐟 Decoy'}{' '}
-                                {ec.blindDetectiveTagCorrect ? '✅' : '❌'}
-                              </span>
-                              {ec.pronounIssues.length > 0 ? (
-                                <span className="text-amber-700 font-bold">
-                                  ⚠️ {ec.pronounIssues[0]}
-                                </span>
-                              ) : ec.tokenLeaks.length > 0 ? (
-                                <span className="text-rose-600 font-bold">
-                                  ❌ Leak: {ec.tokenLeaks.join(', ')}
-                                </span>
-                              ) : (
-                                <span className="text-emerald-700 font-bold">
-                                  ✓ UI &amp; Tokens Clean
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-96 overflow-y-auto pr-1">
-                      {selectedRun.evaluatedClues
-                        .filter(
-                          (ec) =>
-                            inspectorRoundFilter === 'all' ||
-                            ec.round === inspectorRoundFilter
-                        )
-                        .map((ec) => (
-                          <div
-                            key={ec.clueId}
-                            className={`rounded-xl p-3 border text-xs space-y-1.5 ${
-                              ec.tokenLeaks.length > 0
-                                ? 'bg-rose-950/60 border-rose-500'
-                                : ec.pronounIssues.length > 0
-                                ? 'bg-amber-950/40 border-amber-500/50'
-                                : 'bg-slate-950/90 border-slate-800'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-black text-white truncate">
-                                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] font-black uppercase mr-1.5">
-                                  R{ec.round}#{ec.indexInRound}
-                                </span>
-                                {ec.hydratedTitle}
-                              </span>
-                              <span
-                                className={`px-2 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
-                                  ec.isFake
-                                    ? ec.round === 3
-                                      ? 'bg-sky-500/20 text-sky-300'
-                                      : 'bg-rose-500/20 text-rose-300'
-                                    : 'bg-emerald-500/20 text-emerald-300'
-                                }`}
-                              >
-                                {ec.isFake
-                                  ? ec.round === 3
-                                    ? '🛡️ R3 Alibi'
-                                    : '🎭 Decoy'
-                                  : `✓ Beat ${ec.beatNumber || '?'}`}
-                              </span>
-                            </div>
-
-                            {ec.hydratedDescription && (
-                              <p className="text-[11px] text-slate-300 line-clamp-2">
-                                {ec.hydratedDescription}
-                              </p>
-                            )}
-
-                            <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
-                              <span>Format: {ec.format.toUpperCase()}</span>
-                              <span>
-                                {ec.tokenLeaks.length > 0 ? (
-                                  <strong className="text-rose-400">
-                                    ❌ Leak: {ec.tokenLeaks.join(', ')}
-                                  </strong>
-                                ) : ec.pronounIssues.length > 0 ? (
-                                  <strong className="text-amber-300">
-                                    ⚠️ Gendered Script Tag
-                                  </strong>
-                                ) : (
-                                  <strong className="text-emerald-400">
-                                    ✓ Hydrated Cleanly
-                                  </strong>
-                                )}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
+                      <p className="text-xs text-slate-200 leading-relaxed break-words">
+                        {selectedRun.aiCriticSummary}
+                      </p>
                     </div>
                   )}
+
+                  {selectedRun.issues.length > 0 && (
+                    <div className="rounded-2xl bg-amber-950/50 border border-amber-400/40 p-4 space-y-2 min-w-0">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                        ⚠️ Issues &amp; Recommendations Flagged on Test Pack #{selectedRun.runNumber} ({selectedRun.issues.length})
+                      </div>
+                      {selectedRun.issues.map((iss, idx) => (
+                        <div key={idx} className="text-xs text-amber-100 space-y-0.5 break-words">
+                          <div>
+                            • <strong>[{iss.code}] {iss.targetTitle}:</strong> {iss.message}
+                          </div>
+                          {iss.suggestedFix && (
+                            <div className="text-[11px] text-emerald-300 pl-3">
+                              💡 Suggested Fix: {iss.suggestedFix}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* 1. Assigned Cast Strip (With Real Costume Portraits) + AI Blind-Detective Verdict */}
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                    <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 min-w-0">
+                      {selectedRun.castAssignments.map((ca) => (
+                        <div
+                          key={ca.characterId}
+                          className={`rounded-xl p-2.5 border text-xs flex items-center gap-2.5 min-w-0 ${
+                            ca.isDroppedOptional
+                              ? 'bg-slate-950/40 border-slate-800 text-slate-500'
+                              : ca.plotRole === 'killer'
+                              ? 'bg-rose-950/40 border-rose-500/40'
+                              : 'bg-slate-950/90 border-slate-800'
+                          }`}
+                        >
+                          {!ca.isDroppedOptional &&
+                            (ca.portraitUrl || ca.guest?.avatar_url) && (
+                              <img
+                                src={ca.portraitUrl || ca.guest?.avatar_url}
+                                alt={ca.guest?.name || ca.roleTitle}
+                                className="w-11 h-11 rounded-xl object-cover object-top border border-white/20 shrink-0"
+                              />
+                            )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-black text-white truncate">
+                                {ca.isDroppedOptional
+                                  ? `${ca.roleTitle} (Dropped)`
+                                  : `${ca.guest?.name}`}
+                              </span>
+                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
+                                {ca.plotRole === 'killer'
+                                  ? '🔪 Killer'
+                                  : ca.isVictim
+                                  ? '💀 Victim'
+                                  : ca.guest?.gender}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                              {ca.roleTitle} • {ca.guest?.hairColor} hair
+                            </div>
+                            {ca.guest?.facialFeature && (
+                              <div className="text-[9px] text-slate-500 truncate">
+                                {ca.guest.facialFeature}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="xl:col-span-5 rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-3 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-black uppercase text-amber-400">
+                        <span>AI Blind-Detective ({selectedRun.blindDetective.persona})</span>
+                        <span className="text-emerald-400">
+                          Confidence: {selectedRun.blindDetective.r3ConfidencePct}%
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[11px]">
+                        <div className="rounded-lg bg-slate-900 p-2.5 border border-slate-800 min-w-0">
+                          <span className="text-[9px] text-slate-400 block uppercase">R1 Pick</span>
+                          <strong className="text-white truncate block mt-0.5">
+                            {selectedRun.blindDetective.r1GuessName.split(' (')[0]}{' '}
+                            {selectedRun.blindDetective.r1Correct ? '⚠️' : '🎭'}
+                          </strong>
+                        </div>
+                        <div className="rounded-lg bg-slate-900 p-2.5 border border-slate-800 min-w-0">
+                          <span className="text-[9px] text-slate-400 block uppercase">R2 Pick</span>
+                          <strong className="text-white truncate block mt-0.5">
+                            {selectedRun.blindDetective.r2GuessName.split(' (')[0]}{' '}
+                            {selectedRun.blindDetective.r2Correct ? '🔎' : '🎭'}
+                          </strong>
+                        </div>
+                        <div className="rounded-lg bg-slate-900 p-2.5 border border-slate-800 min-w-0">
+                          <span className="text-[9px] text-slate-400 block uppercase">R3 Final</span>
+                          <strong className="text-emerald-300 truncate block mt-0.5">
+                            {selectedRun.blindDetective.r3GuessName.split(' (')[0]}{' '}
+                            {selectedRun.blindDetective.r3Correct ? '🔪✅' : '❌'}
+                          </strong>
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed break-words">
+                        <strong className="text-emerald-400">R3 Deduction:</strong>{' '}
+                        {selectedRun.blindDetective.r3Reasoning}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* 2. Live Visual Clue Cards or Compact Audit Grid */}
+                  <div className="space-y-3 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                        {inspectorViewMode === 'visual_cards'
+                          ? `🎨 Live Rendered Clue Cards for Test Pack #${selectedRun.runNumber}`
+                          : `📋 Hydrated Clue Text Audit for Test Pack #${selectedRun.runNumber}`}
+                      </span>
+                      <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-950 p-1 border border-slate-800 gap-1">
+                        {(['all', 1, 2, 3] as const).map((rf) => (
+                          <button
+                            key={String(rf)}
+                            type="button"
+                            onClick={() => setInspectorRoundFilter(rf)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase cursor-pointer whitespace-nowrap transition-all ${
+                              inspectorRoundFilter === rf
+                                ? 'bg-brand-pink text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {rf === 'all' ? 'All Rounds' : `Round ${rf}`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {inspectorViewMode === 'visual_cards' ? (
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-h-[680px] overflow-y-auto pr-1">
+                        {selectedRun.evaluatedClues
+                          .filter(
+                            (ec) =>
+                              inspectorRoundFilter === 'all' ||
+                              ec.round === inspectorRoundFilter
+                          )
+                          .map((ec) => (
+                            <div
+                              key={ec.clueId}
+                              className="rounded-2xl bg-white text-slate-900 border border-slate-200 p-4 space-y-3 shadow-md min-w-0 overflow-hidden"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[9px] font-black uppercase">
+                                    Round {ec.round} • #{ec.indexInRound}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[9px] font-black uppercase">
+                                    {ec.format.replace(/_/g, ' ')}
+                                  </span>
+                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
+                                    ec.isFake
+                                      ? ec.round === 3
+                                        ? 'bg-sky-100 text-sky-800'
+                                        : 'bg-rose-100 text-rose-800'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                  }`}
+                                >
+                                  {ec.isFake
+                                    ? ec.round === 3
+                                      ? '🛡️ R3 Alibi'
+                                      : '🎭 Decoy'
+                                    : `✓ Real (Beat ${ec.beatNumber || '?'})`}
+                                </span>
+                              </div>
+
+                              <ClueRenderer
+                                clue={{
+                                  id: ec.clueId,
+                                  title: ec.title,
+                                  description: ec.hydratedDescription,
+                                  format: ec.format,
+                                  round_number: ec.round,
+                                  static_image_url: ec.staticImageUrl,
+                                  audio_url: ec.audioUrl,
+                                  voice_region: ec.voiceRegion,
+                                  internal_notes: ec.internalNotes,
+                                }}
+                                formatOverride={ec.format as ClueFormat}
+                                hydratedTitle={ec.hydratedTitle}
+                                hydratedDescription={ec.hydratedDescription}
+                                characters={selectedVersionCharacters}
+                                showImage={true}
+                              />
+
+                              {(ec.format === 'physical_prop' || ec.format === 'cctv') &&
+                              ec.visualCriticNote ? (
+                                <div
+                                  className={`rounded-xl px-3 py-2 text-[11px] border break-words ${
+                                    ec.visualCriticPassed === false
+                                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                                      : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                                  }`}
+                                >
+                                  <strong>
+                                    👁️ AI Vision Critic ({ec.visualCriticScore ?? 92}%):
+                                  </strong>{' '}
+                                  {ec.visualCriticNote}
+                                </div>
+                              ) : ec.blindDetectiveNote ? (
+                                <div className="rounded-xl px-3 py-2 text-[11px] border bg-indigo-50/70 border-indigo-200 text-indigo-950 break-words">
+                                  <strong>🧠 AI Forensic Logic Critic:</strong>{' '}
+                                  {ec.blindDetectiveNote}
+                                </div>
+                              ) : null}
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                                <span className="text-slate-600">
+                                  <strong>AI Blind-Solver Tag:</strong>{' '}
+                                  {ec.blindDetectiveTag === 'key'
+                                    ? '🔑 Key Evidence'
+                                    : ec.blindDetectiveTag === 'alibi'
+                                    ? '🛡️ Alibi'
+                                    : '🐟 Decoy'}{' '}
+                                  {ec.blindDetectiveTagCorrect ? '✅' : '❌'}
+                                </span>
+                                {ec.pronounIssues.length > 0 ? (
+                                  <span className="text-amber-700 font-bold">
+                                    ⚠️ {ec.pronounIssues[0]}
+                                  </span>
+                                ) : ec.tokenLeaks.length > 0 ? (
+                                  <span className="text-rose-600 font-bold">
+                                    ❌ Leak: {ec.tokenLeaks.join(', ')}
+                                  </span>
+                                ) : (
+                                  <span className="text-emerald-700 font-bold">
+                                    ✓ UI &amp; Tokens Clean
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 max-h-[520px] overflow-y-auto pr-1">
+                        {selectedRun.evaluatedClues
+                          .filter(
+                            (ec) =>
+                              inspectorRoundFilter === 'all' ||
+                              ec.round === inspectorRoundFilter
+                          )
+                          .map((ec) => (
+                            <div
+                              key={ec.clueId}
+                              className={`rounded-xl p-3.5 border text-xs space-y-2 min-w-0 ${
+                                ec.tokenLeaks.length > 0
+                                  ? 'bg-rose-950/60 border-rose-500'
+                                  : ec.pronounIssues.length > 0
+                                  ? 'bg-amber-950/40 border-amber-500/50'
+                                  : 'bg-slate-950/90 border-slate-800'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 min-w-0">
+                                <span className="font-black text-white truncate">
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] font-black uppercase mr-1.5">
+                                    R{ec.round}#{ec.indexInRound}
+                                  </span>
+                                  {ec.hydratedTitle}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
+                                    ec.isFake
+                                      ? ec.round === 3
+                                        ? 'bg-sky-500/20 text-sky-300'
+                                        : 'bg-rose-500/20 text-rose-300'
+                                      : 'bg-emerald-500/20 text-emerald-300'
+                                  }`}
+                                >
+                                  {ec.isFake
+                                    ? ec.round === 3
+                                      ? '🛡️ R3 Alibi'
+                                      : '🎭 Decoy'
+                                    : `✓ Beat ${ec.beatNumber || '?'}`}
+                                </span>
+                              </div>
+
+                              {ec.hydratedDescription && (
+                                <p className="text-[11px] text-slate-300 line-clamp-2 break-words">
+                                  {ec.hydratedDescription}
+                                </p>
+                              )}
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400 pt-1.5 border-t border-slate-800/80">
+                                <span>Format: {ec.format.toUpperCase()}</span>
+                                <span>
+                                  {ec.tokenLeaks.length > 0 ? (
+                                    <strong className="text-rose-400">
+                                      ❌ Leak: {ec.tokenLeaks.join(', ')}
+                                    </strong>
+                                  ) : ec.pronounIssues.length > 0 ? (
+                                    <strong className="text-amber-300">
+                                      ⚠️ Gendered Script Tag
+                                    </strong>
+                                  ) : (
+                                    <strong className="text-emerald-400">
+                                      ✓ Hydrated Cleanly
+                                    </strong>
+                                  )}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
