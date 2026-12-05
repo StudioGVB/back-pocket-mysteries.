@@ -107,40 +107,37 @@ export async function sendRecipientGiftEmail(params: {
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>
-<body style="margin:0;padding:0;background-color:#f4f0f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f0f7;padding:32px 16px;">
+<body style="margin:0;padding:0;background-color:#f6f3f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f6f3f8;padding:36px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border-radius:24px;overflow:hidden;box-shadow:0 16px 40px rgba(18,9,20,0.12);border:1px solid #e9e2ee;">
-          <!-- Occasion Banner -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #e7e0ec;">
+          <!-- Noir Stationery Pass Top -->
           <tr>
-            <td style="background-color:${theme.emailHeaderBg};padding:36px 32px;text-align:center;">
-              <div style="display:inline-block;padding:6px 16px;border-radius:999px;background-color:${theme.emailBadgeBg};color:${theme.emailBadgeText};font-size:11px;font-weight:900;letter-spacing:0.15em;text-transform:uppercase;margin-bottom:16px;">
-                ${theme.emoji} ${escapeHtml(theme.badge)}
-              </div>
-              <h1 style="margin:0;color:#ffffff;font-size:28px;line-height:1.15;font-weight:900;letter-spacing:-0.02em;text-transform:uppercase;">
+            <td style="background-color:#120914;padding:36px 34px 32px;text-align:center;">
+              <p style="margin:0 0 18px;color:rgba(255,255,255,0.45);font-size:10px;font-weight:700;letter-spacing:0.24em;text-transform:uppercase;">
+                Back Pocket Mysteries &middot; Digital Pass
+              </p>
+              <p style="margin:0 0 8px;color:#fe04c6;font-size:11px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;">
+                ${escapeHtml(theme.badge)}
+              </p>
+              <h1 style="margin:0;color:#ffffff;font-size:28px;line-height:1.15;font-weight:900;letter-spacing:-0.02em;">
                 ${escapeHtml(theme.headline)}
               </h1>
-              <p style="margin:12px 0 0;color:rgba(255,255,255,0.82);font-size:15px;line-height:1.5;">
-                Hi ${safeRecipient} — <strong style="color:#ffffff;">${safeSender}</strong> sent you a Back Pocket Mystery gift!
+              <p style="margin:10px 0 0;color:rgba(255,255,255,0.68);font-size:14px;line-height:1.5;">
+                Prepared for <strong style="color:#ffffff;">${safeRecipient}</strong>
               </p>
-            </td>
-          </tr>
-
-          <!-- Gift Value Card -->
-          <tr>
-            <td style="padding:32px 32px 16px;">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#120914;border-radius:18px;border:2px solid #fe04c6;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:26px;border-top:1px solid rgba(255,255,255,0.12);">
                 <tr>
-                  <td style="padding:24px;text-align:center;">
-                    <p style="margin:0 0 6px;color:#fe04c6;font-size:11px;font-weight:900;letter-spacing:0.18em;text-transform:uppercase;">
-                      YOU&apos;VE BEEN GIFTED
+                  <td style="padding-top:20px;text-align:center;">
+                    <p style="margin:0 0 6px;color:rgba(255,255,255,0.45);font-size:10px;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;">
+                      Included With This Gift
                     </p>
-                    <p style="margin:0;color:#ffffff;font-size:21px;font-weight:900;line-height:1.25;">
+                    <p style="margin:0;color:#ffffff;font-size:20px;font-weight:800;line-height:1.3;">
                       ${safeGiftLabel}
                     </p>
-                    <p style="margin:8px 0 0;color:rgba(255,255,255,0.72);font-size:13px;">
-                      Pick any theme · Add your real friends&apos; names, AI portraits, voice clues &amp; inside jokes · Never expires
+                    <p style="margin:6px 0 0;color:rgba(255,255,255,0.52);font-size:12px;">
+                      Any mystery theme &middot; AI portraits &amp; voice clues of your real friends &middot; Never expires
                     </p>
                   </td>
                 </tr>
@@ -148,43 +145,37 @@ export async function sendRecipientGiftEmail(params: {
             </td>
           </tr>
 
-          <!-- Personal Message -->
+          <!-- Crisp White Stationery Note Bottom -->
           <tr>
-            <td style="padding:8px 32px 24px;">
-              <div style="background-color:#faf7fc;border-left:4px solid #fe04c6;border-radius:12px;padding:18px 20px;">
-                <p style="margin:0 0 6px;color:#8c7a94;font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;">
-                  Personal Note from ${safeSender}:
-                </p>
-                <p style="margin:0;color:#120914;font-size:15px;line-height:1.6;font-style:italic;">
-                  &ldquo;${safeMessage}&rdquo;
-                </p>
-              </div>
-            </td>
-          </tr>
+            <td style="background-color:#ffffff;padding:34px 36px 28px;text-align:center;">
+              <p style="margin:0 0 18px;color:#120914;font-size:16px;line-height:1.65;font-style:italic;">
+                &ldquo;${safeMessage}&rdquo;
+              </p>
+              <p style="margin:0 0 28px;color:#786a80;font-size:12px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;">
+                &mdash; ${safeSender}
+              </p>
 
-          <!-- Primary Unwrap CTA -->
-          <tr>
-            <td style="padding:0 32px 28px;text-align:center;">
-              <a href="${safeClaimUrl}" style="display:inline-block;padding:16px 36px;background-color:#fe04c6;color:#ffffff;text-decoration:none;font-size:14px;font-weight:900;letter-spacing:0.12em;text-transform:uppercase;border-radius:999px;box-shadow:0 10px 24px rgba(254,4,198,0.3);">
-                🎁 Unwrap &amp; Claim My Gift →
+              <a href="${safeClaimUrl}" style="display:inline-block;padding:15px 36px;background-color:#120914;color:#ffffff;text-decoration:none;font-size:13px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;border-radius:10px;">
+                Open &amp; Claim Gift &rarr;
               </a>
+
               ${
                 safeBackupCode
-                  ? `<p style="margin:18px 0 0;color:#64748b;font-size:12px;">Backup Gift Code: <strong style="color:#120914;font-family:monospace;letter-spacing:0.08em;">${safeBackupCode}</strong></p>`
+                  ? `<p style="margin:20px 0 0;color:#64748b;font-size:12px;">Backup Code: <strong style="color:#120914;font-family:monospace;letter-spacing:0.1em;">${safeBackupCode}</strong></p>`
                   : ''
               }
-              <p style="margin:12px 0 0;color:#94a3b8;font-size:11px;line-height:1.5;">
-                This gift is reserved securely for <strong>${escapeHtml(params.recipientEmail)}</strong>.<br/>
-                Click the button above to add it straight to your free Back Pocket Mysteries host account.
+              <p style="margin:14px 0 0;color:#94a3b8;font-size:11px;line-height:1.5;">
+                Reserved exclusively for <strong>${escapeHtml(params.recipientEmail)}</strong>.<br/>
+                Sign in or create a free account to add this gift directly to your Host Portal.
               </p>
             </td>
           </tr>
 
-          <!-- Footer -->
+          <!-- Minimal Footer -->
           <tr>
-            <td style="background-color:#120914;padding:20px 32px;text-align:center;">
-              <p style="margin:0;color:rgba(255,255,255,0.6);font-size:11px;">
-                Back Pocket Mysteries · Custom Murder Mystery Party Games Built Around Your Real Friends
+            <td style="background-color:#faf8fb;border-top:1px solid #efe9f2;padding:18px 32px;text-align:center;">
+              <p style="margin:0;color:#94889c;font-size:11px;letter-spacing:0.04em;">
+                Back Pocket Mysteries &middot; Custom Murder Mystery Games Built Around Your Friends
               </p>
             </td>
           </tr>
@@ -247,46 +238,50 @@ export async function sendPurchaserGiftReceiptEmail(params: {
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8" /></head>
-<body style="margin:0;padding:0;background-color:#f4f0f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:32px 16px;">
+<body style="margin:0;padding:0;background-color:#f6f3f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:36px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #e9e2ee;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #e7e0ec;">
           <tr>
-            <td style="background-color:#120914;padding:28px 32px;text-align:center;">
-              <p style="margin:0 0 8px;color:#fe04c6;font-size:11px;font-weight:900;letter-spacing:0.16em;text-transform:uppercase;">
-                🎁 Gift Order Confirmed &amp; Held Safely in Escrow
+            <td style="background-color:#120914;padding:30px 32px;text-align:center;">
+              <p style="margin:0 0 8px;color:#fe04c6;font-size:10px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;">
+                Gift Order Confirmed &middot; Held In Escrow
               </p>
-              <h1 style="margin:0;color:#ffffff;font-size:24px;font-weight:900;">
-                Your ${theme.emoji} ${escapeHtml(theme.label)} Gift Is Ready!
+              <h1 style="margin:0;color:#ffffff;font-size:23px;font-weight:900;letter-spacing:-0.01em;">
+                Your ${escapeHtml(theme.label)} Gift Is Ready
               </h1>
             </td>
           </tr>
           <tr>
-            <td style="padding:28px 32px;">
-              <p style="margin:0 0 16px;color:#1e293b;font-size:15px;line-height:1.6;">
-                Hi ${escapeHtml(params.purchaserName)}, thanks for gifting a Back Pocket Mystery to <strong>${escapeHtml(params.recipientName)}</strong>!
+            <td style="padding:30px 32px;">
+              <p style="margin:0 0 18px;color:#1e293b;font-size:15px;line-height:1.6;">
+                Hi ${escapeHtml(params.purchaserName)}, your Back Pocket Mystery gift for <strong>${escapeHtml(params.recipientName)}</strong> is confirmed.
               </p>
-              <div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:18px;margin-bottom:20px;">
-                <p style="margin:0 0 6px;color:#64748b;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.1em;">Gift Summary</p>
-                <p style="margin:0 0 8px;color:#0f172a;font-size:16px;font-weight:900;">${escapeHtml(giftLabel)}</p>
-                <p style="margin:0;color:#334155;font-size:13px;line-height:1.5;">
-                  <strong>Status:</strong> ${statusLine}<br/>
-                  <strong>Escrow Protection:</strong> Until ${escapeHtml(params.recipientName)} claims this gift, it stays tracked under your account — you can fix email typos, change the delivery date, print a physical gift card, or reclaim it anytime before it&apos;s claimed.
-                </p>
-              </div>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #efe9f2;border-bottom:1px solid #efe9f2;margin-bottom:24px;">
+                <tr>
+                  <td style="padding:18px 0;">
+                    <p style="margin:0 0 4px;color:#8c7a94;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.16em;">Gift Pass</p>
+                    <p style="margin:0 0 10px;color:#120914;font-size:16px;font-weight:800;">${escapeHtml(giftLabel)}</p>
+                    <p style="margin:0;color:#475569;font-size:13px;line-height:1.6;">
+                      <strong>Delivery:</strong> ${statusLine}<br/>
+                      <strong>Escrow Protection:</strong> Until ${escapeHtml(params.recipientName)} claims this gift, it stays linked to your account. You can fix email typos, change the send date, print a physical gift card, or reclaim it anytime before it&apos;s claimed.
+                    </p>
+                  </td>
+                </tr>
+              </table>
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                 <tr>
-                  <td align="center" style="padding-bottom:12px;">
-                    <a href="${escapeHtml(params.manageUrl)}" style="display:inline-block;padding:14px 28px;background-color:#fe04c6;color:#ffffff;text-decoration:none;font-size:13px;font-weight:900;letter-spacing:0.1em;text-transform:uppercase;border-radius:999px;">
-                      Manage Gift / Edit Date or Email →
+                  <td align="center" style="padding-bottom:10px;">
+                    <a href="${escapeHtml(params.manageUrl)}" style="display:inline-block;padding:13px 28px;background-color:#120914;color:#ffffff;text-decoration:none;font-size:12px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;border-radius:10px;">
+                      Manage Gift / Edit Details &rarr;
                     </a>
                   </td>
                 </tr>
                 <tr>
                   <td align="center">
-                    <a href="${escapeHtml(params.printableCardUrl)}" style="display:inline-block;padding:12px 24px;background-color:#120914;color:#ffffff;text-decoration:none;font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;border-radius:999px;">
-                      🖨️ Open Printable Keepsake Gift Card
+                    <a href="${escapeHtml(params.printableCardUrl)}" style="display:inline-block;padding:11px 24px;background-color:#ffffff;color:#120914;border:1px solid #d9d1e0;text-decoration:none;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;border-radius:10px;">
+                      Open Printable Keepsake Card
                     </a>
                   </td>
                 </tr>
@@ -302,7 +297,7 @@ export async function sendPurchaserGiftReceiptEmail(params: {
 
   return sendResendWithFallback({
     to: params.purchaserEmail,
-    subject: `🎁 Gift Confirmed for ${params.recipientName} — Back Pocket Mysteries`,
+    subject: `Gift Confirmed for ${params.recipientName} — Back Pocket Mysteries`,
     html,
   });
 }
@@ -320,18 +315,18 @@ export async function sendGifterClaimedNotificationEmail(params: {
   const html = `
 <!DOCTYPE html>
 <html>
-<body style="margin:0;padding:24px;background-color:#f4f0f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #e9e2ee;">
+<body style="margin:0;padding:24px;background-color:#f6f3f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #e7e0ec;">
     <tr>
-      <td style="background:#120914;padding:26px 28px;text-align:center;">
-        <p style="margin:0 0 6px;color:#34d399;font-size:11px;font-weight:900;letter-spacing:0.15em;text-transform:uppercase;">🎉 Gift Unwrapped!</p>
-        <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:900;">${escapeHtml(params.recipientName)} Just Claimed Your ${theme.emoji} Gift!</h1>
+      <td style="background:#120914;padding:28px 30px;text-align:center;">
+        <p style="margin:0 0 8px;color:#fe04c6;font-size:10px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;">Gift Claimed</p>
+        <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:900;">${escapeHtml(params.recipientName)} unwrapped your ${escapeHtml(theme.label)} gift</h1>
       </td>
     </tr>
     <tr>
-      <td style="padding:24px 28px;color:#334155;font-size:14px;line-height:1.6;">
+      <td style="padding:26px 30px;color:#334155;font-size:14px;line-height:1.65;">
         Hi ${escapeHtml(params.purchaserName)},<br/><br/>
-        Great news — <strong>${escapeHtml(params.recipientName)}</strong> just unwrapped your Back Pocket Mysteries gift and added it to their host account. Get your costume ready!
+        <strong>${escapeHtml(params.recipientName)}</strong> just opened your Back Pocket Mysteries gift and added it to their host account. Get your costume ready.
       </td>
     </tr>
   </table>
@@ -340,7 +335,7 @@ export async function sendGifterClaimedNotificationEmail(params: {
 
   const res = await sendResendWithFallback({
     to: params.purchaserEmail,
-    subject: `🎉 ${params.recipientName} just unwrapped your Back Pocket Mystery gift!`,
+    subject: `${params.recipientName} just claimed your Back Pocket Mystery gift`,
     html,
   });
   return { sent: res.sent };
@@ -358,13 +353,13 @@ export async function sendGiftOwnershipOtpEmail(params: {
   const html = `
 <!DOCTYPE html>
 <html>
-<body style="margin:0;padding:24px;background-color:#f4f0f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:18px;padding:28px;border:1px solid #e2e8f0;">
+<body style="margin:0;padding:24px;background-color:#f6f3f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:18px;padding:30px;border:1px solid #e7e0ec;">
     <tr>
       <td>
-        <p style="margin:0 0 8px;color:#fe04c6;font-size:11px;font-weight:900;letter-spacing:0.15em;text-transform:uppercase;">🔒 Gift Security Verification</p>
+        <p style="margin:0 0 8px;color:#fe04c6;font-size:10px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;">Gift Security Verification</p>
         <h2 style="margin:0 0 12px;color:#120914;font-size:20px;font-weight:900;">Confirm Your Gift Claim</h2>
-        <p style="margin:0 0 16px;color:#475569;font-size:14px;line-height:1.5;">
+        <p style="margin:0 0 18px;color:#475569;font-size:14px;line-height:1.55;">
           Hi ${escapeHtml(params.recipientName)}, someone signed in as <strong>${escapeHtml(params.claimingEmail)}</strong> is claiming the Back Pocket Mystery gift sent to this email. Enter this 6-digit code within 15 minutes to approve the claim:
         </p>
         <div style="background:#120914;color:#ffffff;font-size:28px;font-weight:900;letter-spacing:0.25em;text-align:center;padding:16px;border-radius:12px;font-family:monospace;">
@@ -381,7 +376,7 @@ export async function sendGiftOwnershipOtpEmail(params: {
 
   return sendResendWithFallback({
     to: params.recipientEmail,
-    subject: `🔒 Your 6-digit gift verification code: ${params.otpCode}`,
+    subject: `Your 6-digit gift verification code: ${params.otpCode}`,
     html,
   });
 }

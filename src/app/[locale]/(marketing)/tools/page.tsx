@@ -62,10 +62,10 @@ const FREE_TOOLS = [
   {
     slug: 'party-invitation-generator',
     emoji: '💌',
-    badge: '7 Editorial Styles • PNG, Print & .ics',
+    badge: '6 Editorial Styles • PNG, Print & .ics',
     title: 'Free Party Invitation Studio',
     description:
-      'Enter your details once and switch live between 7 trendy editorial templates—Thermal Bar Receipt, Soho Oxblood Supper Club, Butter Yellow & Cobalt, Tabloid Front Page, Swiss Club Flyer, 35mm Film Poster & Vintage Ticket.',
+      'Enter your details once and switch live between 6 on-brand Back Pocket editorial templates—Case Evidence Receipt, Christmas Manor Supper Club, Gazette Tabloid, Swiss Noir & Hot Pink Flyer, 35mm Evidence Film Poster & Suspect Admit-One Ticket.',
     cta: 'Open Invite Studio →',
   },
   {

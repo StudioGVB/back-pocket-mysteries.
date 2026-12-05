@@ -11,12 +11,12 @@ export async function generateMetadata(props: {
   const title =
     'Free Party Invitation Maker & Visual Card Studio (Dinner, Christmas, NYE & Murder Mystery) | Back Pocket Mysteries';
   const description =
-    'Design trendy, editorial party invitations in 10 seconds—Thermal Bar Receipt, Soho Oxblood Supper Club, Butter Yellow & Cobalt, Tabloid Front Page, Swiss Club Flyer, 35mm Film Poster & Vintage Ticket. Export PNG, Print PDF, or .ics Calendar free.';
+    'Design on-brand, editorial party invitations in 10 seconds—Case Evidence Receipt, Christmas Manor Supper Club, Back Pocket Gazette Tabloid, Swiss Noir & Hot Pink Flyer, 35mm Evidence Film Poster & Suspect Admit-One Ticket. Export PNG, Print PDF, or .ics Calendar free.';
 
   const dynamicOgUrl = `/api/og?${new URLSearchParams({
     title: 'Free Party Invitation',
     highlight: 'Visual Card Studio',
-    badge: '7 DESIGNER TEMPLATES • PNG, PRINT PDF & CALENDAR .ICS EXPORT',
+    badge: '6 ON-BRAND EDITORIAL STYLES • PNG, PRINT PDF & CALENDAR .ICS',
     subtitle:
       'Create dinner party, Christmas, NYE, birthday & murder mystery invites live in seconds—no sign-up needed.',
     chip: '100% Free Invite Studio',
@@ -63,7 +63,7 @@ export default async function PartyInvitationGeneratorPage(props: {
       '@type': 'WebApplication',
       name: 'Back Pocket Free Party Invitation Maker & Visual Studio',
       description:
-        'Free live visual party invitation studio with 7 designer templates, high-res PNG & Story downloads, .ics calendar invites, print PDFs, and ready-to-send text & email wording.',
+        'Free live visual party invitation studio with 6 on-brand Back Pocket editorial templates, high-res PNG downloads, .ics calendar invites, print PDFs, and ready-to-send text & email wording.',
       url: `https://backpocketmysteries.com/${locale}/tools/party-invitation-generator`,
       applicationCategory: 'DesignApplication',
       operatingSystem: 'All',
@@ -106,14 +106,14 @@ export default async function PartyInvitationGeneratorPage(props: {
         <div className="max-w-4xl space-y-3 print:hidden">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-pink/10 border border-brand-pink/20 text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
             <span>💌</span>
-            <span>7 Visual Styles • Download PNG, Print PDF, .ics Calendar &amp; Text</span>
+            <span>6 Editorial Styles • Download PNG, Print PDF, .ics Calendar &amp; Text</span>
           </div>
           <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-brand-dark uppercase tracking-tighter leading-[0.95]">
             Free Party{' '}
             <span className="text-brand-pink italic">Invitation Studio</span>
           </h1>
           <p className="text-base sm:text-lg text-slate-600 font-semibold leading-relaxed max-w-3xl">
-            Enter your party details once, flip through 7 trendy editorial templates live (Thermal Bar Receipt, Soho Oxblood Supper Club, Butter Yellow &amp; Cobalt, Tabloid Front Page, Swiss Club Flyer, 35mm Film Poster &amp; Vintage Ticket), upload your own photo, and export as a high-res PNG, Print PDF, or Calendar `.ics` file—100% free.
+            Enter your party details once, switch live between 6 on-brand Back Pocket editorial templates (Case Evidence Receipt, Christmas Manor Supper Club, Back Pocket Gazette Tabloid, Swiss Noir &amp; Hot Pink Flyer, 35mm Evidence Film Poster &amp; Suspect Admit-One Ticket), upload your own photo, and export as a high-res PNG, Print PDF, or Calendar `.ics` file—100% free.
           </p>
         </div>
 
