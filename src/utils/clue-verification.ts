@@ -239,12 +239,30 @@ export function runDeterministicClueChecks({
   const hydratedDesc = hydrateTextWithCharacters(rawDesc, characters, 'print');
   const combinedHydrated = `${hydratedTitle}\n${hydratedDesc}`;
 
-  // 1. Raw Token Leak Check
-  const tokenMatches = combinedHydrated.match(/\{\{[^}]+\}\}/g) || [];
-  const tokenLeaks = Array.from(new Set(tokenMatches));
+  // 1. Raw Token Leak Check (catches BOTH unresolved {{...}} after hydration AND unknown/typo'd {{Role}} tokens in raw text)
+  const hydratedTokenMatches = combinedHydrated.match(/\{\{[^}]+\}\}/g) || [];
+  const rawTokenMatches = `${rawTitle}\n${rawDesc}`.match(/\{\{([^}]+)\}\}/g) || [];
+  const knownRoleRoots = new Set(
+    characters.flatMap((c: any) => {
+      const role = getCharacterRoleTitle(c).toLowerCase().trim();
+      const rawName = String(c?.name || '').toLowerCase().trim();
+      const guest = getCharacterDisplayName(c).toLowerCase().trim();
+      return [role, role.replace(/^the\s+/, ''), rawName, rawName.replace(/^the\s+/, ''), guest].filter(Boolean);
+    })
+  );
+  const unknownRawTokens = rawTokenMatches.filter((tok) => {
+    const inner = tok.slice(2, -2).trim().toLowerCase();
+    const root = inner
+      .replace(/_(he|him|his|himself|she|her|hers|herself|sibling|spouse|inlaw|possessive|role|name|first)$/i, '')
+      .trim();
+    if (!root) return true;
+    const stripped = root.replace(/^the\s+/, '');
+    return !knownRoleRoots.has(root) && !knownRoleRoots.has(stripped);
+  });
+  const tokenLeaks = Array.from(new Set([...hydratedTokenMatches, ...unknownRawTokens]));
   const zeroTokenLeaks = tokenLeaks.length === 0;
   if (!zeroTokenLeaks) {
-    issues.push(`Unresolved template token(s) leaked: ${tokenLeaks.join(', ')}`);
+    issues.push(`Unresolved or unknown template token(s) leaked: ${tokenLeaks.join(', ')}`);
   }
 
   // 2. Uncast Optional ("Ghost Suspect") Leak Check
@@ -279,13 +297,14 @@ export function runDeterministicClueChecks({
     issues.push('Audio wiretap clue is missing its synthesized MP3 audio_url.');
   }
 
-  // 4. Victim Time-of-Death Lifespan Check (Victim should not actively text/speak AFTER Time of Death)
+  // 4. Victim Time-of-Death Lifespan Check (Victim cannot actively text, speak, or walk around AFTER Time of Death)
   let victimTimelineValid = true;
   let victimTimelineWarning: string | undefined;
   const victim = characters.find((c: any) => c?.is_victim);
   const tod = extractCanonicalTimeOfDeath(plotBeats);
-  if (victim && tod && (fmt === 'chat' || fmt === 'audio' || fmt === 'call_sheet')) {
+  if (victim && tod) {
     const victimRole = getCharacterRoleTitle(victim).toLowerCase();
+    const victimRoleShort = victimRole.replace(/^the\s+/, '');
     const victimName = getCharacterDisplayName(victim).toLowerCase();
     const lines = hydratedDesc.split('\n');
     for (const line of lines) {
@@ -294,16 +313,39 @@ export function runDeterministicClueChecks({
       const lineMins = parsePartyClockMinutes(timeMatch[1]);
       if (lineMins === null || lineMins <= tod.minutes + 5) continue;
 
-      // Check if this line is spoken/sent BY the victim (e.g. "[10:35 PM] Arthur: ...")
-      const speakerMatch = line.match(/(?:\[[^\]]+\]\s*)?([^:]{2,40}):/);
-      if (speakerMatch) {
-        const speakerLower = speakerMatch[1].toLowerCase();
-        if (
-          (victimRole && speakerLower.includes(victimRole.replace(/^the\s+/, ''))) ||
-          (victimName && speakerLower.includes(victimName))
-        ) {
+      const lowerLine = line.toLowerCase();
+      // Ignore forensic/post-mortem discovery lines ("body found", "corpse", "autopsy", "dead")
+      if (/\b(body|corpse|dead|deceased|discovered|found|autopsy|murdered|killed|time of death)\b/i.test(lowerLine)) {
+        continue;
+      }
+
+      if (fmt === 'chat' || fmt === 'audio' || fmt === 'call_sheet') {
+        // Check if this line is spoken/sent BY the victim (e.g. "[10:35 PM] Marcus: ...")
+        const speakerMatch = line.match(/(?:\[[^\]]+\]\s*)?([^:]{2,40}):/);
+        if (speakerMatch) {
+          const speakerLower = speakerMatch[1].toLowerCase();
+          if (
+            (victimRoleShort && speakerLower.includes(victimRoleShort)) ||
+            (victimName && speakerLower.includes(victimName))
+          ) {
+            victimTimelineValid = false;
+            victimTimelineWarning = `Victim (${getCharacterDisplayName(victim)}) appears to send/speak a line at ${timeMatch[1].toUpperCase()}, which is after Time of Death (${tod.label}).`;
+            issues.push(victimTimelineWarning);
+            break;
+          }
+        }
+      } else {
+        // For CCTV / documents / physical props, flag if victim is shown performing live actions after ToD
+        const mentionsVictim =
+          (victimName && lowerLine.includes(victimName)) ||
+          (victimRole && lowerLine.includes(victimRole));
+        const liveActionVerb =
+          /\b(walked|walks|entered|enters|left|leaves|arrived|arrives|argued|argues|spoke|speaks|called|calls|texted|texts|ran|runs|handed|signed|unlocked|opened|poured|drank)\b/i.test(
+            lowerLine
+          );
+        if (mentionsVictim && liveActionVerb) {
           victimTimelineValid = false;
-          victimTimelineWarning = `Victim (${getCharacterDisplayName(victim)}) appears to send/speak a line at ${timeMatch[1].toUpperCase()}, which is after Time of Death (${tod.label}).`;
+          victimTimelineWarning = `Victim (${getCharacterDisplayName(victim)}) is described performing a live action at ${timeMatch[1].toUpperCase()}, which is after Time of Death (${tod.label}).`;
           issues.push(victimTimelineWarning);
           break;
         }

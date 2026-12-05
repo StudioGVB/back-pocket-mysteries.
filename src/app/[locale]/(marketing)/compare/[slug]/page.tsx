@@ -21,6 +21,14 @@ export async function generateMetadata(props: { params: Promise<{ slug: string; 
   const title = `${competitor.name} vs Back Pocket Mysteries | Alternative & Review`;
   const description = `Looking for a ${competitor.name} alternative? See our comprehensive review and compare features, pricing, and personalisation against Back Pocket Mysteries.`;
   const canonicalUrl = `https://backpocketmysteries.com/en/compare/${params.slug}`;
+  const ogParams = new URLSearchParams({
+    title: `${competitor.name} vs`,
+    highlight: 'Back Pocket Mysteries',
+    badge: 'HONEST 2026 COMPARISON • ZERO PRINTING • READY IN ~20 MINS',
+    subtitle: `Compare pricing, custom friend casting, CCTV & audio clues against ${competitor.name}.`,
+    chip: 'Custom Built Around Friends',
+  });
+  const dynamicOgUrl = `/api/og?${ogParams.toString()}`;
 
   return {
     title,
@@ -35,13 +43,13 @@ export async function generateMetadata(props: { params: Promise<{ slug: string; 
       url: canonicalUrl,
       siteName: 'Back Pocket Mysteries',
       type: 'article',
-      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+      images: [{ url: dynamicOgUrl, width: 1200, height: 630, alt: title }],
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
-      images: ['/og-image.png'],
+      images: [dynamicOgUrl],
     },
   };
 }

@@ -10,10 +10,12 @@ export default function HowItWorksVideoShowcase({
   videoSrc = DEFAULT_VIDEO_SRC,
   durationLabel = DEFAULT_VIDEO_DURATION,
   ctaLabel = 'Watch How It Works',
+  posterSrc = '/og-image.png',
 }: {
   videoSrc?: string;
   durationLabel?: string;
   ctaLabel?: string;
+  posterSrc?: string;
 } = {}) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -43,14 +45,15 @@ export default function HowItWorksVideoShowcase({
       <div className="relative mx-auto w-full aspect-video rounded-[2rem] border-2 border-brand-dark bg-brand-dark shadow-[10px_10px_0px_#fe04c6] overflow-hidden">
         <video
           ref={videoRef}
-          src={`${videoSrc}#t=0.5`}
+          src={videoSrc}
+          poster={posterSrc}
           playsInline
           controls={isPlaying}
-          preload="metadata"
+          preload="none"
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
           onEnded={() => setIsPlaying(false)}
-          className="w-full h-full object-contain bg-brand-dark"
+          className="w-full h-full object-cover bg-brand-dark"
         />
 
         {/* Center Play Overlay when Paused */}

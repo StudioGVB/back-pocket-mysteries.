@@ -227,6 +227,8 @@ export default function LandingGuestCreator({
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioProgress, setAudioProgress] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
+  const [isDownloadingCard, setIsDownloadingCard] = useState(false);
 
   // Step 3 Vote state
   const [selectedSuspectId, setSelectedSuspectId] = useState<string>('guest');
@@ -656,6 +658,157 @@ export default function LandingGuestCreator({
   const selectedHairColorName =
     HAIR_COLOR_SWATCHES.find((h) => h.hex === avatarConfig.hairColor)?.name ||
     'Dark Brown';
+
+  const buildViralSharePayload = () => {
+    const shareUrl = `https://backpocketmysteries.com/${locale}?utm_source=viral_suspect_card&utm_medium=group_chat`;
+    const roleLabel =
+      gender === 'Masculine' ? 'The Brother-in-Law' : 'The Sister-in-Law';
+    const text = `🚨 PRIME SUSPECT ALERT: I just cast ${fullName} (${roleLabel}) in a custom murder mystery — known quirk: "${trait}" — and they got framed for murder! 🕵️‍♀️ Try putting our group chat in a mystery in 30 seconds: ${shareUrl}`;
+    return { shareUrl, text };
+  };
+
+  const handleWhatsAppShare = () => {
+    const { text } = buildViralSharePayload();
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(text)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
+  const handleCopyViralLink = async () => {
+    const { text } = buildViralSharePayload();
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2600);
+    } catch {
+      // ignore clipboard errors in restricted contexts
+    }
+  };
+
+  const handleDownloadSuspectCard = async () => {
+    if (isDownloadingCard) return;
+    setIsDownloadingCard(true);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1080;
+      canvas.height = 1080;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Noir background
+      ctx.fillStyle = '#120914';
+      ctx.fillRect(0, 0, 1080, 1080);
+
+      // Subtle pink glow
+      const glow = ctx.createRadialGradient(540, 260, 40, 540, 260, 560);
+      glow.addColorStop(0, 'rgba(254, 4, 198, 0.28)');
+      glow.addColorStop(1, 'rgba(18, 9, 20, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, 1080, 1080);
+
+      // Top brand pink stripe
+      ctx.fillStyle = '#fe04c6';
+      ctx.fillRect(0, 0, 1080, 14);
+
+      // Top badge pill
+      ctx.fillStyle = 'rgba(254, 4, 198, 0.18)';
+      ctx.strokeStyle = 'rgba(254, 4, 198, 0.65)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(280, 54, 520, 56, 28);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ff6de0';
+      ctx.font = '900 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🚨  OFFICIAL PRIME SUSPECT CARD', 540, 91);
+
+      // Load and draw suspect portrait
+      const img = new window.Image();
+      img.crossOrigin = 'anonymous';
+      await new Promise<void>((resolve) => {
+        img.onload = () => resolve();
+        img.onerror = () => resolve();
+        img.src = aiPhotoUrl;
+      });
+
+      const px = 310;
+      const py = 148;
+      const pw = 460;
+      const ph = 480;
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 32);
+      ctx.clip();
+      if (img.naturalWidth > 0) {
+        const scale = Math.max(pw / img.naturalWidth, ph / img.naturalHeight);
+        const dw = img.naturalWidth * scale;
+        const dh = img.naturalHeight * scale;
+        ctx.drawImage(img, px + (pw - dw) / 2, py + (ph - dh) / 2, dw, dh);
+      } else {
+        ctx.fillStyle = '#251829';
+        ctx.fillRect(px, py, pw, ph);
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 32);
+      ctx.stroke();
+
+      // Suspect Name & Role
+      const roleLabel =
+        gender === 'Masculine' ? 'THE BROTHER-IN-LAW' : 'THE SISTER-IN-LAW';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 58px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(fullName.toUpperCase().slice(0, 24), 540, 706);
+
+      ctx.fillStyle = '#fe04c6';
+      ctx.font = '900 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(`${roleLabel}  •  ${accent.toUpperCase()} ACCENT`, 540, 752);
+
+      // Inside Joke / Quirk Box
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(96, 788, 888, 128, 22);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fcd34d';
+      ctx.font = '800 20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText('KNOWN SUSPECT QUIRK / RED HERRING:', 540, 830);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const quotedTrait = `"${trait.length > 52 ? `${trait.slice(0, 49)}...` : trait}"`;
+      ctx.fillText(quotedTrait, 540, 880);
+
+      // Branded Viral Footer Watermark
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.font = '800 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText('CAST YOUR FRIENDS IN A CUSTOM MURDER MYSTERY IN ~20 MINS', 540, 978);
+
+      ctx.fillStyle = '#fe04c6';
+      ctx.font = '900 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText('BACKPOCKETMYSTERIES.COM', 540, 1024);
+
+      const link = document.createElement('a');
+      link.download = `prime-suspect-${displayFirstName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'friend'}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    } catch {
+      // non-fatal
+    } finally {
+      setIsDownloadingCard(false);
+    }
+  };
 
   return (
     <div id="try-guest-creator" className="w-full">
@@ -1779,9 +1932,38 @@ export default function LandingGuestCreator({
                       Sign Up Now to Save {displayFirstName} to Your Cast →
                     </span>
                   </Link>
+
+                  {/* Viral Group-Chat Share Bar */}
+                  <div className="grid grid-cols-3 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleWhatsAppShare}
+                      className="py-2 px-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-white border border-emerald-400/40 font-black uppercase tracking-wider text-[9px] transition-all cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <span>💬</span>
+                      <span>WhatsApp</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadSuspectCard}
+                      disabled={isDownloadingCard}
+                      className="py-2 px-2 rounded-xl bg-white/10 hover:bg-white text-white hover:text-brand-dark border border-white/20 font-black uppercase tracking-wider text-[9px] transition-all cursor-pointer flex items-center justify-center gap-1 disabled:opacity-50"
+                    >
+                      <span>📸</span>
+                      <span>{isDownloadingCard ? 'Saving...' : 'Save Card'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyViralLink}
+                      className="py-2 px-2 rounded-xl bg-white/10 hover:bg-white text-white hover:text-brand-dark border border-white/20 font-black uppercase tracking-wider text-[9px] transition-all cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <span>🔗</span>
+                      <span>{shareCopied ? 'Copied ✓' : 'Copy Post'}</span>
+                    </button>
+                  </div>
+
                   <p className="text-[10px] text-center text-white/60 font-bold">
-                    Free account · Auto-imports {displayFirstName}&apos;s photo
-                    &amp; traits · Packs from $19 (~$2.50/guest)
+                    Send {displayFirstName}&apos;s suspect card to your group chat · Packs from £15 / $19 (~£2.50/guest)
                   </p>
                 </div>
               </div>

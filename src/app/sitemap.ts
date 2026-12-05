@@ -70,6 +70,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     'office-christmas-party-murder-mystery-games',
     'friendsmas-murder-mystery-party-games',
     'family-christmas-boxing-day-murder-mystery-game',
+    'christmas-experience-gift-murder-mystery',
   ])
   OCCASION_SEO_PAGES.forEach((occ) => {
     locales.forEach((locale) => {

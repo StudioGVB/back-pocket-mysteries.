@@ -142,9 +142,9 @@ export default async function MarketingLayout(props: {
                 <li><Link href={`/${locale}/occasions/office-christmas-party-murder-mystery-games`} className="hover:text-brand-pink transition-colors">🏢 Office Christmas Party (SFW)</Link></li>
                 <li><Link href={`/${locale}/occasions/friendsmas-murder-mystery-party-games`} className="hover:text-brand-pink transition-colors">🍷 Friendsmas Dinner Parties</Link></li>
                 <li><Link href={`/${locale}/occasions/family-christmas-boxing-day-murder-mystery-game`} className="hover:text-brand-pink transition-colors">🎁 Family Christmas &amp; Boxing Day</Link></li>
+                <li><Link href={`/${locale}/occasions/christmas-experience-gift-murder-mystery`} className="hover:text-brand-pink transition-colors">🎀 Digital Christmas Gift (Under £20)</Link></li>
                 <li><Link href={`/${locale}/occasions/hen-party-bachelorette-murder-mystery-games`} className="hover:text-brand-pink transition-colors">Hen Do &amp; Bachelorette</Link></li>
-                <li><Link href={`/${locale}/occasions/birthday-murder-mystery-party-games`} className="hover:text-brand-pink transition-colors">Birthday Murder Mystery</Link></li>
-                <li><Link href={`/${locale}/occasions`} className="text-white hover:text-brand-pink transition-colors">All 17 Party Occasions →</Link></li>
+                <li><Link href={`/${locale}/occasions`} className="text-white hover:text-brand-pink transition-colors">All 18 Party Occasions →</Link></li>
                 <li><Link href={`/${locale}/compare`} className="text-brand-pink hover:text-white transition-colors">All 9 Brand Comparisons →</Link></li>
               </ul>
             </div>

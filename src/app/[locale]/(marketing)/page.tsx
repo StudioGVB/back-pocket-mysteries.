@@ -128,6 +128,18 @@ export default async function HomePage(props: {
         },
       ],
     },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'VideoObject',
+      name: 'Back Pocket Mysteries — How Custom Online Murder Mystery Parties Work',
+      description:
+        'See how Back Pocket Mysteries turns your real friends’ names, traits, and inside jokes into a custom murder mystery dinner party with AI suspect portraits, CCTV evidence, leaked group chats, and voice-acted audio clues in ~20 minutes.',
+      thumbnailUrl: ['https://backpocketmysteries.com/og-image.png'],
+      uploadDate: '2026-11-24T12:00:00Z',
+      duration: 'PT1M17S',
+      contentUrl: 'https://backpocketmysteries.com/videos/back-pocket-mysteries-what-it-is-16x9.mp4',
+      embedUrl: 'https://backpocketmysteries.com/en#how-it-works',
+    },
   ];
 
   return (

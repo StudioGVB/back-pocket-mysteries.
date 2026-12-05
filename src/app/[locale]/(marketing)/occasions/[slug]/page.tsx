@@ -32,6 +32,14 @@ export async function generateMetadata(props: {
   }
 
   const canonicalUrl = `https://backpocketmysteries.com/en/occasions/${pageData.slug}`;
+  const ogParams = new URLSearchParams({
+    title: pageData.title,
+    highlight: pageData.titleHighlight,
+    badge: pageData.badge,
+    subtitle: pageData.subtitle,
+    chip: pageData.groupSizeLabel.split('(')[0].trim(),
+  });
+  const dynamicOgUrl = `/api/og?${ogParams.toString()}`;
 
   return {
     title: pageData.metaTitle,
@@ -46,13 +54,13 @@ export async function generateMetadata(props: {
       url: canonicalUrl,
       siteName: 'Back Pocket Mysteries',
       type: 'website',
-      images: [{ url: '/og-image.png' }],
+      images: [{ url: dynamicOgUrl, width: 1200, height: 630, alt: `${pageData.title} ${pageData.titleHighlight}` }],
     },
     twitter: {
       card: 'summary_large_image',
       title: pageData.metaTitle,
       description: pageData.metaDescription,
-      images: ['/og-image.png'],
+      images: [dynamicOgUrl],
     },
   };
 }

@@ -22,6 +22,14 @@ import {
   CustomerPackQaGateResult,
 } from '@/app/actions/generator';
 import { generateAudioClueAction } from '@/app/actions/audio-generator';
+import { verifySingleClueCompleteAction } from '@/app/actions/clue-verifier';
+import {
+  extractClueVerificationStamp,
+  embedClueVerificationStamp,
+  runDeterministicPackAudit,
+} from '@/utils/clue-verification';
+import { ClueVerificationProofCard } from '@/components/qa/ClueVerificationProofCard';
+import { PackVerificationSummaryBar } from '@/components/qa/PackVerificationSummaryBar';
 import { GuestModal } from '@/components/account/GuestModal';
 import { saveGuestAction } from '@/app/actions/guests';
 import { MysteryPreLaunchQaPanel } from '@/components/builder/MysteryPreLaunchQaPanel';
@@ -45,7 +53,7 @@ interface PackScreenerClientProps {
   relationships: any[];
   subplots: any[];
   friendRoster: FriendRosterItem[];
-  initialQaReport?: any;
+  initialQaReport?: CustomerPackQaGateResult | null;
 }
 
 type ScreenerStep =
@@ -131,6 +139,7 @@ export function PackScreenerClient({
   relationships,
   subplots,
   friendRoster = [],
+  initialQaReport = null,
 }: PackScreenerClientProps) {
   const initialCharacters: any[] = mystery?.characters || [];
   const initialClues: any[] = mystery?.clues || [];
@@ -160,9 +169,13 @@ export function PackScreenerClient({
     total: number;
     label: string;
   } | null>(null);
-  const [latestQaReport, setLatestQaReport] = useState<CustomerPackQaGateResult | null>(null);
-  const [isQaDetailsOpen, setIsQaDetailsOpen] = useState<boolean>(false);
+  const [latestQaReport, setLatestQaReport] = useState<CustomerPackQaGateResult | null>(
+    initialQaReport
+  );
+  const [isQaDetailsOpen, setIsQaDetailsOpen] = useState<boolean>(Boolean(initialQaReport));
+  const [showClueProofCards, setShowClueProofCards] = useState<boolean>(true);
   const [regeneratingClueIds, setRegeneratingClueIds] = useState<Set<string>>(new Set());
+  const [verifyingClueIds, setVerifyingClueIds] = useState<Set<string>>(new Set());
   const [selectedRevealClue, setSelectedRevealClue] = useState<any | null>(null);
   const [selectedPortraitModal, setSelectedPortraitModal] = useState<{
     url: string;
@@ -478,7 +491,18 @@ export function PackScreenerClient({
             : `${res.imageUrl.split('?')[0]}?t=${Date.now()}`;
           setRawClues((prev) =>
             prev.map((item) =>
-              item.id === clue.id ? { ...item, static_image_url: freshUrl } : item
+              item.id === clue.id
+                ? {
+                    ...item,
+                    static_image_url: freshUrl,
+                    internal_notes: (res as any).verificationStamp
+                      ? embedClueVerificationStamp(
+                          item.internal_notes,
+                          (res as any).verificationStamp
+                        )
+                      : item.internal_notes,
+                  }
+                : item
             )
           );
           if (typeof window !== 'undefined' && !freshUrl.startsWith('data:')) {
@@ -503,6 +527,53 @@ export function PackScreenerClient({
       }
     },
     [mystery?.id, rawCharacters, friendAssignments, liveFriends, regeneratingClueIds]
+  );
+
+  const handleVerifySingleClue = useCallback(
+    async (clueId: string) => {
+      if (!clueId || !mystery?.id || verifyingClueIds.has(clueId)) return;
+      setVerifyingClueIds((prev) => new Set(prev).add(clueId));
+      try {
+        const res = await verifySingleClueCompleteAction(mystery.id, clueId);
+        if (res?.stamp) {
+          setRawClues((prev) =>
+            prev.map((item) =>
+              item.id === clueId
+                ? {
+                    ...item,
+                    description: res.healedDescription || item.description,
+                    static_image_url: res.regeneratedImageUrl || item.static_image_url,
+                    internal_notes: embedClueVerificationStamp(
+                      item.internal_notes,
+                      res.stamp!
+                    ),
+                  }
+                : item
+            )
+          );
+        }
+      } catch (err) {
+        console.error('Failed to verify single clue:', err);
+      } finally {
+        setVerifyingClueIds((prev) => {
+          const next = new Set(prev);
+          next.delete(clueId);
+          return next;
+        });
+      }
+    },
+    [mystery?.id, verifyingClueIds]
+  );
+
+  const liveDeterministicAudit = useMemo(
+    () =>
+      runDeterministicPackAudit({
+        mystery,
+        characters: rawCharacters,
+        clues: rawClues,
+        plotBeats,
+      }),
+    [mystery, rawCharacters, rawClues, plotBeats]
   );
 
   const persistCharPortraitLocal = useCallback(
@@ -1298,6 +1369,18 @@ export function PackScreenerClient({
             characters={activeCharacters}
             showImage={true}
           />
+          {showClueProofCards && (
+            <div className="mt-3">
+              <ClueVerificationProofCard
+                stamp={extractClueVerificationStamp(clue.internal_notes)}
+                clueFormat={resolvedClueFormat}
+                theme="dark"
+                compact={true}
+                onReVerify={() => void handleVerifySingleClue(clue.id)}
+                isVerifying={verifyingClueIds.has(clue.id)}
+              />
+            </div>
+          )}
         </div>
 
         {/* Footer: Solo Player Scratchpad, Quick Deduction Chips, Suspect Pinning & Admin X-Ray Notes */}
@@ -2166,27 +2249,41 @@ export function PackScreenerClient({
                 📸 Cast Reference Strip ({activeCharacters.length} Suspects)
               </span>
 
-              {latestQaReport && !isGeneratingCastMedia && (
+              {!isGeneratingCastMedia && (
                 <button
                   type="button"
                   onClick={() => setIsQaDetailsOpen((prev) => !prev)}
                   className={`px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer flex items-center gap-1.5 ${
-                    latestQaReport.passed
+                    (latestQaReport ? latestQaReport.passed : liveDeterministicAudit.passed)
                       ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
                       : 'bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100'
                   }`}
                 >
                   <span>🛡️</span>
                   <span>
-                    QA: {latestQaReport.overallScore}/100{' '}
-                    {latestQaReport.passed ? '• Passed' : '• Review'}
+                    {latestQaReport
+                      ? `QA: ${latestQaReport.overallScore}/100 ${latestQaReport.passed ? '• Passed' : '• Review'}`
+                      : liveDeterministicAudit.passed
+                      ? `5-Pillar QA • Layer-1 Clean (${liveDeterministicAudit.cluesPassingLayer1}/${liveDeterministicAudit.totalCluesChecked})`
+                      : `5-Pillar QA • ${liveDeterministicAudit.issues.length} Flagged`}
                   </span>
                   <span>{isQaDetailsOpen ? '▴' : '▾'}</span>
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowClueProofCards((v) => !v)}
+                className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                  showClueProofCards
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    : 'bg-slate-100 border-slate-200 text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {showClueProofCards ? '🛡️ Clue Proofs: ON' : '🛡️ Clue Proofs: OFF'}
+              </button>
               <button
                 type="button"
                 onClick={() => setUseFriendNames((v) => !v)}
@@ -2200,6 +2297,19 @@ export function PackScreenerClient({
               </button>
             </div>
           </div>
+
+          {isQaDetailsOpen && !isGeneratingCastMedia && (
+            <div className="mb-3 space-y-3">
+              <PackVerificationSummaryBar
+                qaReport={latestQaReport}
+                deterministicAudit={liveDeterministicAudit}
+                clues={rawClues}
+                characterCount={activeCharacters.length}
+                theme="dark"
+                compact={true}
+              />
+            </div>
+          )}
 
           {latestQaReport && isQaDetailsOpen && !isGeneratingCastMedia && (
             <div className="mb-3 rounded-xl bg-slate-950 text-white p-4 border border-emerald-500/30 space-y-3 text-xs">

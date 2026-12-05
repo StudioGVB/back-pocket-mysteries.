@@ -24,11 +24,14 @@ import { generateAudioClueAction } from '@/app/actions/audio-generator';
 import {
   extractClueVerificationStamp,
   embedClueVerificationStamp,
+  runDeterministicPackAudit,
 } from '@/utils/clue-verification';
 import {
   verifySingleClueCompleteAction,
   verifyPackBookletsAndBlindDetectiveSolvabilityAction,
 } from '@/app/actions/clue-verifier';
+import { ClueVerificationProofCard } from '@/components/qa/ClueVerificationProofCard';
+import { PackVerificationSummaryBar } from '@/components/qa/PackVerificationSummaryBar';
 
 type Mystery = Database['public']['Tables']['mysteries']['Row'];
 type Clue = Database['public']['Tables']['clues']['Row'];
@@ -485,44 +488,14 @@ export function OgPlotAndEvidenceStudio({
             />
           </div>
 
-          {/* AI POST-GENERATION VERIFICATION RECEIPT */}
-          {verificationStamp && (
-            <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-900 flex items-center gap-1.5">
-                  🛡️ AI Post-Gen Audit Passed (0 Fabrications)
-                </span>
-                <div className="flex flex-wrap items-center gap-1">
-                  {verificationStamp.textCheck && (
-                    <span className="px-2 py-0.5 rounded-md bg-white text-emerald-800 border border-emerald-200 text-[9px] font-black uppercase tracking-wider">
-                      ✓ Names &amp; Pronouns
-                    </span>
-                  )}
-                  {verificationStamp.photoCheck && (
-                    <span className="px-2 py-0.5 rounded-md bg-white text-emerald-800 border border-emerald-200 text-[9px] font-black uppercase tracking-wider">
-                      ✓ Cast &amp; Profile Outfits
-                    </span>
-                  )}
-                  {verificationStamp.audioCheck && (
-                    <span className="px-2 py-0.5 rounded-md bg-white text-emerald-800 border border-emerald-200 text-[9px] font-black uppercase tracking-wider">
-                      ✓ Accent, Gender &amp; Voice
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div className="text-[11px] font-medium text-emerald-900 space-y-1">
-                {verificationStamp.photoCheck?.summary && (
-                  <p>📸 <strong>Photo Rescan:</strong> {verificationStamp.photoCheck.summary}</p>
-                )}
-                {verificationStamp.audioCheck?.summary && (
-                  <p>🎙️ <strong>Audio Rescan:</strong> {verificationStamp.audioCheck.summary}</p>
-                )}
-                {verificationStamp.textCheck?.summary && (
-                  <p>📝 <strong>Text &amp; Plot Fact-Check:</strong> {verificationStamp.textCheck.summary}</p>
-                )}
-              </div>
-            </div>
-          )}
+          {/* UNIFIED VISUAL PER-CLUE VERIFICATION PROOF CARD */}
+          <ClueVerificationProofCard
+            stamp={verificationStamp}
+            clueFormat={fmt}
+            theme="light"
+            onReVerify={() => void handleVerifySingleClue(clue)}
+            isVerifying={isVerifyingThis}
+          />
 
           {/* OG Blueprint Tokenized Script / Evidence Copy with Color-Coded Character Pills */}
           {clue.description && (
@@ -626,8 +599,26 @@ export function OgPlotAndEvidenceStudio({
     });
   }, [clues, selectedRound, evidenceFilter]);
 
+  const liveDeterministicAudit = useMemo(
+    () =>
+      runDeterministicPackAudit({
+        mystery,
+        characters,
+        clues,
+        plotBeats: sortedBeats,
+      }),
+    [mystery, characters, clues, sortedBeats]
+  );
+
   return (
-    <div className="space-y-10 pb-20">
+    <div className="space-y-8 pb-20">
+      {/* 5-Pillar Pack Verification & Layer-1 Deterministic Proof Bar */}
+      <PackVerificationSummaryBar
+        deterministicAudit={liveDeterministicAudit}
+        clues={clues}
+        characterCount={characters.length}
+      />
+
       {/* OG Base Builder Source-of-Truth Banner & Character Legend */}
       <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-xs space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">

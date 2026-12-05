@@ -1032,6 +1032,71 @@ export const OCCASION_SEO_PAGES: OccasionSeoPageData[] = [
       },
     ],
   },
+  {
+    slug: 'christmas-experience-gift-murder-mystery',
+    navLabel: 'Digital Christmas Gift Experience',
+    emoji: '🎀',
+    badge: 'Instant Digital Gift • Under £20 • Zero Shipping Cutoffs',
+    title: 'Christmas Experience Gift:',
+    titleHighlight: 'Custom Murder Mystery',
+    subtitle:
+      'Skip generic socks and missed delivery dates. Gift an unforgettable night in—a custom murder mystery party written around your friends, partner, or family, delivered instantly with zero shipping.',
+    metaTitle:
+      'Last-Minute Digital Christmas Experience Gift (Custom Murder Mystery Under £20) | Back Pocket Mysteries',
+    metaDescription:
+      'Looking for a unique last-minute digital Christmas gift for friends, couples, or family? Gift a personalised murder mystery party night from £15—instant setup, zero shipping, 4–16 players.',
+    keywords: [
+      'last minute digital christmas gift',
+      'christmas experience gift for friends',
+      'murder mystery christmas gift',
+      'unique christmas gift under 20 pounds',
+      'christmas eve box game for adults',
+      'instant digital christmas gift uk',
+      'gift a custom murder mystery party',
+    ],
+    recommendedThemeSlug: 'christmas-nightmare',
+    groupSizeLabel: 'Gift for 4 to 16 Friends or Family (+ Free Detectives)',
+    prepTimeLabel: 'Instant Digital Access • Available Even on Christmas Morning',
+    whyTitle: 'Why a Personalised Murder Mystery Is the Best Last-Minute Christmas Gift',
+    whyParagraphs: [
+      'The best Christmas gifts create a memory everyone talks about all year—not another gadget gathering dust in January. A Back Pocket Mystery pack gives your recipient an entire hosted dinner party night built around their real friends’ names, quirks, and inside jokes.',
+      'Even if it’s December 23rd, Christmas Eve, or Christmas morning, there are zero postal delays or wrapping stress. One £15–£25 flat-rate pack covers up to 16 core guests (plus unlimited extra detectives), and can be played over Christmas week, Boxing Day, or saved for New Year’s Eve or a January dinner party.',
+    ],
+    highlights: [
+      {
+        title: 'Zero Shipping Cutoffs — Buy Even on Christmas Day',
+        description:
+          '100% digital with instant access. You can cast your family or friend group in advance as a Christmas Eve surprise, or let them pick their party date anytime.',
+      },
+      {
+        title: 'Thoughtful, Personal & Under £20',
+        description:
+          'Costs less than a bottle of wine or standard gift voucher, yet feels completely bespoke because every character portrait, secret alibi, and chat clue features their actual friends.',
+      },
+      {
+        title: 'Works for Couples, Friend Groups & Families',
+        description:
+          'Play as a full 4–16 person dinner party OR use Couch Detective / Solo & Duo Case-File Mode for a cosy night in with a partner.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Can I buy a custom murder mystery as a last-minute Christmas Eve gift?',
+        answer:
+          'Yes! Because Back Pocket Mysteries is 100% online with zero shipping or printing, you can purchase and generate a bespoke mystery pack in ~20 minutes—even on Christmas Eve or Christmas morning.',
+      },
+      {
+        question: 'Can the gift be played by a couple or small group?',
+        answer:
+          'Yes! Our Basic pack (£15) works for 4 to 6 dinner party guests AND includes Couch Detective / Solo & Duo Case-File Mode so two people can team up on the sofa to inspect all evidence and solve the crime together.',
+      },
+      {
+        question: 'Does the mystery expire if we save it for New Year’s Eve or January?',
+        answer:
+          'Never! Every pack includes lifetime access so you can play on Christmas night, Boxing Day, New Year’s Eve, or any weekend in the new year.',
+      },
+    ],
+  },
 ];
 
 export function getOccasionSeoPageBySlug(slug: string): OccasionSeoPageData | undefined {

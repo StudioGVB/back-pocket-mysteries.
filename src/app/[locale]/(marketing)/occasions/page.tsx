@@ -54,6 +54,7 @@ const HOLIDAY_SLUGS = new Set([
   'office-christmas-party-murder-mystery-games',
   'friendsmas-murder-mystery-party-games',
   'family-christmas-boxing-day-murder-mystery-game',
+  'christmas-experience-gift-murder-mystery',
 ]);
 
 const GROUP_SIZE_SLUGS = new Set([

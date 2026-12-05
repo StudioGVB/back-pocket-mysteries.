@@ -42,13 +42,33 @@ export async function generateMetadata(): Promise<Metadata> {
       url: canonicalUrl,
       siteName: 'Back Pocket Mysteries',
       type: 'website',
-      images: [{ url: '/og-image.png' }],
+      images: [
+        {
+          url: `/api/og?${new URLSearchParams({
+            title: 'Play Murder Mystery',
+            highlight: 'Online Over Zoom & FaceTime',
+            badge: '100% BROWSER PLAYROOM • 6-DIGIT GAME PIN • ANY TIME ZONE',
+            subtitle: 'Play live with long-distance friends or remote teams on Zoom, FaceTime, Discord & Meet.',
+            chip: 'No Downloads Required',
+          }).toString()}`,
+          width: 1200,
+          height: 630,
+        },
+      ],
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
-      images: ['/og-image.png'],
+      images: [
+        `/api/og?${new URLSearchParams({
+          title: 'Play Murder Mystery',
+          highlight: 'Online Over Zoom & FaceTime',
+          badge: '100% BROWSER PLAYROOM • 6-DIGIT GAME PIN • ANY TIME ZONE',
+          subtitle: 'Play live with long-distance friends or remote teams on Zoom, FaceTime, Discord & Meet.',
+          chip: 'No Downloads Required',
+        }).toString()}`,
+      ],
     },
   };
 }
@@ -169,6 +189,19 @@ export default async function PlayOnlineMarketingPage(props: {
     })),
   };
 
+  const videoSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'VideoObject',
+    name: 'How to Play a Custom Murder Mystery Online Over Zoom, FaceTime & Discord',
+    description:
+      'See how long-distance friends and remote teams play a synced custom murder mystery live on phones and laptops using a 6-digit Game PIN with zero downloads.',
+    thumbnailUrl: ['https://backpocketmysteries.com/og-image.png'],
+    uploadDate: '2026-11-25T12:00:00Z',
+    duration: 'PT1M05S',
+    contentUrl: 'https://backpocketmysteries.com/videos/back-pocket-mysteries-play-online-16x9.mp4',
+    embedUrl: 'https://backpocketmysteries.com/en/play-online',
+  };
+
   return (
     <div className="bg-white text-brand-dark">
       <script
@@ -182,6 +215,10 @@ export default async function PlayOnlineMarketingPage(props: {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(videoSchema) }}
       />
 
       {/* 1. HERO SECTION — Dark Editorial Global Connection Hero */}

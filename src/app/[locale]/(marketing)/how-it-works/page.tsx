@@ -102,6 +102,19 @@ export default async function HowItWorksPage(props: { params: Promise<{ locale: 
     ],
   };
 
+  const videoSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'VideoObject',
+    name: 'How Back Pocket Mysteries Works — From Group Chat to Crime Scene in 20 Minutes',
+    description:
+      'Watch how to create your guest roster, pick a mystery theme, generate custom illustrated portraits, CCTV stills, and voice-acted clues, and play live spoiler-free on phones.',
+    thumbnailUrl: ['https://backpocketmysteries.com/og-image.png'],
+    uploadDate: '2026-11-24T12:00:00Z',
+    duration: 'PT1M17S',
+    contentUrl: 'https://backpocketmysteries.com/videos/back-pocket-mysteries-what-it-is-16x9.mp4',
+    embedUrl: 'https://backpocketmysteries.com/en/how-it-works',
+  };
+
   return (
     <div className="bg-white overflow-hidden">
       <script
@@ -111,6 +124,10 @@ export default async function HowItWorksPage(props: { params: Promise<{ locale: 
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(videoSchema) }}
       />
       {/* =====================================================================
           HERO HEADER + PROMOTIONAL VIDEO SHOWCASE
