@@ -700,7 +700,7 @@ export function AudioClueView({
                             isRightSide ? 'rounded-br-sm' : 'rounded-bl-sm'
                           } ${accent.bubble}`}
                         >
-                          <p className="text-xs font-medium text-slate-100 leading-relaxed">
+                          <p className="text-[13px] font-medium text-slate-100 leading-relaxed">
                             &ldquo;{row.text}&rdquo;
                           </p>
                         </div>
