@@ -17,19 +17,18 @@ import {
 import { buildFullMysteryPackHtml } from '@/utils/export-full-mystery-pack';
 import { logAiUsage } from '@/utils/ai-logger';
 import { createClient } from '@/utils/supabase/server';
+import {
+  SyntheticTestGuest,
+  SyntheticGuestSet,
+  QA_GUEST_SETS,
+  ALL_SYNTHETIC_GUESTS,
+  DEFAULT_QA_SET_IDS,
+  getGuestSetById,
+  pickRandomGuestSetIds,
+} from '@/lib/qa-synthetic-guests';
 
-export interface SyntheticTestGuest {
-  id: string;
-  name: string;
-  gender: 'male' | 'female';
-  ethnicity: string;
-  hairColor: string;
-  eyeColor: string;
-  height: string;
-  facialFeature: string;
-  quirk: string;
-  avatar_url: string;
-}
+export type { SyntheticTestGuest, SyntheticGuestSet };
+export { QA_GUEST_SETS, DEFAULT_QA_SET_IDS, getGuestSetById, pickRandomGuestSetIds };
 
 export interface QaClueEvaluation {
   clueId: string;
@@ -75,6 +74,8 @@ export interface QaCastAssignment {
 export interface QaSingleRunResult {
   runNumber: number;
   id: string;
+  guestSetId?: string;
+  guestSetName?: string;
   scenarioName: string;
   scenarioCategory:
     | 'canary'
@@ -285,6 +286,7 @@ export interface MysteryQaSuiteState {
     | 'paused_circuit_breaker'
     | 'running_scale'
     | 'completed';
+  selectedSetIds?: string[];
   totalPlannedRuns: number;
   completedRunsCount: number;
   totalCostUsd: number;
@@ -304,248 +306,22 @@ export interface MysteryQaSuiteState {
   performanceReview: QaPerformanceReview | null;
 }
 
-export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = [
-  // Pack #1 Core Friends (Indices 0..5)
-  {
-    id: 'sg-luke',
-    name: 'Luke',
-    gender: 'male',
-    ethnicity: 'Caucasian',
-    hairColor: 'Blonde',
-    eyeColor: 'Blue',
-    height: 'Tall',
-    facialFeature: 'clean-shaven angular jawline and warm smile',
-    quirk: 'Brings up his air fryer constantly',
-    avatar_url: '/generated-avatars/luke-beveridge-front.jpg',
-  },
-  {
-    id: 'sg-gabby',
-    name: 'Gabby',
-    gender: 'female',
-    ethnicity: 'Caucasian',
-    hairColor: 'Dark Brown',
-    eyeColor: 'Hazel',
-    height: 'Average',
-    facialFeature: 'wavy dark brown hair and expressive hazel eyes',
-    quirk: 'Secretly loves 80s pop ballads',
-    avatar_url: '/generated-avatars/gabriella-blyth-front.jpg',
-  },
-  {
-    id: 'sg-elia',
-    name: 'Elia',
-    gender: 'female',
-    ethnicity: 'Mediterranean',
-    hairColor: 'Dark Brown',
-    eyeColor: 'Brown',
-    height: 'Petite',
-    facialFeature: 'sleek dark brown hair and olive skin tone',
-    quirk: 'Obsessed with true crime podcasts',
-    avatar_url: '/generated-avatars/elia-scrim-front.jpg',
-  },
-  {
-    id: 'sg-kiri',
-    name: 'Kiri',
-    gender: 'female',
-    ethnicity: 'Polynesian',
-    hairColor: 'Blonde',
-    eyeColor: 'Green',
-    height: 'Tall',
-    facialFeature: 'honey-blonde waves and bright green eyes',
-    quirk: 'Addicted to iced oat lattes',
-    avatar_url: '/generated-avatars/kiri-smyth-front.jpg',
-  },
-  {
-    id: 'sg-jason',
-    name: 'Jason',
-    gender: 'male',
-    ethnicity: 'Caucasian',
-    hairColor: 'Brown',
-    eyeColor: 'Brown',
-    height: 'Average',
-    facialFeature: 'short brown hair and light Designer stubble',
-    quirk: 'Puts hot sauce on everything',
-    avatar_url: '/generated-avatars/jason-dhillon-front.jpg',
-  },
-  {
-    id: 'sg-matt',
-    name: 'Matt',
-    gender: 'male',
-    ethnicity: 'Hispanic',
-    hairColor: 'Black',
-    eyeColor: 'Brown',
-    height: 'Average',
-    facialFeature: 'cropped dark curly hair and friendly grin',
-    quirk: 'Always losing his car keys',
-    avatar_url: '/generated-avatars/f460c1c6-4019-4c4f-a204-4f60f4c70ae9-matt-curly.jpg',
-  },
-
-  // Pack #2 Diverse Physical Anchors & Punctuation Cast (Indices 6..11)
-  {
-    id: 'sg-damon',
-    name: 'Damon Ross',
-    gender: 'male',
-    ethnicity: 'African American',
-    hairColor: 'Black',
-    eyeColor: 'Dark Brown',
-    height: 'Tall',
-    facialFeature: 'short fade haircut and neatly sculpted full beard',
-    quirk: 'Never goes anywhere without chapstick',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=DamonRoss&top=shortFlat&hairColor=282828&skinColor=614335&facialHair=beardLight',
-  },
-  {
-    id: 'sg-siobhan',
-    name: "Siobhán O'Connor",
-    gender: 'female',
-    ethnicity: 'Irish',
-    hairColor: 'Copper Red',
-    eyeColor: 'Emerald Green',
-    height: 'Petite',
-    facialFeature: 'vibrant copper-red wavy hair and light freckles',
-    quirk: 'Terrified of pigeons and seagulls',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=SiobhanOConnor&top=longButNotTooLong&hairColor=d95319&skinColor=ffe0bd',
-  },
-  {
-    id: 'sg-priya',
-    name: 'Priya Sharma',
-    gender: 'female',
-    ethnicity: 'South Asian',
-    hairColor: 'Jet Black',
-    eyeColor: 'Dark Brown',
-    height: 'Average',
-    facialFeature: 'long glossy jet-black hair and warm golden-brown skin',
-    quirk: 'Checks her horoscope every hour',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=PriyaSharma&top=straight01&hairColor=282828&skinColor=ae5d29',
-  },
-  {
-    id: 'sg-maya',
-    name: 'Maya Lin',
-    gender: 'female',
-    ethnicity: 'East Asian',
-    hairColor: 'Black',
-    eyeColor: 'Brown',
-    height: 'Petite',
-    facialFeature: 'sharp chin-length black bob haircut',
-    quirk: 'Eats dessert before dinner every time',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=MayaLin&top=bob&hairColor=282828&skinColor=eac086',
-  },
-  {
-    id: 'sg-jeanluc',
-    name: 'Jean-Luc Vance',
-    gender: 'male',
-    ethnicity: 'French',
-    hairColor: 'Silver Grey',
-    eyeColor: 'Grey',
-    height: 'Tall',
-    facialFeature: 'distinguished silver-grey hair and tortoise-shell eyeglasses',
-    quirk: 'Has strong opinions about fonts',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=JeanLucVance&top=shortWaved&hairColor=e8e1e1&skinColor=ffcd94&accessories=prescription01',
-  },
-  {
-    id: 'sg-marcus',
-    name: 'Marcus Chen',
-    gender: 'male',
-    ethnicity: 'East Asian',
-    hairColor: 'Black',
-    eyeColor: 'Brown',
-    height: 'Average',
-    facialFeature: 'modern textured black hair and black-rimmed glasses',
-    quirk: 'Takes 50 photos of his dinner',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=MarcusChen&top=shortFlat&hairColor=282828&skinColor=eac086&accessories=prescription01',
-  },
-
-  // Pack #3 Lookalike Suspects Collision Cast (Indices 12..17)
-  {
-    id: 'sg-liam',
-    name: 'Liam Brooks',
-    gender: 'male',
-    ethnicity: 'Caucasian',
-    hairColor: 'Dark Espresso Brown',
-    eyeColor: 'Blue',
-    height: 'Tall',
-    facialFeature: 'dark espresso hair and short boxed beard',
-    quirk: 'Constantly quoting 90s action movies',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=LiamBrooks&top=shortWaved&hairColor=4a3123&skinColor=ffcd94&facialHair=beardLight',
-  },
-  {
-    id: 'sg-zoe',
-    name: 'Zoe Sterling',
-    gender: 'female',
-    ethnicity: 'Caucasian',
-    hairColor: 'Platinum Blonde',
-    eyeColor: 'Blue',
-    height: 'Tall',
-    facialFeature: 'sleek platinum blonde hair and high cheekbones',
-    quirk: 'Wears designer sunglasses indoors',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=ZoeSterling&top=straight02&hairColor=f5e6ab&skinColor=ffe0bd',
-  },
-  {
-    id: 'sg-chloe',
-    name: 'Chloe Meyer',
-    gender: 'female',
-    ethnicity: 'Caucasian',
-    hairColor: 'Golden Blonde',
-    eyeColor: 'Blue',
-    height: 'Tall',
-    facialFeature: 'layered golden-blonde curls and bright blue eyes',
-    quirk: 'Hoards luxury hotel mini shampoos',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=ChloeMeyer&top=curly&hairColor=d6b370&skinColor=ffe0bd',
-  },
-  {
-    id: 'sg-elena',
-    name: 'Elena Rostova',
-    gender: 'female',
-    ethnicity: 'Eastern European',
-    hairColor: 'Honey Blonde',
-    eyeColor: 'Green',
-    height: 'Average',
-    facialFeature: 'swept-up honey blonde updo and sharp jawline',
-    quirk: 'Collects vintage crystal glassware',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=ElenaRostova&top=bun&hairColor=e5c17b&skinColor=ffcd94',
-  },
-  {
-    id: 'sg-charley',
-    name: 'Charley',
-    gender: 'male',
-    ethnicity: 'Caucasian',
-    hairColor: 'Dark Brown',
-    eyeColor: 'Green',
-    height: 'Tall',
-    facialFeature: 'wavy dark brown hair and full stubble beard',
-    quirk: 'Obsessed with sourdough bread',
-    avatar_url: '/generated-avatars/charley-haywood-front.jpg',
-  },
-  {
-    id: 'sg-noah',
-    name: 'Noah Patel',
-    gender: 'male',
-    ethnicity: 'South Asian',
-    hairColor: 'Black',
-    eyeColor: 'Brown',
-    height: 'Average',
-    facialFeature: 'thick dark wavy hair and trimmed beard',
-    quirk: 'Drinks four espressos after 8 PM',
-    avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=NoahPatel&top=shortWaved&hairColor=282828&skinColor=ae5d29&facialHair=beardLight',
-  },
-];
+/**
+ * Full 48-guest photorealistic synthetic guest pool (8 distinct sets × 6 unique guests).
+ * ZERO personal friends, ZERO Dicebear cartoon SVGs — every guest has a real casual
+ * headshot under /qa-test-guests/<set-id>/<guest-id>.jpg.
+ */
+export const SYNTHETIC_GUEST_POOL: SyntheticTestGuest[] = ALL_SYNTHETIC_GUESTS;
 
 export interface RunPermutationSpec {
   runNumber: number;
+  guestSetId: string;
+  guestSetName: string;
   scenarioName: string;
   scenarioCategory: QaSingleRunResult['scenarioCategory'];
   genderFilter: 'role_matched' | 'all_female' | 'all_male';
   dropOptionalCount: number;
-  /** Explicit ordered pool indices by role or fallback pool */
+  /** Explicit ordered pool guest IDs from the assigned synthetic set */
   guestIdsBySlot: string[];
   persona: string;
   difficultyBias:
@@ -556,72 +332,49 @@ export interface RunPermutationSpec {
     | 'motive_focus';
 }
 
-export const TWENTY_RUN_PERMUTATIONS: RunPermutationSpec[] = [
-  {
-    runNumber: 1,
-    scenarioName: 'Test Pack #1 • Real Friends Cast (Role-Matched Standard Dinner Party)',
-    scenarioCategory: 'canary',
-    genderFilter: 'role_matched',
-    dropOptionalCount: 0,
-    guestIdsBySlot: ['sg-luke', 'sg-gabby', 'sg-elia', 'sg-kiri', 'sg-jason', 'sg-matt'],
-    persona: 'Balanced Dinner Party Table (Real Friends)',
-    difficultyBias: 'balanced',
-  },
-  {
-    runNumber: 2,
-    scenarioName:
-      "Test Pack #2 • Diverse Physical Traits, Glasses, Beards & Punctuation Names (O'Connor / Jean-Luc)",
-    scenarioCategory: 'lookalike_traits',
-    genderFilter: 'role_matched',
-    dropOptionalCount: 0,
-    guestIdsBySlot: [
-      'sg-damon',
-      'sg-siobhan',
-      'sg-priya',
-      'sg-maya',
-      'sg-jeanluc',
-      'sg-marcus',
-    ],
-    persona: 'Diverse Physical Anchors & Punctuation Stress Table',
-    difficultyBias: 'forensic_focus',
-  },
-  {
-    runNumber: 3,
-    scenarioName:
-      'Test Pack #3 • Lookalike Suspects Visual Collision Test (Blonde Sisters & Bearded Neighbours)',
-    scenarioCategory: 'lookalike_traits',
-    genderFilter: 'role_matched',
-    dropOptionalCount: 0,
-    guestIdsBySlot: [
-      'sg-liam',
-      'sg-zoe',
-      'sg-chloe',
-      'sg-elena',
-      'sg-charley',
-      'sg-noah',
-    ],
-    persona: 'Visual Lookalike & Wardrobe Differentiation Auditors',
-    difficultyBias: 'eagle_eye',
-  },
-  {
-    runNumber: 4,
-    scenarioName:
-      'Test Pack #4 • All-Female Bachelorette Group & Min-Player Count Adaptation Test',
-    scenarioCategory: 'gender_stress',
-    genderFilter: 'all_female',
-    dropOptionalCount: 2,
-    guestIdsBySlot: [
-      'sg-zoe',
-      'sg-siobhan',
-      'sg-priya',
-      'sg-maya',
-      'sg-chloe',
-      'sg-elena',
-    ],
-    persona: 'All-Female Bachelorette / Hen Night Party',
-    difficultyBias: 'motive_focus',
-  },
-];
+function mapSetCategoryToRunCategory(
+  cat: SyntheticGuestSet['scenarioCategory']
+): QaSingleRunResult['scenarioCategory'] {
+  if (cat === 'min_players' || cat === 'max_players') return 'player_count';
+  if (cat === 'bias_test') return 'deduction_persona';
+  return cat;
+}
+
+export function buildPermutationFromGuestSet(
+  set: SyntheticGuestSet,
+  runNumber: number
+): RunPermutationSpec {
+  return {
+    runNumber,
+    guestSetId: set.id,
+    guestSetName: set.name,
+    scenarioName: `Test Pack #${runNumber} • ${set.name}`,
+    scenarioCategory: mapSetCategoryToRunCategory(set.scenarioCategory),
+    genderFilter: set.genderFilter,
+    dropOptionalCount: set.dropOptionalCount,
+    guestIdsBySlot: set.guests.map((g) => g.id),
+    persona: set.persona,
+    difficultyBias: set.difficultyBias,
+  };
+}
+
+export function buildPermutationsFromSetIds(setIds?: string[] | null): RunPermutationSpec[] {
+  const validIds =
+    Array.isArray(setIds) && setIds.length > 0
+      ? setIds.filter((id) => Boolean(getGuestSetById(id)))
+      : [];
+  const chosenIds = validIds.length > 0 ? validIds : DEFAULT_QA_SET_IDS;
+  const dedupedIds = Array.from(new Set(chosenIds));
+  return dedupedIds
+    .map((id, idx) => {
+      const found = getGuestSetById(id);
+      return found ? buildPermutationFromGuestSet(found, idx + 1) : null;
+    })
+    .filter((spec): spec is RunPermutationSpec => Boolean(spec));
+}
+
+export const TWENTY_RUN_PERMUTATIONS: RunPermutationSpec[] =
+  buildPermutationsFromSetIds(DEFAULT_QA_SET_IDS);
 
 function getQaStoreFilePath(mysteryId: string): string {
   const dir = path.join(/*turbopackIgnore: true*/ process.cwd(), 'data', 'mystery-qa-runs');
@@ -926,17 +679,83 @@ export function isLocalPublicAssetAvailable(urlOrPath?: string | null): boolean 
 }
 
 /**
- * Checks if a portrait URL is a real generated photorealistic image (not a Dicebear SVG placeholder).
+ * Checks if a portrait URL is a real photorealistic image (not a Dicebear SVG or legacy personal friend photo).
  */
 function isRealPhotorealisticPortraitUrl(url?: string | null): boolean {
   if (!url) return false;
   if (url.includes('api.dicebear.com')) return false;
+  if (/^\/generated-avatars\//i.test(url)) return false;
   return isLocalPublicAssetAvailable(url);
 }
 
 /**
- * Auto-heals any previously saved QA suite containing dead local `/generated-avatars/qa-*`
- * or `/generated-clues/qa-*` paths that were deleted from `public/` so nothing 404s in the UI.
+ * Checks if a portrait URL is an actual Stage 1 QA-generated in-costume character portrait
+ * (not just the casual base selfie under `/qa-test-guests/`).
+ */
+export function isGeneratedQaCostumePortraitUrl(url?: string | null): boolean {
+  if (!url) return false;
+  if (!url.includes('/qa-packs/')) return false;
+  return isRealPhotorealisticPortraitUrl(url);
+}
+
+/**
+ * Shared cast-detection helper for visual clue photos (CCTV & physical props).
+ * Determines which characters are depicted in a clue's visual scene and whether
+ * the photo must be regenerated specifically for the QA pack's synthetic cast.
+ */
+function findDepictedCharactersInClue(
+  clue: any,
+  hydratedChars: any[]
+): {
+  depictedChars: any[];
+  isPureObjectProp: boolean;
+  needsCastSpecificPhoto: boolean;
+} {
+  const rawPrompt = String(
+    clue?.generation_prompt ||
+      clue?.prompt_template ||
+      `${clue?.title || ''} ${clue?.description || ''}`
+  ).trim();
+  const combined = `${rawPrompt}\n${clue?.title || ''}\n${clue?.description || ''}`.toLowerCase();
+
+  const depictedChars = (hydratedChars || []).filter((hc) => {
+    const origRole = String(hc.originalRoleTitle || getCharacterRoleTitle(hc) || '')
+      .trim()
+      .toLowerCase();
+    const dispRole = String(hc.displayRoleTitle || '').trim().toLowerCase();
+    const origNoThe = origRole.replace(/^the\s+/i, '').trim();
+    const dispNoThe = dispRole.replace(/^the\s+/i, '').trim();
+    const guestName = String(hc.profile_data?.guest_name || hc.guest?.name || '')
+      .trim()
+      .toLowerCase();
+    return (
+      (origRole && combined.includes(origRole)) ||
+      (dispRole && combined.includes(dispRole)) ||
+      (origNoThe.length >= 4 && combined.includes(origNoThe)) ||
+      (dispNoThe.length >= 4 && combined.includes(dispNoThe)) ||
+      (guestName.length >= 3 && combined.includes(guestName))
+    );
+  });
+
+  const hasHumanKeywords =
+    /\b(face|standing|kneeling|reaching|embracing|kissing|selfie|argument|arguing|pushing|suspect|figure|person|people|silhouette|walking|holding|couple|woman|man|guest|character|smiling|looking|seated|sitting|talking|whispering|leaning)\b/i.test(
+      rawPrompt
+    );
+  const isPureObjectProp =
+    /\b(no people|macro forensic close-up|macro forensic photograph|close-up photograph of|still life|invoice|receipt|empty room)\b/i.test(
+      rawPrompt
+    ) && !hasHumanKeywords;
+
+  const fmt = String(clue?.format || inferClueFormat(clue) || 'document');
+  const needsCastSpecificPhoto =
+    !isPureObjectProp && (depictedChars.length > 0 || (fmt === 'cctv' && hasHumanKeywords));
+
+  return { depictedChars, isPureObjectProp, needsCastSpecificPhoto };
+}
+
+/**
+ * Auto-heals any previously saved QA suite containing dead local paths, Dicebear SVGs,
+ * or legacy personal friend photos (`/generated-avatars/...`) so nothing 404s or leaks personal photos.
  */
 export function sanitizeStaleQaSuiteAssets(
   suite: MysteryQaSuiteState,
@@ -944,9 +763,7 @@ export function sanitizeStaleQaSuiteAssets(
 ): { suite: MysteryQaSuiteState; mutated: boolean } {
   let mutated = false;
   const clueById = new Map<string, any>();
-  const charById = new Map<string, any>();
   for (const cl of mystery?.clues || []) clueById.set(String(cl.id), cl);
-  for (const ch of mystery?.characters || []) charById.set(String(ch.id), ch);
 
   for (const run of suite.runs || []) {
     // Ensure exportHtmlUrl points to the live API route that works on Vercel serverless
@@ -958,29 +775,37 @@ export function sanitizeStaleQaSuiteAssets(
       mutated = true;
     }
 
-    let allActiveHaveRealPortraits = true;
+    let allActiveHaveGeneratedCostumePortraits = true;
+    const runCastForDetection = (run.castAssignments || [])
+      .filter((ca) => !ca.isDroppedOptional && ca.guest)
+      .map((ca) => ({
+        originalRoleTitle: ca.roleTitle,
+        displayRoleTitle: ca.roleTitle,
+        profile_data: { guest_name: ca.guest?.name },
+      }));
+
     for (const ca of run.castAssignments || []) {
       if (ca.isDroppedOptional) continue;
       const poolMatch = ca.guest
         ? SYNTHETIC_GUEST_POOL.find((g) => g.id === ca.guest!.id)
         : null;
-      if (ca.guest && poolMatch && !isLocalPublicAssetAvailable(ca.guest.avatar_url)) {
+      if (ca.guest && poolMatch && ca.guest.avatar_url !== poolMatch.avatar_url) {
         ca.guest = { ...ca.guest, avatar_url: poolMatch.avatar_url };
         mutated = true;
       }
-      if (!isLocalPublicAssetAvailable(ca.portraitUrl)) {
-        const dbChar = charById.get(String(ca.characterId));
-        const dbCharPhoto =
-          run.runNumber === 1 ? dbChar?.profile_data?.standard_character_photo_url : null;
-        ca.portraitUrl =
-          (isLocalPublicAssetAvailable(dbCharPhoto) ? dbCharPhoto : null) ||
-          poolMatch?.avatar_url ||
-          ca.guest?.avatar_url ||
-          null;
+      // Strip any legacy Dicebear SVG, dead local path, or leaked personal `/generated-avatars/` portrait
+      if (
+        ca.portraitUrl &&
+        (!isLocalPublicAssetAvailable(ca.portraitUrl) ||
+          ca.portraitUrl.includes('api.dicebear.com') ||
+          /^\/generated-avatars\//i.test(ca.portraitUrl))
+      ) {
+        ca.portraitUrl = null;
         mutated = true;
       }
-      if (!isRealPhotorealisticPortraitUrl(ca.portraitUrl)) {
-        allActiveHaveRealPortraits = false;
+      // Never treat casual base selfies or DB portraits as Stage 1 generated QA costume portraits
+      if (!isGeneratedQaCostumePortraitUrl(ca.portraitUrl)) {
+        allActiveHaveGeneratedCostumePortraits = false;
       }
     }
 
@@ -988,19 +813,41 @@ export function sanitizeStaleQaSuiteAssets(
     for (const ec of run.evaluatedClues || []) {
       const isPhotoClue = ec.format === 'physical_prop' || ec.format === 'cctv';
       if (!isPhotoClue) continue;
-      if (!isLocalPublicAssetAvailable(ec.staticImageUrl)) {
-        const dbClue = clueById.get(String(ec.clueId));
-        const dbUrl = dbClue?.static_image_url || null;
-        ec.staticImageUrl = isLocalPublicAssetAvailable(dbUrl) ? dbUrl : null;
+      const dbClue = clueById.get(String(ec.clueId));
+      const { needsCastSpecificPhoto } = dbClue
+        ? findDepictedCharactersInClue(dbClue, runCastForDetection)
+        : { needsCastSpecificPhoto: false };
+
+      if (ec.staticImageUrl && !isLocalPublicAssetAvailable(ec.staticImageUrl)) {
+        ec.staticImageUrl = null;
         mutated = true;
       }
+
+      // Never allow a cast-depicting QA clue to display the live DB's personal-friend clue photo
+      if (
+        needsCastSpecificPhoto &&
+        ec.staticImageUrl &&
+        !ec.staticImageUrl.includes('/qa-packs/')
+      ) {
+        ec.staticImageUrl = null;
+        mutated = true;
+      }
+
+      // Only pure inanimate-object props may reuse dbClue.static_image_url
+      if (!ec.staticImageUrl && !needsCastSpecificPhoto && dbClue?.static_image_url) {
+        if (isLocalPublicAssetAvailable(dbClue.static_image_url)) {
+          ec.staticImageUrl = dbClue.static_image_url;
+          mutated = true;
+        }
+      }
+
       if (!ec.staticImageUrl) {
         anyPhotoClueMissing = true;
       }
     }
 
     const accurateVisualsGenerated =
-      allActiveHaveRealPortraits && !anyPhotoClueMissing;
+      allActiveHaveGeneratedCostumePortraits && !anyPhotoClueMissing;
     if (run.visualsGenerated && !accurateVisualsGenerated) {
       run.visualsGenerated = false;
       mutated = true;
@@ -1140,6 +987,61 @@ function saveCachedVisualCritics(
 }
 
 /**
+ * Selects the best synthetic guest from the spec's assigned guest set for a character slot.
+ * Prefers matching the character's default gender first on `role_matched` sets, then
+ * seamlessly auto-flexes to another unused guest from the same set if the set has an
+ * uneven or single-gender lineup (e.g. 4F/2M, 6F, 6M).
+ */
+function pickGuestFromSpecForCharacter(
+  spec: RunPermutationSpec,
+  roleGender: string,
+  slotIdx: number,
+  usedGuestIds: Set<string>
+): SyntheticTestGuest {
+  const setGuests = spec.guestIdsBySlot
+    .map((id) => SYNTHETIC_GUEST_POOL.find((g) => g.id === id))
+    .filter((g): g is SyntheticTestGuest => Boolean(g));
+
+  const unusedInSet = setGuests.filter((g) => !usedGuestIds.has(g.id));
+
+  if (unusedInSet.length > 0) {
+    if (spec.genderFilter === 'all_female') {
+      return unusedInSet.find((g) => g.gender === 'female') || unusedInSet[0];
+    }
+    if (spec.genderFilter === 'all_male') {
+      return unusedInSet.find((g) => g.gender === 'male') || unusedInSet[0];
+    }
+    if (roleGender === 'male' || roleGender === 'female') {
+      const genderMatched = unusedInSet.find((g) => g.gender === roleGender);
+      if (genderMatched) return genderMatched;
+    }
+    return unusedInSet[0];
+  }
+
+  // Fallback for 7+ character mysteries exceeding 6 guests in a single set
+  const unusedGlobal = SYNTHETIC_GUEST_POOL.filter((g) => !usedGuestIds.has(g.id));
+  if (spec.genderFilter === 'all_female') {
+    return (
+      unusedGlobal.find((g) => g.gender === 'female') ||
+      SYNTHETIC_GUEST_POOL.find((g) => g.gender === 'female') ||
+      SYNTHETIC_GUEST_POOL[0]
+    );
+  }
+  if (spec.genderFilter === 'all_male') {
+    return (
+      unusedGlobal.find((g) => g.gender === 'male') ||
+      SYNTHETIC_GUEST_POOL.find((g) => g.gender === 'male') ||
+      SYNTHETIC_GUEST_POOL[0]
+    );
+  }
+  return (
+    unusedGlobal.find((g) => roleGender === 'adaptable' || g.gender === roleGender) ||
+    unusedGlobal[0] ||
+    SYNTHETIC_GUEST_POOL[slotIdx % SYNTHETIC_GUEST_POOL.length]
+  );
+}
+
+/**
  * Generates REAL Stage 1 Character Costume Portraits + REAL Stage 2 Character-Depicting & Missing Clue Photos
  * uploaded durably to Supabase Storage (`character-images/qa-packs/...`), then runs the Gemini Multimodal
  * Vision Critic (`gemini-2.5-flash`) over every photo/CCTV clue.
@@ -1171,8 +1073,15 @@ export async function generateTestPackVisualAssets(
     ...loadCachedVisualCritics(String(mystery.id), spec.runNumber),
   };
 
-  // Seed visualCriticResults from existingRun so cached results survive Vercel cold starts
-  if (!forceRegenerate && existingRun?.evaluatedClues) {
+  // Only reuse cached visual critic & Supabase assets when existingRun used the EXACT same synthetic guest set
+  const existingMatchesSameSet = Boolean(
+    !forceRegenerate &&
+      existingRun &&
+      existingRun.guestSetId &&
+      existingRun.guestSetId === spec.guestSetId
+  );
+
+  if (existingMatchesSameSet && existingRun?.evaluatedClues) {
     for (const ec of existingRun.evaluatedClues) {
       if (typeof ec.visualCriticScore === 'number' && ec.visualCriticNote) {
         visualCriticResults[ec.clueId] = {
@@ -1186,23 +1095,27 @@ export async function generateTestPackVisualAssets(
 
   let visualGenerationCostUsd = 0;
 
-  // Map previously generated valid Supabase portraits & clue images from existingRun
-  const existingPortraitsByCharId = new Map<string, string>();
+  // Map previously generated valid Supabase QA portraits (keyed by charId + guestId) & clue images
+  const existingPortraitsByCharAndGuest = new Map<string, string>();
   const existingClueImagesById = new Map<string, string>();
-  if (!forceRegenerate && existingRun) {
+  if (existingMatchesSameSet && existingRun) {
     for (const ca of existingRun.castAssignments || []) {
-      if (isRealPhotorealisticPortraitUrl(ca.portraitUrl)) {
-        existingPortraitsByCharId.set(String(ca.characterId), ca.portraitUrl!);
+      if (ca.guest?.id && isGeneratedQaCostumePortraitUrl(ca.portraitUrl)) {
+        existingPortraitsByCharAndGuest.set(`${ca.characterId}:${ca.guest.id}`, ca.portraitUrl!);
       }
     }
     for (const ec of existingRun.evaluatedClues || []) {
-      if (ec.staticImageUrl && isLocalPublicAssetAvailable(ec.staticImageUrl)) {
+      if (
+        ec.staticImageUrl &&
+        ec.staticImageUrl.includes('/qa-packs/') &&
+        isLocalPublicAssetAvailable(ec.staticImageUrl)
+      ) {
         existingClueImagesById.set(String(ec.clueId), ec.staticImageUrl);
       }
     }
   }
 
-  // 1. Resolve cast assignments for this pack
+  // 1. Resolve cast assignments strictly from the assigned synthetic guest set (role-gender first, then auto-flex)
   const optionalChars = rawCharacters.filter(
     (c) => !c.is_mandatory && !c.is_victim && c.plot_role !== 'killer'
   );
@@ -1221,25 +1134,8 @@ export async function generateTestPackVisualAssets(
     const c = rawCharacters[idx];
     if (droppedIds.has(String(c.id))) continue;
     const roleTitle = getCharacterRoleTitle(c) || c.name;
-    const slotGuestId = spec.guestIdsBySlot[idx];
-    let candidate =
-      SYNTHETIC_GUEST_POOL.find((g) => g.id === slotGuestId && !usedGuestIds.has(g.id)) ||
-      null;
     const roleGender = String(c.gender || 'adaptable').toLowerCase();
-    if (!candidate) {
-      if (spec.genderFilter === 'all_female') {
-        candidate =
-          SYNTHETIC_GUEST_POOL.find((g) => g.gender === 'female' && !usedGuestIds.has(g.id)) ||
-          SYNTHETIC_GUEST_POOL[1];
-      } else {
-        candidate =
-          SYNTHETIC_GUEST_POOL.find(
-            (g) =>
-              !usedGuestIds.has(g.id) &&
-              (roleGender === 'adaptable' || g.gender === roleGender)
-          ) || SYNTHETIC_GUEST_POOL[idx % SYNTHETIC_GUEST_POOL.length];
-      }
-    }
+    const candidate = pickGuestFromSpecForCharacter(spec, roleGender, idx, usedGuestIds);
     usedGuestIds.add(candidate.id);
     const adaptedRoleTitle = adaptRoleTitleForGuestGender(roleTitle, candidate.gender);
     activeCastSpecs.push({ c, roleTitle, adaptedRoleTitle, candidate });
@@ -1247,19 +1143,15 @@ export async function generateTestPackVisualAssets(
 
   const mysteryTheme = String(mystery?.theme || mystery?.setting || 'cinematic evening murder mystery party');
 
-  // 2. STAGE 1: Generate real photorealistic Character Costume Portraits (concurrency = 3)
+  // 2. STAGE 1: Generate real photorealistic Character Costume Portraits from each synthetic guest's base selfie
   await runWithConcurrency(activeCastSpecs, 3, async ({ c, roleTitle, adaptedRoleTitle, candidate }) => {
     const charShortId = String(c.id).slice(0, 8);
     let portraitUrl: string | null = null;
 
-    // Reuse existing valid photorealistic portrait if not force-regenerating
-    const existingPortrait = existingPortraitsByCharId.get(String(c.id));
-    const dbPack1Photo =
-      spec.runNumber === 1 ? c.profile_data?.standard_character_photo_url : null;
+    // Reuse existing valid QA costume portrait ONLY if it was generated for this exact synthetic guest
+    const existingPortrait = existingPortraitsByCharAndGuest.get(`${c.id}:${candidate.id}`);
 
-    if (!forceRegenerate && spec.runNumber === 1 && isRealPhotorealisticPortraitUrl(dbPack1Photo)) {
-      portraitUrl = dbPack1Photo;
-    } else if (!forceRegenerate && existingPortrait && existingPortrait.includes('/qa-packs/')) {
+    if (!forceRegenerate && existingPortrait && isGeneratedQaCostumePortraitUrl(existingPortrait)) {
       portraitUrl = existingPortrait;
     } else if (apiKey) {
       try {
@@ -1278,11 +1170,11 @@ export async function generateTestPackVisualAssets(
 
         const prompt = `Create a photorealistic STANDARD CHARACTER REFERENCE PORTRAIT (head-and-shoulders / waist-up studio portrait) for "${adaptedRoleTitle}" (played by ${candidate.name}) in "${mystery.title}" (${mysteryTheme}).
 STRICT PHYSICAL APPEARANCE:
-- ${candidate.gender} adult, ${candidate.ethnicity}, ${candidate.hairColor} hair, ${candidate.eyeColor} eyes, ${candidate.height} build, ${candidate.facialFeature}.
+- ${candidate.gender} adult (${candidate.ageRange || 'adult'}), ${candidate.ethnicity}, ${candidate.hairColor} hair, ${candidate.eyeColor} eyes, ${candidate.height} build, ${candidate.facialFeature}.
 ${
   refParts.length > 0
-    ? '- CRITICAL: Reference Image #1 shows the guest headshot. Preserve the exact same person, facial structure, skin tone, hair color/style, glasses/facial hair, and identity while dressing them in the character costume below.'
-    : '- CRITICAL: Render every physical trait above faithfully (hair color, haircut, glasses if listed, beard/stubble if listed, skin tone).'
+    ? '- CRITICAL: Reference Image #1 shows the guest headshot. Preserve the exact same person, age, facial structure, skin tone, hair color/style, glasses/facial hair, and identity while dressing them in the character costume below.'
+    : '- CRITICAL: Render every physical trait above faithfully (age, hair color, haircut, glasses if listed, beard/stubble if listed, skin tone).'
 }
 SIGNATURE CHARACTER COSTUME:
 - ${adaptedOutfit}
@@ -1308,7 +1200,7 @@ PHOTOGRAPHY DIRECTIVES:
           )?.inlineData?.data;
           if (b64) {
             portraitBase64Map[c.id] = b64;
-            const storagePath = `qa-packs/${mystery.id}/pack-${spec.runNumber}/char-${charShortId}-${Date.now().toString(36)}.jpg`;
+            const storagePath = `qa-packs/${mystery.id}/pack-${spec.runNumber}-${spec.guestSetId}/char-${charShortId}-${candidate.id}-${Date.now().toString(36)}.jpg`;
             portraitUrl = await uploadQaImageToSupabase(storagePath, b64, supabaseClient);
             visualGenerationCostUsd += 0.039;
             logAiUsage({
@@ -1330,21 +1222,13 @@ PHOTOGRAPHY DIRECTIVES:
       }
     }
 
-    if (!portraitUrl) {
-      portraitUrl =
-        (isLocalPublicAssetAvailable(candidate.avatar_url) ? candidate.avatar_url : null) ||
-        (isLocalPublicAssetAvailable(c.profile_data?.standard_character_photo_url)
-          ? c.profile_data.standard_character_photo_url
-          : null) ||
-        null;
-    }
-
+    // NEVER fall back to live DB character photos (user's personal friends) — only store real QA costume portrait
     if (portraitUrl) {
       characterPortraits[c.id] = portraitUrl;
     }
   });
 
-  // Build hydratedChars with the newly generated Stage 1 portrait URLs
+  // Build hydratedChars with the newly generated Stage 1 portrait URLs (fallback to synthetic base selfie only for Stage 2 ref)
   const hydratedChars = activeCastSpecs.map(({ c, roleTitle, adaptedRoleTitle, candidate }) => {
     const portraitUrl = characterPortraits[c.id] || candidate.avatar_url || null;
     return {
@@ -1372,7 +1256,7 @@ PHOTOGRAPHY DIRECTIVES:
     };
   });
 
-  // 3. STAGE 2: Generate real Clue Photos for character-depicting clues & missing/broken prop clues
+  // 3. STAGE 2: Generate real Clue Photos for ALL character-depicting clues & missing/broken prop clues
   const genAI = apiKey ? new GoogleGenerativeAI(apiKey) : null;
   const visionModel = genAI ? genAI.getGenerativeModel({ model: 'gemini-2.5-flash' }) : null;
 
@@ -1389,24 +1273,8 @@ PHOTOGRAPHY DIRECTIVES:
     ).trim();
     const fmt = String(clue.format || inferClueFormat(clue) || 'document');
 
-    // Identify which active characters are depicted in the visual generation prompt
-    const promptLower = rawPrompt.toLowerCase();
-    const depictedChars = hydratedChars.filter((hc) => {
-      const origRole = String(hc.originalRoleTitle || '').toLowerCase();
-      const dispRole = String(hc.displayRoleTitle || '').toLowerCase();
-      return (
-        (origRole && promptLower.includes(origRole)) ||
-        (dispRole && promptLower.includes(dispRole))
-      );
-    });
-
-    const isPureObjectProp =
-      /no people|macro forensic close-up|macro forensic photograph|close-up photograph of|still life|invoice|receipt/i.test(
-        rawPrompt
-      ) &&
-      !/face|standing|kneeling|reaching|embracing|kissing|selfie|argument|pushing|suspect|figure|person|silhouette|walking|holding/i.test(
-        rawPrompt
-      );
+    const { depictedChars, isPureObjectProp, needsCastSpecificPhoto } =
+      findDepictedCharactersInClue(clue, hydratedChars);
 
     const dbStaticValid = isLocalPublicAssetAvailable(clue.static_image_url)
       ? clue.static_image_url
@@ -1416,17 +1284,21 @@ PHOTOGRAPHY DIRECTIVES:
       existingPackClueUrl && existingPackClueUrl.includes('/qa-packs/')
     );
 
-    const needsCastSpecificPhoto = !isPureObjectProp && depictedChars.length > 0;
+    // ALL packs (including Pack #1) generate fresh cast-specific clue photos for their synthetic cast!
+    // Pure inanimate-object props (zero people) may safely reuse dbStaticValid.
     const shouldGenerateCluePhoto =
       Boolean(apiKey && rawPrompt) &&
       (forceRegenerate ||
-        !dbStaticValid ||
-        (spec.runNumber > 1 && needsCastSpecificPhoto && !existingIsCustomPackImage));
+        (needsCastSpecificPhoto && !existingIsCustomPackImage) ||
+        (!needsCastSpecificPhoto && !dbStaticValid));
 
-    let finalClueImageUrl: string | null =
-      (!forceRegenerate && existingIsCustomPackImage ? existingPackClueUrl : null) ||
-      dbStaticValid ||
-      null;
+    let finalClueImageUrl: string | null = needsCastSpecificPhoto
+      ? !forceRegenerate && existingIsCustomPackImage
+        ? existingPackClueUrl
+        : null
+      : (!forceRegenerate && existingIsCustomPackImage ? existingPackClueUrl : null) ||
+        dbStaticValid ||
+        null;
 
     if (shouldGenerateCluePhoto && apiKey) {
       try {
@@ -1468,7 +1340,7 @@ ${
   charBlocks.length > 0
     ? `\nSTRICT CHARACTER VISUAL IDENTITIES IN THIS SCENE (EXACTLY ${depictedChars.length} PERSON(S)):\n${charBlocks.join(
         '\n'
-      )}\n- CRITICAL: Preserve the exact facial identity, hair color/style, glasses/beard, skin tone, and signature costume from the attached Reference Image(s).`
+      )}\n- CRITICAL: Preserve the exact facial identity, age, hair color/style, glasses/beard, skin tone, and signature costume from the attached Reference Image(s).`
     : '\nOBJECT / EVIDENCE FOCUS: Depict the exact physical evidence item/environment clearly with high realism.'
 }
 - STRICT NEGATIVE DIRECTIVE: Raw clean photograph ONLY — ABSOLUTELY NO text overlays, NO timestamps, NO dates, NO numbers, NO camera HUD, NO evidence markers, NO watermarks, NO split panels.`;
@@ -1492,7 +1364,7 @@ ${
           )?.inlineData?.data;
           if (b64) {
             clueBase64Map[clue.id] = b64;
-            const storagePath = `qa-packs/${mystery.id}/pack-${spec.runNumber}/clue-${clue.id}-${Date.now().toString(36)}.jpg`;
+            const storagePath = `qa-packs/${mystery.id}/pack-${spec.runNumber}-${spec.guestSetId}/clue-${clue.id}-${Date.now().toString(36)}.jpg`;
             finalClueImageUrl = await uploadQaImageToSupabase(storagePath, b64, supabaseClient);
             visualGenerationCostUsd += 0.039;
             logAiUsage({

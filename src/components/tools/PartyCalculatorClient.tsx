@@ -4,49 +4,15 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { sendFreeToolPlanEmailAction } from '@/app/actions/marketing';
 import ThemedSelect from '@/components/ui/ThemedSelect';
-
-type ThemeId =
-  | 'christmas-nightmare'
-  | 'love-on-the-rocks'
-  | 'nye-countdown'
-  | 'office-xmas-sfw'
-  | 'cozy-cabin-friendsmas';
-
-type DiningStyle = 'sit-down' | 'grazing' | 'lazy-host';
-type BudgetTier = 'budget' | 'classic' | 'boujee';
-type CurrencyKey = 'GBP' | 'USD' | 'AUD' | 'EUR';
-
-interface ThemeDish {
-  id: string;
-  name: string;
-  veggieSwap: string;
-  ovenTemp: string;
-  cookMins: number;
-  restMins: number;
-  prepNote: string;
-  sides: string[];
-  dessert: string;
-  mainIngredientLabel: string;
-  gramsPerEater: number;
-  baseCostPerEaterGbp: number;
-}
-
-interface PartyThemeConfig {
-  id: ThemeId;
-  emoji: string;
-  label: string;
-  tagline: string;
-  mysterySlug: string;
-  mysteryTitle: string;
-  defaultStartMinutes: number; // minutes from midnight (e.g. 19*60 = 1140)
-  isNye?: boolean;
-  cocktailName: string;
-  cocktailMocktail: string;
-  cocktailIngredients: string;
-  decorChecklist: string[];
-  playlistVibe: string;
-  dishes: Record<DiningStyle, ThemeDish[]>;
-}
+import {
+  PARTY_THEMES,
+  DIETARY_OPTIONS,
+  ThemeId,
+  DiningStyle,
+  BudgetTier,
+  CurrencyKey,
+  DietaryCounts,
+} from '@/data/party-calculator-menus';
 
 const CURRENCY_META: Record<CurrencyKey, { symbol: string; mult: number; payApps: string }> = {
   GBP: { symbol: '£', mult: 1, payApps: 'Monzo / bank transfer' },
@@ -114,368 +80,14 @@ const BUDGET_MULTIPLIERS: Record<BudgetTier, { label: string; emoji: string; mul
   boujee: { label: 'Full Boujee', emoji: '🍾', mult: 1.45, desc: 'Champagne, artisan cheeses & butcher cuts' },
 };
 
-const PARTY_THEMES: PartyThemeConfig[] = [
-  {
-    id: 'christmas-nightmare',
-    emoji: '🎄',
-    label: 'Christmas Nightmare',
-    tagline: 'Snowbound black-tie Christmas Eve manor scandal',
-    mysterySlug: 'christmas-nightmare',
-    mysteryTitle: 'Christmas Nightmare',
-    defaultStartMinutes: 19 * 60, // 7:00 PM
-    cocktailName: 'The Poisoned Mulled Negroni',
-    cocktailMocktail: 'Spiced Cranberry & Rosemary Spritz (0%)',
-    cocktailIngredients: 'Gin (or 0% botanical), sweet vermouth, Campari, spiced cranberry juice & orange peel',
-    decorChecklist: [
-      'Deep red & gold taper candles down the centre of the table',
-      'Printed 6-digit Game PIN card + suspect role place settings',
-      'Fairy lights dimmed low + crackle fireplace video on the TV',
-      'Bluetooth speaker paired for Inspector audio wiretaps',
-    ],
-    playlistVibe: 'Moody Jazz Christmas & Vintage Fireplace Classics',
-    dishes: {
-      'sit-down': [
-        {
-          id: 'roast-ham',
-          name: 'Honey & Clove Glazed Roast Ham',
-          veggieSwap: 'Butternut Squash, Chestnut & Sage Wellington',
-          ovenTemp: '180°C / 350°F',
-          cookMins: 135,
-          restMins: 30,
-          prepNote: 'Score fat, stud with cloves, cover loosely with foil; glaze in final 35 mins',
-          sides: ['Crispy Rosemary Roast Potatoes', 'Maple-Glazed Carrots', 'Pigs in Blankets (or Veggie Pigs)'],
-          dessert: 'Warm Sticky Toffee Pudding & Pouring Cream',
-          mainIngredientLabel: 'Bone-in / Gammon Roast Ham (or Veggie Wellington)',
-          gramsPerEater: 280,
-          baseCostPerEaterGbp: 11.5,
-        },
-        {
-          id: 'beef-wellington',
-          name: 'Herb-Crusted Beef Wellington',
-          veggieSwap: 'Portobello Mushroom & Truffle Puff Wellington',
-          ovenTemp: '200°C / 400°F',
-          cookMins: 45,
-          restMins: 20,
-          prepNote: 'Wrap in pastry earlier in the day and chill in fridge; egg-wash right before baking',
-          sides: ['Dauphinoise Garlic Potatoes', 'Charred Tenderstem Broccoli', 'Red Wine Jus'],
-          dessert: 'Dark Chocolate & Espresso Yule Log',
-          mainIngredientLabel: 'Beef Fillet / Pastry Wellington (or Mushroom Wellington)',
-          gramsPerEater: 240,
-          baseCostPerEaterGbp: 15.0,
-        },
-      ],
-      grazing: [
-        {
-          id: 'festive-manor-board',
-          name: 'Black-Tie Baked Camembert & Festive Charcuterie Board',
-          veggieSwap: 'Baked Camembert, Cranberry Brie Bites & Stuffed Vine Leaves',
-          ovenTemp: '190°C / 375°F',
-          cookMins: 25,
-          restMins: 5,
-          prepNote: 'Assemble cold cheeses, prosciutto, figs & crackers 1 hr before; bake Camembert 25 mins before Round 1',
-          sides: ['Warm Rosemary Focaccia', 'Cranberry & Brie Filo Parcels', 'Spiced Mixed Nuts & Olives'],
-          dessert: 'Mini Mince Pies & Salted Caramel Truffles',
-          mainIngredientLabel: 'Artisan Cheeses, Baked Camembert & Charcuterie',
-          gramsPerEater: 220,
-          baseCostPerEaterGbp: 9.5,
-        },
-      ],
-      'lazy-host': [
-        {
-          id: 'christmas-one-pot',
-          name: 'Slow-Cooked Red Wine Beef Bourguignon (or Festive Pie Feast)',
-          veggieSwap: 'Slow-Cooked Wild Mushroom & Chestnut Bourguignon',
-          ovenTemp: '160°C / 320°F (or Slow Cooker)',
-          cookMins: 150,
-          restMins: 15,
-          prepNote: 'Dump in slow cooker or Dutch oven in the afternoon—zero babysitting while you get ready!',
-          sides: ['Creamy Buttered Mash (or Crusty Sourdough)', 'Buttered Peas & Greens'],
-          dessert: 'Store-Bought Panettone Bread & Butter Pudding',
-          mainIngredientLabel: 'Stewing Beef / Mushroom Bourguignon & Mash',
-          gramsPerEater: 260,
-          baseCostPerEaterGbp: 8.5,
-        },
-      ],
-    },
-  },
-  {
-    id: 'love-on-the-rocks',
-    emoji: '🏝️',
-    label: 'Love On The Rocks',
-    tagline: 'Sun-drenched Reality TV Villa reunion & cocktail scandal',
-    mysterySlug: 'love-on-the-rocks',
-    mysteryTitle: 'Love On The Rocks',
-    defaultStartMinutes: 19 * 60 + 30, // 7:30 PM
-    cocktailName: 'The Bombshell Passionfruit Martini',
-    cocktailMocktail: 'Passionfruit & Vanilla Prosecco-Zero Fizz (0%)',
-    cocktailIngredients: 'Vanilla vodka, Passoa, passionfruit purée, lime juice & prosecco sidecar',
-    decorChecklist: [
-      'Hot pink & warm LED strip lighting or neon table sign',
-      'Villa "Confessional" selfie corner with sunglasses & feather boas',
-      'Cocktail coupes + mini umbrella/edible flower garnishes',
-      'Printed 6-digit Game PIN card at the drinks station',
-    ],
-    playlistVibe: 'Ibiza Sunset House & Reality TV Drama Anthems',
-    dishes: {
-      'sit-down': [
-        {
-          id: 'spicy-vodka-rigatoni',
-          name: 'Spicy Vodka Rigatoni & Burrata Feast',
-          veggieSwap: 'Spicy Vodka Rigatoni with Creamy Burrata (Naturally Veggie!)',
-          ovenTemp: 'Stovetop + 190°C Grill',
-          cookMins: 40,
-          restMins: 5,
-          prepNote: 'Simmer the glossy tomato-vodka sauce 2 hrs ahead; boil pasta right before Mains!',
-          sides: ['Garlic Herb Dough Balls', 'Rocket, Peach & Prosciutto (or Halloumi) Salad'],
-          dessert: 'Individual Espresso Tiramisu Cups',
-          mainIngredientLabel: 'Rigatoni, Creamy Vodka Sauce & Fresh Burrata',
-          gramsPerEater: 240,
-          baseCostPerEaterGbp: 9.0,
-        },
-      ],
-      grazing: [
-        {
-          id: 'villa-mezze',
-          name: 'Mediterranean Villa Mezze & Tapas Spread',
-          veggieSwap: 'Whipped Feta, Truffle Hummus, Halloumi Skewers & Flatbreads',
-          ovenTemp: '200°C / 400°F',
-          cookMins: 25,
-          restMins: 5,
-          prepNote: 'Plate dips, olives, cured meats & fruit on big boards early; flash-bake skewers & flatbreads before Round 1',
-          sides: ['Warm Pitta & Chilli Oil', 'Crispy Patatas Bravas', 'Stuffed Peppers & Olives'],
-          dessert: 'Churros with Warm Chocolate Dipping Sauce',
-          mainIngredientLabel: 'Villa Tapas, Dips, Halloumi & Flatbreads',
-          gramsPerEater: 230,
-          baseCostPerEaterGbp: 9.5,
-        },
-      ],
-      'lazy-host': [
-        {
-          id: 'villa-taco-bar',
-          name: 'Build-Your-Own Villa Birria / Crispy Fish Taco Bar',
-          veggieSwap: 'Crispy Spiced Cauliflower & Black Bean Taco Bar',
-          ovenTemp: '190°C / 375°F',
-          cookMins: 30,
-          restMins: 5,
-          prepNote: 'Set out bowls of guac, salsa, pickled onions & lime wedges—guests assemble their own between rounds!',
-          sides: ['Loaded Nachos & Queso', 'Tajin-Dusted Mango & Cucumber Cups'],
-          dessert: 'Store-Bought Churros or Gelato Tubs',
-          mainIngredientLabel: 'Taco Fillings, Tortillas, Guac & Toppings',
-          gramsPerEater: 250,
-          baseCostPerEaterGbp: 8.5,
-        },
-      ],
-    },
-  },
-  {
-    id: 'nye-countdown',
-    emoji: '🥂',
-    label: "New Year's Eve Countdown",
-    tagline: 'Champagne gala timed so the killer reveal hits right before midnight',
-    mysterySlug: 'christmas-nightmare',
-    mysteryTitle: 'Christmas Nightmare (or Any Theme)',
-    defaultStartMinutes: 20 * 60 + 30, // 8:30 PM
-    isNye: true,
-    cocktailName: 'The Midnight Murder French 75',
-    cocktailMocktail: 'Sparkling Elderflower & Lemon Twist Fizz (0%)',
-    cocktailIngredients: 'Gin, fresh lemon juice, sugar syrup & chilled champagne/prosecco top-up',
-    decorChecklist: [
-      'Black, gold & silver table runner + coupe glasses stacked for midnight',
-      'Countdown TV / speaker queued for 11:58 PM',
-      'Champagne ice buckets (double the ice you think you need!)',
-      '6-digit Game PIN card + suspect props by the bar',
-    ],
-    playlistVibe: 'Disco Noir, Funk Classics & Midnight Countdown Anthems',
-    dishes: {
-      'sit-down': [
-        {
-          id: 'nye-short-ribs',
-          name: 'Braised Red Wine Short Ribs & Truffle Mash',
-          veggieSwap: 'Truffle Wild Mushroom Risotto & Crispy Sage',
-          ovenTemp: '160°C / 320°F',
-          cookMins: 165,
-          restMins: 20,
-          prepNote: 'Braise in oven early afternoon—practically impossible to overcook while hosting!',
-          sides: ['Truffle Parmesan Mash', 'Honey-Roasted Baby Carrots', 'Warm Crusty Baguettes'],
-          dessert: 'Salted Caramel Chocolate Pots',
-          mainIngredientLabel: 'Beef Short Ribs (or Truffle Mushroom Risotto)',
-          gramsPerEater: 270,
-          baseCostPerEaterGbp: 13.5,
-        },
-      ],
-      grazing: [
-        {
-          id: 'nye-canapes',
-          name: 'Champagne Tower & Luxury NYE Canapé Grazing Table',
-          veggieSwap: 'Truffle Arancini, Whipped Goat Cheese Crostini & Blinis',
-          ovenTemp: '190°C / 375°F',
-          cookMins: 20,
-          restMins: 5,
-          prepNote: 'Pop frozen/prepped canapés onto 2 baking trays so you can bake fresh waves at 9:15 PM and 10:30 PM!',
-          sides: ['Smoked Salmon & Cream Cheese Blinis', 'Mini Sausage Rolls / Arancini', 'Artisan Cheese & Grapes'],
-          dessert: 'Macaron Tower & Chocolate-Dipped Strawberries',
-          mainIngredientLabel: 'Luxury Canapés, Blinis, Arancini & Cheeses',
-          gramsPerEater: 240,
-          baseCostPerEaterGbp: 11.0,
-        },
-      ],
-      'lazy-host': [
-        {
-          id: 'nye-pizza-prosecco',
-          name: 'Artisan Sourdough Pizza & Prosecco Bar',
-          veggieSwap: 'Truffle Mushroom, Burrata & Hot Honey Pizzas',
-          ovenTemp: '220°C / 430°F (or Delivery)',
-          cookMins: 15,
-          restMins: 5,
-          prepNote: 'Pre-order artisan pizza delivery for 9:30 PM OR bake high-end sourdough pizzas in 12 mins flat!',
-          sides: ['Caesar Salad Bowls', 'Garlic Dip & Chilli Honey Drizzle', 'Crisps & Olives'],
-          dessert: 'Mini Doughnuts / Supermarket Profiterole Stack',
-          mainIngredientLabel: 'Artisan Pizzas, Salad & Dips',
-          gramsPerEater: 260,
-          baseCostPerEaterGbp: 8.5,
-        },
-      ],
-    },
-  },
-  {
-    id: 'office-xmas-sfw',
-    emoji: '🏢',
-    label: 'Office Christmas Party (SFW)',
-    tagline: 'HR-approved Clean tier social • Zero oven panic & easy platters',
-    mysterySlug: 'christmas-nightmare',
-    mysteryTitle: 'Christmas Nightmare (Clean SFW Mode)',
-    defaultStartMinutes: 17 * 60 + 30, // 5:30 PM
-    cocktailName: 'The HR-Approved Winter Spritz',
-    cocktailMocktail: 'Spiced Apple, Ginger Beer & Cinnamon Fizz (0%)',
-    cocktailIngredients: 'Prosecco (or 0% sparkling), Aperol or spiced cranberry syrup, soda & rosemary sprig',
-    decorChecklist: [
-      'Projector / big screen connected to Host Live Game Mode',
-      'Printed 6-digit Game PIN + QR code taped by the snacks',
-      'Plastic/recyclable cups + Sharpies for name tags',
-      'Small funny prize (chocolates / trophy) for Best Detective & Best Actor',
-    ],
-    playlistVibe: 'Upbeat Office Festive Classics & Indie Lounge',
-    dishes: {
-      'sit-down': [
-        {
-          id: 'office-catered-feast',
-          name: 'Catered Festive Turkey / Roast Buffet Trays',
-          veggieSwap: 'Cranberry & Nut Roast Platter with Roasted Veggies',
-          ovenTemp: 'Chafing trays / 180°C reheat',
-          cookMins: 35,
-          restMins: 10,
-          prepNote: 'Have catering arrive 45 mins before kick-off so everyone grabs a plate before Round 1',
-          sides: ['Roast Potatoes', 'Stuffing Balls & Gravy', 'Winter Slaw'],
-          dessert: 'Assorted Mince Pies & Brownie Bites',
-          mainIngredientLabel: 'Catered Festive Buffet Trays',
-          gramsPerEater: 260,
-          baseCostPerEaterGbp: 12.5,
-        },
-      ],
-      grazing: [
-        {
-          id: 'office-grazing',
-          name: 'No-Mess Office Finger-Food & Festive Sandwich Platters',
-          veggieSwap: 'Veggie Sushi, Falafel Wraps, Brie & Cranberry Pinwheels',
-          ovenTemp: 'No oven needed!',
-          cookMins: 0,
-          restMins: 0,
-          prepNote: 'Unbox platters onto the conference table 30 mins before start—zero mess on keyboards or phones!',
-          sides: ['Crisps, Dips & Crudités', 'Mini Sausage Rolls / Veggie Rolls', 'Festive Fruit Platter'],
-          dessert: 'Boxed Cupcakes & Chocolate Bites',
-          mainIngredientLabel: 'Finger-Food Platters, Wraps & Dips',
-          gramsPerEater: 220,
-          baseCostPerEaterGbp: 9.0,
-        },
-      ],
-      'lazy-host': [
-        {
-          id: 'office-pizza-delivery',
-          name: 'Team Pizza Delivery + Festive Sides Drop',
-          veggieSwap: '50% Veggie / Vegan Artisanal Pizzas',
-          ovenTemp: 'Zero cooking (Delivery)',
-          cookMins: 0,
-          restMins: 0,
-          prepNote: 'Schedule delivery for 20 mins after start time so pizzas arrive hot right as Round 1 starts',
-          sides: ['Garlic Bread', 'Wedges & Dips', 'Festive Krispy Kremes'],
-          dessert: 'Doughnut Box & Mince Pies',
-          mainIngredientLabel: 'Delivered Team Pizzas & Sides',
-          gramsPerEater: 260,
-          baseCostPerEaterGbp: 8.0,
-        },
-      ],
-    },
-  },
-  {
-    id: 'cozy-cabin-friendsmas',
-    emoji: '🏔️',
-    label: 'Cozy Cabin / Friendsmas',
-    tagline: 'Mulled wine, comfort carbs & chaotic friend-group accusations',
-    mysterySlug: 'christmas-nightmare',
-    mysteryTitle: 'Christmas Nightmare',
-    defaultStartMinutes: 18 * 60 + 30, // 6:30 PM
-    cocktailName: 'Spiced Rum & Mulled Cider Cauldron',
-    cocktailMocktail: 'Warm Spiced Apple & Clove Cider (0%)',
-    cocktailIngredients: 'Cloudy apple cider, cinnamon sticks, star anise, orange slices & dark spiced rum',
-    decorChecklist: [
-      'Chunky throw blankets, warm lamps & unscented pillar candles',
-      'Slow cooker simmering spiced cider so the house smells amazing',
-      'Printed 6-digit Game PIN card on the coffee/dining table',
-      'Polaroid camera or phone tripod for the group costume photo',
-    ],
-    playlistVibe: 'Cosy Indie Folk, Fleetwood Mac & Acoustic Winter',
-    dishes: {
-      'sit-down': [
-        {
-          id: 'cabin-lasagne',
-          name: 'Rich Slow-Simmered Ragù Lasagne & Garlic Ciabatta',
-          veggieSwap: 'Roasted Butternut, Spinach & Ricotta Lasagne',
-          ovenTemp: '190°C / 375°F',
-          cookMins: 50,
-          restMins: 20,
-          prepNote: 'Assemble the lasagne the morning of (or day before)—it slices 10x cleaner after resting 20 mins!',
-          sides: ['Cheesy Pull-Apart Garlic Bread', 'Crisp Balsamic Green Salad'],
-          dessert: 'Warm Apple & Blackberry Crumble with Custard',
-          mainIngredientLabel: 'Baked Lasagne & Garlic Bread',
-          gramsPerEater: 280,
-          baseCostPerEaterGbp: 8.5,
-        },
-      ],
-      grazing: [
-        {
-          id: 'cabin-fondue',
-          name: 'Alpine Cheese Fondue & Raclette Dipping Board',
-          veggieSwap: 'Gruyère & Emmental Fondue with Sourdough, Baby Potatoes & Apples',
-          ovenTemp: 'Stovetop + Fondue Pot',
-          cookMins: 20,
-          restMins: 0,
-          prepNote: 'Cube bread, boil baby potatoes & slice cornichons 2 hrs early; melt cheese pot right before Round 1!',
-          sides: ['Crusty Sourdough Cubes', 'Cornichons, Pickled Onions & Cured Meats', 'Roasted Garlic Broccolini'],
-          dessert: 'Chocolate Fondue with Marshmallows & Strawberries',
-          mainIngredientLabel: 'Fondue Cheeses, Sourdough & Dippers',
-          gramsPerEater: 250,
-          baseCostPerEaterGbp: 10.5,
-        },
-      ],
-      'lazy-host': [
-        {
-          id: 'cabin-chilli',
-          name: 'Loaded Smoky Chilli Con Carne & Jacket Potato Bar',
-          veggieSwap: 'Smoky Three-Bean & Sweet Potato Chilli',
-          ovenTemp: 'Slow Cooker + 200°C Jackets',
-          cookMins: 75,
-          restMins: 10,
-          prepNote: 'Keep chilli warm in a slow cooker so friends can scoop bowls whenever they want between clues!',
-          sides: ['Tortilla Chips, Sour Cream & Grated Cheddar', 'Jalapeños & Coriander'],
-          dessert: 'Warm Skillet Cookie with Vanilla Ice Cream',
-          mainIngredientLabel: 'Chilli Pot, Jacket Potatoes & Toppings',
-          gramsPerEater: 280,
-          baseCostPerEaterGbp: 7.5,
-        },
-      ],
-    },
-  },
-];
+const EMPTY_DIETARY: DietaryCounts = {
+  vegetarian: 0,
+  vegan: 0,
+  glutenFree: 0,
+  dairyFree: 0,
+  nutAllergy: 0,
+  halalNoPork: 0,
+};
 
 function formatClock(totalMinutes: number): string {
   const normalized = ((totalMinutes % (24 * 60)) + 24 * 60) % (24 * 60);
@@ -517,6 +129,11 @@ function getMysteryTierForGuests(guests: number): {
   };
 }
 
+function formatPortions(val: number): string {
+  const rounded = Math.max(1, Math.round(val * 2) / 2);
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
 export default function PartyCalculatorClient({ locale = 'en' }: { locale?: string }) {
   const [themeId, setThemeId] = useState<ThemeId>('christmas-nightmare');
   const [diningStyle, setDiningStyle] = useState<DiningStyle>('sit-down');
@@ -524,7 +141,10 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
   const [guests, setGuests] = useState(8);
   const [eatFor, setEatFor] = useState(10);
   const [drunkLevel, setDrunkLevel] = useState(2);
-  const [hasVeggies, setHasVeggies] = useState(true);
+  const [dietary, setDietary] = useState<DietaryCounts>({
+    ...EMPTY_DIETARY,
+    vegetarian: 1,
+  });
   const [startMinutes, setStartMinutes] = useState(19 * 60); // 7:00 PM
   const [currency, setCurrency] = useState<CurrencyKey>('GBP');
   const [budgetTier, setBudgetTier] = useState<BudgetTier>('classic');
@@ -538,7 +158,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
     mocktails: true,
   });
 
-  // Optional custom budget overrides (null = auto-calculated)
+  // Optional custom budget overrides
   const [customFoodOverride, setCustomFoodOverride] = useState<string>('');
   const [customBoozeOverride, setCustomBoozeOverride] = useState<string>('');
   const [customDecorOverride, setCustomDecorOverride] = useState<string>('');
@@ -578,14 +198,146 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
     const delta = clamped - guests;
     setGuests(clamped);
     setEatFor((prev) => Math.max(4, Math.min(36, prev + delta)));
+    // Keep dietary headcounts safely within the new guest total
+    setDietary((prev) => {
+      const nextVeg = Math.min(prev.vegetarian, clamped);
+      const nextVegan = Math.min(prev.vegan, Math.max(0, clamped - nextVeg));
+      return {
+        vegetarian: nextVeg,
+        vegan: nextVegan,
+        glutenFree: Math.min(prev.glutenFree, clamped),
+        dairyFree: Math.min(prev.dairyFree, clamped),
+        nutAllergy: Math.min(prev.nutAllergy, clamped),
+        halalNoPork: Math.min(prev.halalNoPork, clamped),
+      };
+    });
   };
 
+  const updateDietaryCount = (key: keyof DietaryCounts, delta: number) => {
+    setDietary((prev) => {
+      const current = prev[key];
+      let maxAllowed = guests;
+      // Vegetarian & Vegan are mutually exclusive headcounts
+      if (key === 'vegetarian') {
+        maxAllowed = Math.max(0, guests - prev.vegan);
+      } else if (key === 'vegan') {
+        maxAllowed = Math.max(0, guests - prev.vegetarian);
+      }
+      const nextVal = Math.max(0, Math.min(maxAllowed, current + delta));
+      return { ...prev, [key]: nextVal };
+    });
+  };
+
+  // Comprehensive Dietary Portion & Swap Math
+  const appetiteRatio = eatFor / Math.max(1, guests);
+  const vegGuests = dietary.vegetarian;
+  const veganGuests = dietary.vegan;
+  const standardGuests = Math.max(0, guests - vegGuests - veganGuests);
+  const isAllPlantBased = standardGuests === 0 && (vegGuests > 0 || veganGuests > 0);
+  const isAllHalal = dietary.halalNoPork > 0 && dietary.halalNoPork >= standardGuests && standardGuests > 0;
+  const hasAnyDietary = Object.values(dietary).some((c) => c > 0);
+
+  const standardAppetites = standardGuests * appetiteRatio;
+  const vegAppetites = vegGuests * appetiteRatio;
+  const veganAppetites = veganGuests * appetiteRatio;
+
+  const activeDietarySummaryPills = useMemo(() => {
+    return DIETARY_OPTIONS.filter((opt) => dietary[opt.key] > 0).map((opt) => ({
+      ...opt,
+      count: dietary[opt.key],
+    }));
+  }, [dietary]);
+
+  const dietaryPlanCards = useMemo(() => {
+    const cards: Array<{
+      id: string;
+      emoji: string;
+      badge: string;
+      tone: 'emerald' | 'amber' | 'rose' | 'sky' | 'violet';
+      title: string;
+      detail: string;
+    }> = [];
+
+    if (dietary.nutAllergy > 0) {
+      cards.push({
+        id: 'nut',
+        emoji: '🚨',
+        badge: `STRICT NUT-FREE • ${dietary.nutAllergy} ${dietary.nutAllergy === 1 ? 'GUEST' : 'GUESTS'}`,
+        tone: 'rose',
+        title: dish.containsNuts && dish.nutFreeSwap ? dish.nutFreeSwap : 'Keep Entire Table 100% Tree-Nut & Peanut Free',
+        detail:
+          'Check pastry, pesto, stuffing, bakery desserts & nibbles labels carefully. Swap any nut garnishes for toasted pumpkin seeds or herbs.',
+      });
+    }
+
+    if (vegGuests > 0) {
+      cards.push({
+        id: 'veg',
+        emoji: '🥬',
+        badge: `${vegGuests} VEGETARIAN • ~${formatPortions(vegAppetites)} PORTIONS`,
+        tone: 'emerald',
+        title: dish.veggieSwap,
+        detail: `Bake or plate on a dedicated separate tray/board with clean serving tongs so vegetarian guests get a proper centrepiece main.`,
+      });
+    }
+
+    if (veganGuests > 0) {
+      cards.push({
+        id: 'vegan',
+        emoji: '🌱',
+        badge: `${veganGuests} VEGAN • ~${formatPortions(veganAppetites)} PORTIONS`,
+        tone: 'emerald',
+        title: dish.veganSwap,
+        detail: `Roast sides in olive oil (skip butter/honey) and grab a dedicated vegan dessert option for ${veganGuests} ${veganGuests === 1 ? 'guest' : 'guests'}.`,
+      });
+    }
+
+    if (dietary.halalNoPork > 0 && dish.halalSwap) {
+      cards.push({
+        id: 'halal',
+        emoji: '🕌',
+        badge: `${dietary.halalNoPork} HALAL / NO PORK${isAllHalal ? ' (WHOLE TABLE)' : ''}`,
+        tone: 'violet',
+        title: dish.halalSwap,
+        detail: isAllHalal
+          ? 'Making the whole main Halal / pork-free keeps cooking to 1 tray with zero cross-contamination!'
+          : `Prep a separate pork-free & alcohol-free tray for ${dietary.halalNoPork} ${dietary.halalNoPork === 1 ? 'guest' : 'guests'} (or make the entire main Halal to save oven space!).`,
+      });
+    }
+
+    if (dietary.glutenFree > 0) {
+      cards.push({
+        id: 'gf',
+        emoji: '🌾',
+        badge: `${dietary.glutenFree} GLUTEN-FREE`,
+        tone: 'amber',
+        title: dish.gfSwap,
+        detail: `Keep GF bread, crackers & pasta on a clearly labelled separate plate/tray to prevent crumb cross-contact.`,
+      });
+    }
+
+    if (dietary.dairyFree > 0) {
+      cards.push({
+        id: 'df',
+        emoji: '🥛',
+        badge: `${dietary.dairyFree} DAIRY-FREE`,
+        tone: 'sky',
+        title: dish.dfSwap,
+        detail: `Keep butter, grated cheese & pouring cream in separate side bowls so dairy-free guests can dig into every side safely.`,
+      });
+    }
+
+    return cards;
+  }, [dietary, dish, isAllHalal, vegAppetites, vegGuests, veganAppetites, veganGuests]);
+
   // Calculations: Drinks, Food, Ice & Costs
+  const drinkingGuests = drunk.isAlcoholic ? Math.max(0, guests - dietary.halalNoPork) : 0;
   const totalDrinks = Math.ceil(guests * drunk.drinksPerHead);
+  const alcoholicDrinks = Math.ceil(drinkingGuests * drunk.drinksPerHead);
   const iceKg = Math.max(2, Math.ceil((guests * (drunk.isAlcoholic ? 0.55 : 0.35)) / 0.5) * 0.5);
 
   const boozeQuantities = useMemo(() => {
-    if (!drunk.isAlcoholic) {
+    if (!drunk.isAlcoholic || drinkingGuests === 0) {
       return [
         `${Math.ceil(guests * 0.6)} bottles sparkling 0% fizz / elderflower pressé`,
         `${Math.ceil(guests * 0.5)} litres ${theme.cocktailMocktail} base + fresh garnishes`,
@@ -602,55 +354,117 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
     const items: string[] = [];
 
     if (drinkPrefs.wineFizz) {
-      const wineDrinks = Math.ceil((totalDrinks / divisor) * 1.15);
+      const wineDrinks = Math.ceil((alcoholicDrinks / divisor) * 1.15);
       const wineBottles = Math.max(2, Math.ceil(wineDrinks / 5));
-      const fizzBottles = Math.max(1, Math.ceil(guests / 5));
+      const fizzBottles = Math.max(1, Math.ceil(drinkingGuests / 5));
       items.push(
         `${wineBottles} bottles wine (mix of red/white) + ${fizzBottles} bottles prosecco / champagne`
       );
     }
     if (drinkPrefs.cocktail) {
-      const cocktailServings = Math.max(guests, Math.ceil(totalDrinks / divisor));
+      const cocktailServings = Math.max(drinkingGuests, Math.ceil(alcoholicDrinks / divisor));
       const spiritBottles = Math.max(1, Math.ceil((cocktailServings * 50) / 700));
       items.push(
         `${spiritBottles} × 700ml bottle(s) spirit + mixers for "${theme.cocktailName}" (~${cocktailServings} serves)`
       );
     }
     if (drinkPrefs.beerCider) {
-      const beerCount = Math.max(6, Math.ceil(totalDrinks / divisor));
+      const beerCount = Math.max(6, Math.ceil(alcoholicDrinks / divisor));
       items.push(`${beerCount} chilled beers, ciders or seltzers`);
     }
-    if (drinkPrefs.mocktails) {
+    if (drinkPrefs.mocktails || dietary.halalNoPork > 0) {
+      const zeroProofLitres = Math.max(
+        2,
+        Math.ceil(guests * 0.35 + dietary.halalNoPork * 0.75)
+      );
       items.push(
-        `${Math.max(2, Math.ceil(guests * 0.35))} litres zero-proof "${theme.cocktailMocktail}" & sparkling water`
+        `${zeroProofLitres} litres zero-proof "${theme.cocktailMocktail}" & sparkling water${dietary.halalNoPork > 0 ? ` (extra stocked for ${dietary.halalNoPork} non-alcoholic / Halal ${dietary.halalNoPork === 1 ? 'guest' : 'guests'})` : ''}`
       );
     }
     items.push(`${iceKg} kg party ice bags (essential for cocktails & chilling fizz)`);
     if (drunk.lateNightBuffer) {
       items.push(
-        `🚨 Late-Night Hangover Buffer: ${Math.ceil(eatFor / 3)} sourdough loaves + cheddar (for 11 PM toasties) OR 2 emergency freezer pizzas`
+        `🚨 Late-Night Hangover Buffer: ${Math.ceil(eatFor / 3)} sourdough loaves + cheddar${dietary.dairyFree > 0 || veganGuests > 0 ? ' (+ vegan cheese)' : ''}${dietary.glutenFree > 0 ? ' + 1 GF loaf' : ''} OR 2 emergency freezer pizzas`
       );
     }
     return items;
-  }, [drunk, drinkPrefs, guests, eatFor, iceKg, theme, totalDrinks]);
+  }, [alcoholicDrinks, dietary.dairyFree, dietary.glutenFree, dietary.halalNoPork, drinkPrefs, drinkingGuests, drunk, eatFor, guests, iceKg, theme, veganGuests]);
 
   const foodShoppingList = useMemo(() => {
-    const mainKg = ((eatFor * dish.gramsPerEater) / 1000).toFixed(1);
-    const list = [
-      `${mainKg} kg ${dish.mainIngredientLabel} (sized for ${eatFor} hearty appetites)`,
-      ...dish.sides.map((s) => `${s} — portions for ${eatFor}`),
-      `Dessert: ${dish.dessert} (${eatFor} portions)`,
-      `Welcome nibbles (olives, crisps, dips) for arrival drinks`,
-    ];
-    if (hasVeggies) {
-      list.splice(1, 0, `🌱 Veggie / Vegan Main: ${dish.veggieSwap} (separate baking tray)`);
-    }
-    return list;
-  }, [dish, eatFor, hasVeggies]);
+    const list: string[] = [];
 
-  // Cost & Per-Head Split Calculation
-  const autoFoodCost = Math.round(eatFor * dish.baseCostPerEaterGbp * budgetMult * curr.mult);
-  const autoBoozeCost = Math.round(guests * drunk.boozeCostPerHeadGbp * budgetMult * curr.mult);
+    if (standardGuests > 0) {
+      const mainKg = Math.max(0.4, (standardAppetites * dish.gramsPerEater) / 1000).toFixed(1);
+      const mainLabel =
+        isAllHalal && dish.halalSwap
+          ? `${mainKg} kg ${dish.halalSwap} (sized for ${standardGuests} guests • ~${formatPortions(standardAppetites)} appetites)`
+          : `${mainKg} kg ${dish.mainIngredientLabel} (sized for ${standardGuests} standard ${standardGuests === 1 ? 'guest' : 'guests'} • ~${formatPortions(standardAppetites)} appetites)`;
+      list.push(mainLabel);
+    }
+
+    if (vegGuests > 0) {
+      const vegKg = Math.max(0.3, (vegAppetites * 230) / 1000).toFixed(1);
+      list.push(
+        `🥬 Vegetarian Main (${vegGuests} ${vegGuests === 1 ? 'guest' : 'guests'} • ~${formatPortions(vegAppetites)} portions / ~${vegKg} kg): ${dish.veggieSwap}`
+      );
+    }
+
+    if (veganGuests > 0) {
+      const veganKg = Math.max(0.3, (veganAppetites * 230) / 1000).toFixed(1);
+      list.push(
+        `🌱 Vegan Main (${veganGuests} ${veganGuests === 1 ? 'guest' : 'guests'} • ~${formatPortions(veganAppetites)} portions / ~${veganKg} kg): ${dish.veganSwap}`
+      );
+    }
+
+    if (dietary.halalNoPork > 0 && !isAllHalal && dish.halalSwap) {
+      const halalPortions = formatPortions(dietary.halalNoPork * appetiteRatio);
+      list.push(
+        `🕌 Halal / No-Pork Swap (${dietary.halalNoPork} ${dietary.halalNoPork === 1 ? 'guest' : 'guests'} • ~${halalPortions} portions): ${dish.halalSwap}`
+      );
+    }
+
+    if (dietary.glutenFree > 0) {
+      list.push(
+        `🌾 Gluten-Free Supplies (${dietary.glutenFree} ${dietary.glutenFree === 1 ? 'guest' : 'guests'}): ${dish.gfSwap}`
+      );
+    }
+
+    if (dietary.dairyFree > 0) {
+      list.push(
+        `🥛 Dairy-Free Swaps (${dietary.dairyFree} ${dietary.dairyFree === 1 ? 'guest' : 'guests'}): ${dish.dfSwap}`
+      );
+    }
+
+    if (dietary.nutAllergy > 0) {
+      list.push(
+        `🚨 Nut-Free Check (${dietary.nutAllergy} ${dietary.nutAllergy === 1 ? 'guest' : 'guests'}): ${dish.containsNuts && dish.nutFreeSwap ? dish.nutFreeSwap : 'Double-check zero tree nuts / peanuts in nibbles, stuffing & dessert!'}`
+      );
+    }
+
+    dish.sides.forEach((s) => {
+      list.push(`${s} — portions for ${eatFor}`);
+    });
+
+    list.push(
+      `Dessert: ${dish.dessert} (${eatFor} portions${veganGuests > 0 || dietary.dairyFree > 0 ? ` + ${Math.max(veganGuests, dietary.dairyFree)} dairy-free/vegan dessert portions` : ''}${dietary.glutenFree > 0 ? ` + ${dietary.glutenFree} GF portions` : ''})`
+    );
+    list.push(
+      `Welcome nibbles (olives, kettle crisps, dips${dietary.nutAllergy > 0 ? ' — strictly NO mixed nuts!' : ', spiced nuts'}) for arrival drinks`
+    );
+
+    return list;
+  }, [appetiteRatio, dietary, dish, eatFor, isAllHalal, standardAppetites, standardGuests, vegAppetites, vegGuests, veganAppetites, veganGuests]);
+
+  // Cost & Per-Head Split Calculation (slight bump when running multiple specialty allergen swaps)
+  const specialtyAddonGbp =
+    (dietary.glutenFree > 0 ? dietary.glutenFree * 1.5 : 0) +
+    (dietary.dairyFree > 0 ? dietary.dairyFree * 1.0 : 0) +
+    (veganGuests > 0 && standardGuests > 0 ? 4.5 : 0);
+
+  const autoFoodCost = Math.round((eatFor * dish.baseCostPerEaterGbp + specialtyAddonGbp) * budgetMult * curr.mult);
+  const autoBoozeCost = Math.round(
+    (drinkingGuests * drunk.boozeCostPerHeadGbp + (guests - drinkingGuests) * 4.5) * budgetMult * curr.mult
+  );
   const autoDecorCost = Math.round((budgetTier === 'budget' ? 12 : budgetTier === 'classic' ? 20 : 38) * curr.mult);
   const mysteryCost = Math.round(mysteryTier.priceGbp * curr.mult);
 
@@ -667,8 +481,22 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
   const timelineSteps = useMemo(() => {
     const doorsOpen = startMinutes;
     const mainsServed = theme.isNye ? doorsOpen + 65 : doorsOpen + 75;
-    const hostGetReadyStart = doorsOpen - 35; // 35-min strictly protected Host Get-Ready & Costume window
-    const panicBufferStart = hostGetReadyStart - 45; // 45-min Panic-Proof Buffer & Unexpected Errands window
+    const hostGetReadyStart = doorsOpen - 35;
+    const panicBufferStart = hostGetReadyStart - 45;
+
+    const primaryDishTitle = isAllPlantBased
+      ? veganGuests > 0 && vegGuests === 0
+        ? dish.veganSwap
+        : dish.veggieSwap
+      : isAllHalal && dish.halalSwap
+        ? dish.halalSwap
+        : dish.name;
+
+    const dietaryPrepNotes: string[] = [];
+    if (vegGuests > 0 && !isAllPlantBased) dietaryPrepNotes.push(`separate veggie tray (${dish.veggieSwap}) for ${vegGuests}`);
+    if (veganGuests > 0 && !(isAllPlantBased && vegGuests === 0)) dietaryPrepNotes.push(`separate vegan tray (${dish.veganSwap}) for ${veganGuests}`);
+    if (dietary.glutenFree > 0) dietaryPrepNotes.push(`keep ${dietary.glutenFree} GF portion(s) on a clean labelled tray`);
+    if (dietary.nutAllergy > 0) dietaryPrepNotes.push(`STRICT NUT-FREE check on all trays & utensils`);
 
     const steps: Array<{
       sortMin: number;
@@ -683,8 +511,8 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
         timeLabel: 'Day Before',
         phase: 'prep',
         emoji: '📱',
-        title: `Generate ${theme.mysteryTitle} & Chill Drinks`,
-        detail: `Create your custom Back Pocket Mystery (~20 mins), send 1-click digital character invites to all ${guests} guests, and chill white wine/prosecco overnight.`,
+        title: `Generate ${theme.mysteryTitle} & Confirm Dietaries`,
+        detail: `Create your custom Back Pocket Mystery (~20 mins), send 1-click digital character invites to all ${guests} guests, chill drinks overnight${hasAnyDietary ? `, and double-check labels for your ${activeDietarySummaryPills.map((p) => `${p.count} ${p.shortLabel}`).join(', ')} guest(s)` : ''}.`,
       },
       {
         sortMin: panicBufferStart - 75,
@@ -696,7 +524,6 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
       },
     ];
 
-    // Add oven / cooking milestones if dish needs cooking
     if (dish.cookMins > 0) {
       const ovenInMin = mainsServed - dish.cookMins - dish.restMins;
       const sidesInMin = mainsServed - 45;
@@ -707,8 +534,8 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
         timeLabel: formatClock(ovenInMin),
         phase: 'oven',
         emoji: '🔥',
-        title: `Start Main: ${dish.name} (${dish.ovenTemp})`,
-        detail: `${dish.prepNote}.${hasVeggies ? ` Prep veggie tray (${dish.veggieSwap}) alongside.` : ''}`,
+        title: `Start Main: ${primaryDishTitle} (${dish.ovenTemp})`,
+        detail: `${dish.prepNote}.${dietaryPrepNotes.length > 0 ? ` Dietary prep: ${dietaryPrepNotes.join('; ')}.` : ''}`,
       });
 
       if (dish.cookMins >= 60) {
@@ -717,8 +544,8 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
           timeLabel: formatClock(sidesInMin),
           phase: 'oven',
           emoji: '🥔',
-          title: 'Sides Go In & Cocktail Pitcher Prepped',
-          detail: `Pop ${dish.sides[0]} in the oven, mix a welcome batch of ${drunk.isAlcoholic ? theme.cocktailName : theme.cocktailMocktail}, and plate arrival nibbles.`,
+          title: 'Sides Go In & Welcome Pitcher Prepped',
+          detail: `Pop ${dish.sides[0]} in the oven${dietary.dairyFree > 0 || veganGuests > 0 ? ' (use olive oil so DF/Vegan guests can eat freely!)' : ''}, mix a welcome batch of ${drunk.isAlcoholic ? theme.cocktailName : theme.cocktailMocktail}, and plate arrival nibbles.`,
         });
       }
 
@@ -728,7 +555,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
           timeLabel: formatClock(outToRestMin),
           phase: 'oven',
           emoji: '♨️',
-          title: `Take ${dish.name} Out to Rest`,
+          title: `Take ${primaryDishTitle} Out to Rest`,
           detail: `Tent loosely with foil for ${dish.restMins} mins so it stays juicy while you welcome guests—zero oven stress!`,
         });
       }
@@ -738,12 +565,11 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
         timeLabel: formatClock(panicBufferStart - 30),
         phase: 'prep',
         emoji: '🥂',
-        title: 'Unbox Platters & Chill Welcome Bar',
-        detail: `Plate nibbles, fill ice buckets (${iceKg} kg ice), and confirm any delivery ETAs.`,
+        title: 'Unbox Platters, Label Dietaries & Chill Bar',
+        detail: `Plate nibbles, add cute toothpicks/labels for ${hasAnyDietary ? activeDietarySummaryPills.map((p) => `${p.count} ${p.shortLabel}`).join(', ') : 'each platter'}, fill ice buckets (${iceKg} kg ice), and confirm any delivery ETAs.`,
       });
     }
 
-    // Explicit Panic-Proof Buffer + Errands Window AND Host Get-Ready Window
     steps.push({
       sortMin: panicBufferStart,
       timeLabel: `${formatClock(panicBufferStart)} – ${formatClock(hostGetReadyStart)}`,
@@ -764,7 +590,6 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
         'NO NEW COOKING ALLOWED. Get dressed in your suspect costume, dim the lights, light the candles, and pour yourself a welcome drink before the doorbell rings.',
     });
 
-    // Live Party & Mystery Rounds
     const round1Start = doorsOpen + 30;
     const round2Start = mainsServed + 45;
     const finalVoteStart = theme.isNye ? 23 * 60 + 20 : round2Start + 50;
@@ -777,7 +602,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
         phase: 'party',
         emoji: '🚪',
         title: 'Doors Open — Welcome Drinks & 6-Digit PIN Join',
-        detail: `Serve ${drunk.isAlcoholic ? theme.cocktailName : theme.cocktailMocktail} & nibbles. Guests scan the QR / enter the 6-digit Game PIN on their phones to view custom portraits & dossiers.`,
+        detail: `Serve ${drunk.isAlcoholic ? theme.cocktailName : theme.cocktailMocktail}${dietary.halalNoPork > 0 && drunk.isAlcoholic ? ` + 0% ${theme.cocktailMocktail}` : ''} & nibbles. Guests scan the QR / enter the 6-digit Game PIN on their phones to view custom portraits & dossiers.`,
       },
       {
         sortMin: round1Start,
@@ -792,8 +617,8 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
         timeLabel: formatClock(mainsServed),
         phase: 'party',
         emoji: '🍽️',
-        title: `Serve Mains: ${dish.name}`,
-        detail: `Bring out ${dish.name}${hasVeggies ? ` & ${dish.veggieSwap}` : ''} with ${dish.sides.join(', ')}. Let theories fly across the dinner table!`,
+        title: `Serve Mains: ${primaryDishTitle}`,
+        detail: `Bring out ${primaryDishTitle}${vegGuests > 0 && !isAllPlantBased ? ` + ${dish.veggieSwap} (${vegGuests} veg)` : ''}${veganGuests > 0 && !(isAllPlantBased && vegGuests === 0) ? ` + ${dish.veganSwap} (${veganGuests} vegan)` : ''} with ${dish.sides.join(', ')}. Let theories fly across the table!`,
       },
       {
         sortMin: round2Start,
@@ -838,13 +663,22 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
     }
 
     return steps.sort((a, b) => a.sortMin - b.sortMin);
-  }, [dish, drunk, guests, hasVeggies, iceKg, startMinutes, theme]);
+  }, [activeDietarySummaryPills, dietary, dish, drunk, guests, hasAnyDietary, iceKg, isAllHalal, isAllPlantBased, startMinutes, theme, vegGuests, veganGuests]);
 
   const paybackMessage = useMemo(() => {
-    const menuLabel = hasVeggies ? `${dish.name} (+ ${dish.veggieSwap})` : dish.name;
+    const primaryLabel = isAllPlantBased
+      ? veganGuests > 0 && vegGuests === 0
+        ? dish.veganSwap
+        : dish.veggieSwap
+      : isAllHalal && dish.halalSwap
+        ? dish.halalSwap
+        : dish.name;
+    const dietaryLine = hasAnyDietary
+      ? `\n🥗 Dietaries covered: ${activeDietarySummaryPills.map((p) => `${p.count} ${p.label}`).join(', ')}`
+      : '';
     const drinkLabel = drunk.isAlcoholic ? theme.cocktailName : theme.cocktailMocktail;
-    return `Hey squad! ${theme.emoji}🔪 Here’s the game plan for our ${theme.label} murder mystery night:\n\n🍽️ Menu: ${menuLabel}\n🥂 Signature Drink: ${drinkLabel}\n⏰ Arrive at: ${formatClock(startMinutes)}\n💷 Cost Split: ${curr.symbol}${perHeadCost.toFixed(2)} each for food, drinks, decor${hostCoversMystery ? ' (I’ve covered the murder mystery pack!)' : ' & the custom murder mystery pack'} — ${curr.payApps} whenever you can!\n\nPlanned with Back Pocket Mysteries: https://backpocketmysteries.com/${locale}/tools/party-timeline-calculator`;
-  }, [curr, dish, drunk, hasVeggies, hostCoversMystery, locale, perHeadCost, startMinutes, theme]);
+    return `Hey squad! ${theme.emoji}🔪 Here’s the game plan for our ${theme.label} murder mystery night:\n\n🍽️ Menu: ${primaryLabel}${dietaryLine}\n🥂 Signature Drink: ${drinkLabel}\n⏰ Arrive at: ${formatClock(startMinutes)}\n💷 Cost Split: ${curr.symbol}${perHeadCost.toFixed(2)} each for food, drinks, decor${hostCoversMystery ? ' (I’ve covered the murder mystery pack!)' : ' & the custom murder mystery pack'} — ${curr.payApps} whenever you can!\n\nPlanned with Back Pocket Mysteries: https://backpocketmysteries.com/${locale}/tools/party-timeline-calculator`;
+  }, [activeDietarySummaryPills, curr, dish, drunk, hasAnyDietary, hostCoversMystery, isAllHalal, isAllPlantBased, locale, perHeadCost, startMinutes, theme, vegGuests, veganGuests]);
 
   const handleCopyPayback = async () => {
     try {
@@ -881,10 +715,15 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
       .map((item) => `<li style="margin-bottom:5px;">${item}</li>`)
       .join('');
 
+    const dietaryHtml = hasAnyDietary
+      ? `<p style="margin:0 0 14px 0;color:#047857;font-size:13px;font-weight:700;">🥗 Dietaries Planned: ${activeDietarySummaryPills.map((p) => `${p.count} ${p.label}`).join(' • ')}</p>`
+      : '';
+
     const summaryHtml = `
-      <p style="margin:0 0 14px 0;color:#334155;font-size:14px;line-height:1.6;">
-        Here is your custom <strong>${theme.label}</strong> host run-sheet for <strong>${guests} guests</strong> (eating like <strong>${eatFor}</strong> • <strong>${drunk.label}</strong>).
+      <p style="margin:0 0 10px 0;color:#334155;font-size:14px;line-height:1.6;">
+        Here is your custom <strong>${theme.label}</strong> host run-sheet for <strong>${guests} guests</strong> (eating like <strong>${eatFor}</strong> • <strong>${drunk.label}</strong> • Menu: <strong>${dish.name}</strong>).
       </p>
+      ${dietaryHtml}
       <div style="background:#141115;color:#ffffff;border-radius:12px;padding:16px 20px;margin-bottom:18px;">
         <p style="margin:0 0 4px 0;color:#fe04c6;font-size:10px;font-weight:800;letter-spacing:1.8px;text-transform:uppercase;">COST SPLIT SUMMARY</p>
         <p style="margin:0;font-size:22px;font-weight:900;">${curr.symbol}${perHeadCost.toFixed(2)} per person <span style="font-size:13px;font-weight:600;color:#a1a1aa;">(Total: ${curr.symbol}${totalPartyCost.toFixed(0)} • Food ${curr.symbol}${foodCost} + Drinks ${curr.symbol}${boozeCost} + Decor ${curr.symbol}${decorCost} + Mystery ${curr.symbol}${mysteryCost})</span></p>
@@ -923,7 +762,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
       {/* ===================================================================== */}
       {/* INTERACTIVE CONTROL DECK                                              */}
       {/* ===================================================================== */}
-      <div className="bg-[#120914] text-white rounded-[2rem] border-2 border-white/15 p-5 sm:p-8 shadow-2xl space-y-7 print:hidden">
+      <div className="bg-[#120914] text-white rounded-[2rem] border-2 border-white/15 p-5 sm:p-8 shadow-2xl space-y-6 print:hidden">
         {/* Top Row: Currency + Theme Selector */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -980,7 +819,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
           </div>
         </div>
 
-        {/* Row 2: Guests vs "Typically We Eat For" + Start Time + Dining Style */}
+        {/* Row 2: Guests vs "Typically We Eat For" + Food Effort & Start Time */}
         <div className="grid lg:grid-cols-12 gap-5">
           {/* Appetite Multiplier Card */}
           <div className="lg:col-span-6 bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
@@ -1048,17 +887,17 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
             </p>
           </div>
 
-          {/* Dining Style, Start Time & Veggies */}
+          {/* Food Effort & Start Time */}
           <div className="lg:col-span-6 bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
             <span className="text-[11px] font-black uppercase tracking-[0.18em] text-brand-pink block">
-              3. Food Effort, Start Time &amp; Dietary
+              3. Food Effort &amp; Arrival Time
             </span>
 
             <div className="grid grid-cols-3 gap-2">
               {[
-                { id: 'sit-down' as const, emoji: '🍖', label: 'Oven Feast' },
-                { id: 'grazing' as const, emoji: '🧀', label: 'Grazing Board' },
-                { id: 'lazy-host' as const, emoji: '🍕', label: 'Lazy / One-Pot' },
+                { id: 'sit-down' as const, emoji: '🍖', label: 'Oven Feast', sub: '3 showstoppers' },
+                { id: 'grazing' as const, emoji: '🧀', label: 'Grazing Board', sub: '3 chic spreads' },
+                { id: 'lazy-host' as const, emoji: '🍕', label: 'Lazy / One-Pot', sub: '3 low-effort hits' },
               ].map((opt) => (
                 <button
                   key={opt.id}
@@ -1069,17 +908,20 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
                   }}
                   className={`py-2.5 px-2 rounded-xl border text-center transition-all cursor-pointer ${
                     diningStyle === opt.id
-                      ? 'bg-brand-pink text-white border-brand-pink font-black'
+                      ? 'bg-brand-pink text-white border-brand-pink font-black shadow-lg shadow-brand-pink/25'
                       : 'bg-black/30 text-white/75 border-white/10 hover:border-white/30 font-bold'
                   }`}
                 >
                   <span className="block text-lg">{opt.emoji}</span>
-                  <span className="text-[11px] uppercase tracking-wider">{opt.label}</span>
+                  <span className="text-[11px] uppercase tracking-wider block">{opt.label}</span>
+                  <span className={`text-[9px] font-medium block mt-0.5 ${diningStyle === opt.id ? 'text-white/90' : 'text-white/45'}`}>
+                    {opt.sub}
+                  </span>
                 </button>
               ))}
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3 items-center">
+            <div className="grid sm:grid-cols-2 gap-3 items-end">
               <div>
                 <label className="block text-[10px] font-black uppercase tracking-widest text-white/60 mb-1.5">
                   🚪 Guests Arrive At
@@ -1103,26 +945,121 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
                 />
               </div>
 
-              <label className="flex items-center gap-3 p-3 rounded-xl bg-black/40 border border-white/10 cursor-pointer mt-4 sm:mt-5">
-                <input
-                  type="checkbox"
-                  checked={hasVeggies}
-                  onChange={(e) => setHasVeggies(e.target.checked)}
-                  className="w-4 h-4 accent-[#fe04c6]"
-                />
-                <span className="text-xs font-bold text-white">
-                  🌱 Include Veggie / Vegan Main
-                </span>
-              </label>
+              <div className="p-2.5 rounded-xl bg-black/40 border border-white/10 text-[11px] text-white/70 font-medium leading-snug">
+                🍽️ Below, pick from <strong className="text-white">3 tailored {theme.label} menus</strong> — timings, trays &amp; budget update live!
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Row 3: "How Drunk Do Y'all Wanna Get?" Booze Dial */}
+        {/* Row 3: Comprehensive Guest-by-Guest Dietary Breakdown */}
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-black uppercase tracking-[0.18em] text-brand-pink block">
+                4. Guest Dietary &amp; Allergy Breakdown (Headcount)
+              </span>
+              <p className="text-[11px] text-white/60 font-medium mt-0.5">
+                Tell us how many of your {guests} guests need each option — we&apos;ll scale separate trays, swaps, allergen alerts &amp; portions automatically.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-1 rounded-full bg-black/45 border border-white/15 text-[10px] font-black uppercase tracking-wider text-white/80">
+                {standardGuests} Standard
+                {activeDietarySummaryPills.length > 0
+                  ? ` • ${activeDietarySummaryPills.map((p) => `${p.count} ${p.shortLabel}`).join(' • ')}`
+                  : ' • No Restrictions'}
+              </span>
+              {hasAnyDietary && (
+                <button
+                  type="button"
+                  onClick={() => setDietary(EMPTY_DIETARY)}
+                  className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-black uppercase tracking-wider text-white/75 cursor-pointer"
+                >
+                  Clear All
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {DIETARY_OPTIONS.map((opt) => {
+              const count = dietary[opt.key];
+              const active = count > 0;
+              const maxAllowed =
+                opt.key === 'vegetarian'
+                  ? Math.max(0, guests - dietary.vegan)
+                  : opt.key === 'vegan'
+                    ? Math.max(0, guests - dietary.vegetarian)
+                    : guests;
+              const isAlert = opt.key === 'nutAllergy' && active;
+
+              return (
+                <div
+                  key={opt.key}
+                  className={`rounded-xl p-3 border transition-all flex flex-col justify-between gap-2.5 ${
+                    isAlert
+                      ? 'bg-rose-500/20 border-rose-400/70 shadow-[0_0_18px_rgba(244,63,94,0.2)]'
+                      : active
+                        ? 'bg-brand-pink/15 border-brand-pink/60'
+                        : 'bg-black/35 border-white/10'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-base">{opt.emoji}</span>
+                      {active && (
+                        <span
+                          className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${
+                            isAlert ? 'bg-rose-500 text-white' : 'bg-brand-pink text-white'
+                          }`}
+                        >
+                          {count}/{guests}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] font-black text-white leading-tight mt-1">
+                      {opt.label}
+                    </p>
+                    <p className="text-[9px] text-white/50 font-medium leading-tight mt-0.5">
+                      {opt.hint}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1.5 bg-black/45 rounded-lg p-1 border border-white/10">
+                    <button
+                      type="button"
+                      disabled={count <= 0}
+                      onClick={() => updateDietaryCount(opt.key, -1)}
+                      aria-label={`Decrease ${opt.label} guests`}
+                      className="w-7 h-7 rounded-md bg-white/10 hover:bg-brand-pink disabled:opacity-25 disabled:hover:bg-white/10 text-white font-black text-sm cursor-pointer transition-colors"
+                    >
+                      −
+                    </button>
+                    <span className={`text-sm font-black ${active ? 'text-white' : 'text-white/40'}`}>
+                      {count}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={count >= maxAllowed}
+                      onClick={() => updateDietaryCount(opt.key, 1)}
+                      aria-label={`Increase ${opt.label} guests`}
+                      className="w-7 h-7 rounded-md bg-white/10 hover:bg-brand-pink disabled:opacity-25 disabled:hover:bg-white/10 text-white font-black text-sm cursor-pointer transition-colors"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Row 4: "How Drunk Do Y'all Wanna Get?" Booze Dial */}
         <div className="bg-white/5 border border-white/10 rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-black uppercase tracking-[0.18em] text-brand-pink">
-              4. How Drunk Do Y&apos;all Wanna Get? 🍸
+              5. How Drunk Do Y&apos;all Wanna Get? 🍸
             </span>
             <span className="text-xs font-bold text-white/70">
               {drunk.emoji} {drunk.label} — {drunk.sub}
@@ -1188,66 +1125,173 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
       </div>
 
       {/* ===================================================================== */}
-      {/* LIVE OUTPUT DASHBOARD: MENU + COST SPLIT + TIMELINE + SHOPPING LIST   */}
+      {/* LIVE OUTPUT DASHBOARD: 3 MENU OPTIONS + TIMELINE + COST + SHOPPING    */}
       {/* ===================================================================== */}
       <div className="grid lg:grid-cols-12 gap-6 items-start">
-        {/* LEFT 7 COLUMNS: Theme Menu Card + Backward-Engineered Buffer Timeline */}
+        {/* LEFT 7 COLUMNS: 3 Curated Menu Picker + Dietary Plan + Buffer Timeline */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Matched Menu Card */}
-          <div className="bg-white rounded-3xl border-2 border-slate-100 p-6 sm:p-7 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+          {/* 3-Option Theme Menu Picker + Active Dish Details */}
+          <div className="bg-white rounded-3xl border-2 border-slate-100 p-6 sm:p-7 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-pink/10 text-brand-pink text-[10px] font-black uppercase tracking-widest">
-                  {theme.emoji} Matched To {theme.label}
+                  {theme.emoji} 3 Matched Menu Ideas • {theme.label}
                 </span>
-                <h2 className="text-2xl sm:text-3xl font-black text-brand-dark uppercase tracking-tight mt-2 leading-tight">
-                  {dish.name}
+                <h2 className="text-xl sm:text-2xl font-black text-brand-dark uppercase tracking-tight mt-2 leading-tight">
+                  Pick Your Favourite Main Menu
                 </h2>
-                {hasVeggies && (
-                  <p className="text-xs font-bold text-emerald-700 mt-1">
-                    🌱 Veggie / Vegan Main: {dish.veggieSwap}
-                  </p>
-                )}
               </div>
-
-              {availableDishes.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setDishIdx((i) => i + 1)}
-                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-brand-dark hover:text-white text-brand-dark text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer print:hidden"
-                >
-                  ↻ Swap Main Dish
-                </button>
-              )}
+              <span className="text-[11px] font-bold text-slate-400">
+                Tap an option to update oven times &amp; budget
+              </span>
             </div>
 
-            <div className="grid sm:grid-cols-3 gap-3 pt-1">
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+            {/* 3 Clickable Menu Option Cards */}
+            <div className="grid sm:grid-cols-3 gap-3 print:hidden">
+              {availableDishes.map((optDish, idx) => {
+                const isSelected = idx === dishIdx % availableDishes.length;
+                const estHead = Math.round(optDish.baseCostPerEaterGbp * budgetMult * curr.mult);
+                return (
+                  <button
+                    key={optDish.id}
+                    type="button"
+                    onClick={() => {
+                      setDishIdx(idx);
+                      setCustomFoodOverride('');
+                    }}
+                    className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                      isSelected
+                        ? 'bg-[#120914] text-white border-brand-pink shadow-lg shadow-brand-pink/15'
+                        : 'bg-slate-50/80 text-brand-dark border-slate-200/80 hover:border-brand-pink/50 hover:bg-white'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                            isSelected
+                              ? 'bg-brand-pink text-white'
+                              : 'bg-white text-brand-pink border border-brand-pink/20'
+                          }`}
+                        >
+                          Option {idx + 1} · {optDish.badge}
+                        </span>
+                        {isSelected && <span className="text-xs font-black text-brand-pink">✓</span>}
+                      </div>
+                      <p className="text-xs font-black leading-snug">
+                        {optDish.name}
+                      </p>
+                    </div>
+                    <div
+                      className={`flex items-center justify-between text-[10px] font-bold pt-2 border-t ${
+                        isSelected ? 'border-white/15 text-white/75' : 'border-slate-200 text-slate-500'
+                      }`}
+                    >
+                      <span>{optDish.cookMins > 0 ? `🔥 ${optDish.cookMins}m cook` : '✨ Zero oven'}</span>
+                      <span>
+                        ~{curr.symbol}
+                        {estHead}/eater
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Selected Main Dish Breakdown */}
+            <div className="pt-2 border-t border-slate-100 space-y-4">
+              <div>
                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                  Sides
+                  Selected Centrepiece {isAllPlantBased ? '(100% Plant-Based Mode)' : isAllHalal ? '(Halal / Pork-Free Mode)' : ''}
                 </p>
-                <p className="text-xs font-bold text-slate-800 mt-1 leading-relaxed">
-                  {dish.sides.join(' • ')}
+                <h3 className="text-2xl font-black text-brand-dark uppercase tracking-tight mt-0.5 leading-tight">
+                  {isAllPlantBased
+                    ? veganGuests > 0 && vegGuests === 0
+                      ? dish.veganSwap
+                      : dish.veggieSwap
+                    : isAllHalal && dish.halalSwap
+                      ? dish.halalSwap
+                      : dish.name}
+                </h3>
+                <p className="text-xs text-slate-500 font-semibold mt-1">
+                  {dish.ovenTemp} {dish.cookMins > 0 ? `• ${dish.cookMins} mins cook` : ''}
+                  {dish.restMins > 0 ? ` • ${dish.restMins} mins rest` : ''} • {dish.prepNote}
                 </p>
               </div>
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                  Dessert
-                </p>
-                <p className="text-xs font-bold text-slate-800 mt-1 leading-relaxed">
-                  {dish.dessert}
-                </p>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-pink-50/70 border border-pink-100">
-                <p className="text-[10px] font-black uppercase tracking-widest text-brand-pink">
-                  Signature Drink
-                </p>
-                <p className="text-xs font-black text-brand-dark mt-1 leading-snug">
-                  {drunk.isAlcoholic ? theme.cocktailName : theme.cocktailMocktail}
-                </p>
-                <p className="text-[10px] text-slate-500 font-medium mt-0.5">
-                  {theme.cocktailIngredients}
-                </p>
+
+              {/* Comprehensive Dietary Accommodation Cards */}
+              {dietaryPlanCards.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand-pink">
+                    🥗 Tailored Dietary &amp; Allergy Plan ({activeDietarySummaryPills.map((p) => `${p.count} ${p.shortLabel}`).join(' • ')})
+                  </p>
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    {dietaryPlanCards.map((card) => {
+                      const toneCls =
+                        card.tone === 'rose'
+                          ? 'bg-rose-50 border-rose-300 text-rose-950'
+                          : card.tone === 'emerald'
+                            ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
+                            : card.tone === 'amber'
+                              ? 'bg-amber-50/80 border-amber-200 text-amber-950'
+                              : card.tone === 'violet'
+                                ? 'bg-violet-50/80 border-violet-200 text-violet-950'
+                                : 'bg-sky-50/80 border-sky-200 text-sky-950';
+                      const badgeCls =
+                        card.tone === 'rose'
+                          ? 'text-rose-700'
+                          : card.tone === 'emerald'
+                            ? 'text-emerald-700'
+                            : card.tone === 'amber'
+                              ? 'text-amber-800'
+                              : card.tone === 'violet'
+                                ? 'text-violet-700'
+                                : 'text-sky-700';
+
+                      return (
+                        <div key={card.id} className={`p-3.5 rounded-2xl border space-y-1 ${toneCls}`}>
+                          <p className={`text-[9px] font-black uppercase tracking-widest ${badgeCls}`}>
+                            {card.emoji} {card.badge}
+                          </p>
+                          <p className="text-xs font-black leading-snug">{card.title}</p>
+                          <p className="text-[11px] opacity-80 font-medium leading-relaxed">
+                            {card.detail}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid sm:grid-cols-3 gap-3 pt-1">
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                    Sides
+                  </p>
+                  <p className="text-xs font-bold text-slate-800 mt-1 leading-relaxed">
+                    {dish.sides.join(' • ')}
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                    Dessert
+                  </p>
+                  <p className="text-xs font-bold text-slate-800 mt-1 leading-relaxed">
+                    {dish.dessert}
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-pink-50/70 border border-pink-100">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-brand-pink">
+                    Signature Drink
+                  </p>
+                  <p className="text-xs font-black text-brand-dark mt-1 leading-snug">
+                    {drunk.isAlcoholic ? theme.cocktailName : theme.cocktailMocktail}
+                  </p>
+                  <p className="text-[10px] text-slate-500 font-medium mt-0.5">
+                    {theme.cocktailIngredients}
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -1372,7 +1416,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
             <div className="space-y-2.5 text-sm">
               <div className="flex items-center justify-between gap-2 bg-white/5 rounded-xl px-3.5 py-2.5 border border-white/10">
                 <span className="font-bold text-white/85 text-xs">
-                  🍽️ Food (scaled for {eatFor})
+                  🍽️ Food (scaled for {eatFor}{hasAnyDietary ? ' + dietaries' : ''})
                 </span>
                 <div className="flex items-center gap-1">
                   <span className="text-xs font-black text-white/60">{curr.symbol}</span>
@@ -1493,19 +1537,22 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
             <div className="space-y-4">
               <div>
                 <p className="text-[11px] font-black uppercase tracking-widest text-slate-400 mb-2">
-                  Food (Sized for {eatFor})
+                  Food &amp; Dietary Trays (Sized for {eatFor})
                 </p>
                 <div className="space-y-2">
                   {foodShoppingList.map((item) => {
                     const key = `food:${item}`;
                     const checked = Boolean(checkedItems[key]);
+                    const isUrgent = item.startsWith('🚨');
                     return (
                       <label
                         key={key}
                         className={`flex items-start gap-2.5 text-xs font-bold p-2.5 rounded-xl border cursor-pointer transition-all ${
                           checked
                             ? 'bg-emerald-50/70 border-emerald-200 text-slate-400 line-through'
-                            : 'bg-slate-50 border-slate-100 text-slate-800 hover:border-slate-300'
+                            : isUrgent
+                              ? 'bg-rose-50 border-rose-300 text-rose-900'
+                              : 'bg-slate-50 border-slate-100 text-slate-800 hover:border-slate-300'
                         }`}
                       >
                         <input
@@ -1593,7 +1640,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
                 📧 Email Me This Run-Sheet &amp; Shopping List
               </h3>
               <p className="text-xs text-slate-600 font-medium mt-1 leading-relaxed">
-                Keep your exact oven timings, 45-min errand buffer, booze list, and {curr.symbol}
+                Keep your exact oven timings, 45-min errand buffer, dietary swaps, booze list, and {curr.symbol}
                 {perHeadCost.toFixed(2)}/head cost split right in your inbox for party day.
               </p>
             </div>
