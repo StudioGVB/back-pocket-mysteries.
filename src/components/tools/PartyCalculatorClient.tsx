@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { sendFreeToolPlanEmailAction } from '@/app/actions/marketing';
 import ThemedSelect from '@/components/ui/ThemedSelect';
@@ -149,6 +149,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
   const [currency, setCurrency] = useState<CurrencyKey>('GBP');
   const [budgetTier, setBudgetTier] = useState<BudgetTier>('classic');
   const [hostCoversMystery, setHostCoversMystery] = useState(false);
+  const [guestsByob, setGuestsByob] = useState(false);
 
   // Drink preference toggles
   const [drinkPrefs, setDrinkPrefs] = useState({
@@ -163,9 +164,11 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
   const [customBoozeOverride, setCustomBoozeOverride] = useState<string>('');
   const [customDecorOverride, setCustomDecorOverride] = useState<string>('');
 
-  // Checked shopping items
+  // Checked shopping items & clipboard feedback
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
   const [copiedSplit, setCopiedSplit] = useState(false);
+  const [copiedShopping, setCopiedShopping] = useState(false);
+  const [copiedPlanLink, setCopiedPlanLink] = useState(false);
 
   // Email Lead Magnet state
   const [leadEmail, setLeadEmail] = useState('');
@@ -173,6 +176,61 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
   const [leadSubmitting, setLeadSubmitting] = useState(false);
   const [leadSent, setLeadSent] = useState(false);
   const [leadError, setLeadError] = useState('');
+
+  // Hydrate shared Co-Host Plan URL params on mount
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.size === 0) return;
+
+    const t = params.get('t') as ThemeId | null;
+    if (t && PARTY_THEMES.some((p) => p.id === t)) setThemeId(t);
+
+    const s = params.get('s') as DiningStyle | null;
+    if (s === 'sit-down' || s === 'grazing' || s === 'lazy-host') setDiningStyle(s);
+
+    const d = Number(params.get('d'));
+    if (!isNaN(d) && d >= 0 && d <= 2) setDishIdx(d);
+
+    const g = Number(params.get('g'));
+    const validGuests = !isNaN(g) && g >= 4 && g <= 24 ? g : null;
+    if (validGuests !== null) setGuests(validGuests);
+
+    const e = Number(params.get('e'));
+    if (!isNaN(e) && e >= 4 && e <= 36) setEatFor(e);
+
+    const b = Number(params.get('b'));
+    if (!isNaN(b) && b >= 0 && b <= 4) setDrunkLevel(b);
+
+    const m = Number(params.get('m'));
+    if (!isNaN(m) && m >= 17 * 60 && m <= 21 * 60) setStartMinutes(m);
+
+    const c = params.get('c') as CurrencyKey | null;
+    if (c && CURRENCY_META[c]) setCurrency(c);
+
+    const bt = params.get('bt') as BudgetTier | null;
+    if (bt && BUDGET_MULTIPLIERS[bt]) setBudgetTier(bt);
+
+    if (params.get('byob') === '1') setGuestsByob(true);
+    if (params.get('hm') === '1') setHostCoversMystery(true);
+
+    const diet = params.get('diet');
+    if (diet) {
+      const parts = diet.split(',').map((n) => Math.max(0, parseInt(n, 10) || 0));
+      if (parts.length === 6) {
+        const cap = validGuests ?? 8;
+        const veg = Math.min(parts[0], cap);
+        const vegan = Math.min(parts[1], Math.max(0, cap - veg));
+        setDietary({
+          vegetarian: veg,
+          vegan,
+          glutenFree: Math.min(parts[2], cap),
+          dairyFree: Math.min(parts[3], cap),
+          nutAllergy: Math.min(parts[4], cap),
+          halalNoPork: Math.min(parts[5], cap),
+        });
+      }
+    }
+  }, []);
 
   const theme = useMemo(
     () => PARTY_THEMES.find((t) => t.id === themeId) || PARTY_THEMES[0],
@@ -472,8 +530,11 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
   const boozeCost = customBoozeOverride !== '' && !isNaN(Number(customBoozeOverride)) ? Math.max(0, Number(customBoozeOverride)) : autoBoozeCost;
   const decorCost = customDecorOverride !== '' && !isNaN(Number(customDecorOverride)) ? Math.max(0, Number(customDecorOverride)) : autoDecorCost;
 
-  const totalPartyCost = foodCost + boozeCost + decorCost + mysteryCost;
-  const splittableTotal = hostCoversMystery ? foodCost + boozeCost + decorCost : totalPartyCost;
+  const effectiveBoozeCost = guestsByob ? 0 : boozeCost;
+  const totalPartyCost = foodCost + effectiveBoozeCost + decorCost + mysteryCost;
+  const splittableTotal = hostCoversMystery
+    ? foodCost + effectiveBoozeCost + decorCost
+    : totalPartyCost;
   const perHeadCost = splittableTotal / Math.max(1, guests);
   const mysteryPerHead = mysteryCost / Math.max(1, guests);
 
@@ -665,20 +726,206 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
     return steps.sort((a, b) => a.sortMin - b.sortMin);
   }, [activeDietarySummaryPills, dietary, dish, drunk, guests, hasAnyDietary, iceKg, isAllHalal, isAllPlantBased, startMinutes, theme, vegGuests, veganGuests]);
 
+  const primaryMenuLabel = isAllPlantBased
+    ? veganGuests > 0 && vegGuests === 0
+      ? dish.veganSwap
+      : dish.veggieSwap
+    : isAllHalal && dish.halalSwap
+      ? dish.halalSwap
+      : dish.name;
+
   const paybackMessage = useMemo(() => {
-    const primaryLabel = isAllPlantBased
-      ? veganGuests > 0 && vegGuests === 0
-        ? dish.veganSwap
-        : dish.veggieSwap
-      : isAllHalal && dish.halalSwap
-        ? dish.halalSwap
-        : dish.name;
     const dietaryLine = hasAnyDietary
       ? `\n🥗 Dietaries covered: ${activeDietarySummaryPills.map((p) => `${p.count} ${p.label}`).join(', ')}`
       : '';
-    const drinkLabel = drunk.isAlcoholic ? theme.cocktailName : theme.cocktailMocktail;
-    return `Hey squad! ${theme.emoji}🔪 Here’s the game plan for our ${theme.label} murder mystery night:\n\n🍽️ Menu: ${primaryLabel}${dietaryLine}\n🥂 Signature Drink: ${drinkLabel}\n⏰ Arrive at: ${formatClock(startMinutes)}\n💷 Cost Split: ${curr.symbol}${perHeadCost.toFixed(2)} each for food, drinks, decor${hostCoversMystery ? ' (I’ve covered the murder mystery pack!)' : ' & the custom murder mystery pack'} — ${curr.payApps} whenever you can!\n\nPlanned with Back Pocket Mysteries: https://backpocketmysteries.com/${locale}/tools/party-timeline-calculator`;
-  }, [activeDietarySummaryPills, curr, dish, drunk, hasAnyDietary, hostCoversMystery, isAllHalal, isAllPlantBased, locale, perHeadCost, startMinutes, theme, vegGuests, veganGuests]);
+    const drinkLabel = guestsByob
+      ? `BYOB your favourite bottle! (Plus welcome ${drunk.isAlcoholic ? theme.cocktailName : theme.cocktailMocktail})`
+      : drunk.isAlcoholic
+        ? theme.cocktailName
+        : theme.cocktailMocktail;
+    const includedItems = guestsByob
+      ? hostCoversMystery
+        ? 'food & decor (BYOB + I’ve covered the murder mystery pack!)'
+        : 'food, decor & the custom murder mystery pack (BYOB your favourite drinks!)'
+      : hostCoversMystery
+        ? 'food, drinks & decor (I’ve covered the murder mystery pack!)'
+        : 'food, drinks, decor & the custom murder mystery pack';
+
+    return `Hey squad! ${theme.emoji}🔪 Here’s the game plan for our ${theme.label} murder mystery night:\n\n🍽️ Menu: ${primaryMenuLabel}${dietaryLine}\n🥂 Drinks: ${drinkLabel}\n⏰ Arrive at: ${formatClock(startMinutes)}\n💷 Cost Split: ${curr.symbol}${perHeadCost.toFixed(2)} each for ${includedItems} — ${curr.payApps} whenever you can!\n\nPlanned with Back Pocket Mysteries: https://backpocketmysteries.com/${locale}/tools/party-timeline-calculator`;
+  }, [activeDietarySummaryPills, curr, drunk, guestsByob, hasAnyDietary, hostCoversMystery, locale, perHeadCost, primaryMenuLabel, startMinutes, theme]);
+
+  // 1-Click Hand-Off URL into the Free Party Invitation Studio
+  const inviteStudioHref = useMemo(() => {
+    const presetMap: Record<ThemeId, { preset: string; style: string; dress: string }> = {
+      'christmas-nightmare': { preset: 'christmas-nightmare', style: 'manor-supper', dress: 'Velvet, Black Tie & Gold' },
+      'love-on-the-rocks': { preset: 'cocktail-film', style: 'evidence-film', dress: 'Villa Glam & Cocktail Chic' },
+      'nye-countdown': { preset: 'nye-gala', style: 'swiss-noir', dress: 'Black, Pink & Sequins' },
+      'office-xmas-sfw': { preset: 'suspect-pass', style: 'suspect-ticket', dress: 'Festive Smart-Casual' },
+      'cozy-cabin-friendsmas': { preset: 'tabloid-mystery', style: 'gazette-tabloid', dress: 'Cosy Alpine Knits & Velvet' },
+    };
+    const cfg = presetMap[theme.id];
+    const drinkShort = drunk.isAlcoholic ? theme.cocktailName : theme.cocktailMocktail;
+    const foodLine = guestsByob
+      ? `${primaryMenuLabel} • BYOB Drinks`
+      : `${primaryMenuLabel} & ${drinkShort}`;
+    const noteLine = hasAnyDietary
+      ? `Dietaries covered (${activeDietarySummaryPills.map((p) => p.shortLabel).join(', ')}) • Charged phone required`
+      : 'Charged phone required for live clues & voting';
+
+    const params = new URLSearchParams({
+      from: 'calculator',
+      preset: cfg.preset,
+      style: cfg.style,
+      title: theme.label,
+      subtitle: `${primaryMenuLabel} & dark secrets`,
+      time: `${formatClock(startMinutes)} till late`,
+      food: foodLine.slice(0, 88),
+      dress: cfg.dress,
+      note: noteLine.slice(0, 96),
+      ...(theme.isNye ? { date: '2026-12-31' } : {}),
+    });
+    return `/${locale}/tools/party-invitation-generator?${params.toString()}`;
+  }, [activeDietarySummaryPills, drunk, guestsByob, hasAnyDietary, locale, primaryMenuLabel, startMinutes, theme]);
+
+  // Shopping list trolley progress
+  const totalShoppingCount =
+    foodShoppingList.length + boozeQuantities.length + theme.decorChecklist.length;
+  const checkedShoppingCount = useMemo(() => {
+    const keys = [
+      ...foodShoppingList.map((i) => `food:${i}`),
+      ...boozeQuantities.map((i) => `booze:${i}`),
+      ...theme.decorChecklist.map((i) => `decor:${i}`),
+    ];
+    return keys.filter((k) => checkedItems[k]).length;
+  }, [boozeQuantities, checkedItems, foodShoppingList, theme.decorChecklist]);
+
+  const handleCopyPlanLink = async () => {
+    const params = new URLSearchParams({
+      t: themeId,
+      s: diningStyle,
+      d: String(dishIdx % availableDishes.length),
+      g: String(guests),
+      e: String(eatFor),
+      b: String(drunkLevel),
+      m: String(startMinutes),
+      c: currency,
+      bt: budgetTier,
+      diet: [
+        dietary.vegetarian,
+        dietary.vegan,
+        dietary.glutenFree,
+        dietary.dairyFree,
+        dietary.nutAllergy,
+        dietary.halalNoPork,
+      ].join(','),
+    });
+    if (guestsByob) params.set('byob', '1');
+    if (hostCoversMystery) params.set('hm', '1');
+
+    const shareUrl = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+    try {
+      window.history.replaceState(null, '', `?${params.toString()}`);
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedPlanLink(true);
+      setTimeout(() => setCopiedPlanLink(false), 2600);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCopyShoppingList = async () => {
+    const fmt = (prefix: string, items: string[]) =>
+      items.map((item) => `${checkedItems[`${prefix}:${item}`] ? '[x]' : '[ ]'} ${item}`).join('\n');
+
+    const text = [
+      `${theme.emoji} ${theme.label.toUpperCase()} — SHOPPING LIST (${guests} Guests • Eating like ${eatFor})`,
+      `Menu: ${primaryMenuLabel}`,
+      hasAnyDietary ? `Dietaries: ${activeDietarySummaryPills.map((p) => `${p.count} ${p.label}`).join(', ')}` : '',
+      '',
+      '🍽️ FOOD & DIETARY TRAYS',
+      fmt('food', foodShoppingList),
+      '',
+      `🥂 DRINKS, MIXERS & ICE (${guestsByob ? 'BYOB MODE' : drunk.label})`,
+      fmt('booze', boozeQuantities),
+      '',
+      '🕯️ DECOR & VIBE SETUP',
+      fmt('decor', theme.decorChecklist),
+      '',
+      `Planned on Back Pocket Mysteries (${curr.symbol}${perHeadCost.toFixed(2)}/head)`,
+    ]
+      .filter((line) => line !== undefined)
+      .join('\n');
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedShopping(true);
+      setTimeout(() => setCopiedShopping(false), 2600);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDownloadOvenAlarmsIcs = () => {
+    // Pick next upcoming Saturday (or Dec 31 for NYE)
+    const now = new Date();
+    const target = theme.isNye
+      ? new Date(now.getFullYear(), 11, 31)
+      : (() => {
+          const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+          const daysUntilSat = (6 - d.getDay() + 7) % 7 || 7;
+          d.setDate(d.getDate() + daysUntilSat);
+          return d;
+        })();
+
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/,/g, '\\,').replace(/;/g, '\\;').replace(/\n/g, '\\n');
+
+    const toIcsDate = (baseDate: Date, minsFromMidnight: number) => {
+      const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+      const dayOffset = Math.floor(minsFromMidnight / (24 * 60));
+      const rem = ((minsFromMidnight % (24 * 60)) + 24 * 60) % (24 * 60);
+      d.setDate(d.getDate() + dayOffset);
+      const hh = Math.floor(rem / 60);
+      const mm = rem % 60;
+      return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(hh)}${pad(mm)}00`;
+    };
+
+    const timedSteps = timelineSteps.filter((s) => s.sortMin >= 0);
+    const events = timedSteps.map((step, i) => {
+      const durationMins = step.phase === 'buffer' ? 35 : 20;
+      return [
+        'BEGIN:VEVENT',
+        `UID:bpm-host-${theme.id}-${i}-${Date.now()}@backpocketmysteries.com`,
+        `DTSTART:${toIcsDate(target, step.sortMin)}`,
+        `DTEND:${toIcsDate(target, step.sortMin + durationMins)}`,
+        `SUMMARY:${esc(`${step.emoji} ${step.title}`)}`,
+        `DESCRIPTION:${esc(step.detail)}`,
+        'BEGIN:VALARM',
+        'TRIGGER:-PT5M',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${esc(`In 5 mins: ${step.title}`)}`,
+        'END:VALARM',
+        'END:VEVENT',
+      ].join('\r\n');
+    });
+
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Back Pocket Mysteries//Party Host Timeline Alarms//EN',
+      `X-WR-CALNAME:${esc(`${theme.label} Host Alarms`)}`,
+      ...events,
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `back-pocket-host-alarms-${theme.id}.ics`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleCopyPayback = async () => {
     try {
@@ -721,12 +968,12 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
 
     const summaryHtml = `
       <p style="margin:0 0 10px 0;color:#334155;font-size:14px;line-height:1.6;">
-        Here is your custom <strong>${theme.label}</strong> host run-sheet for <strong>${guests} guests</strong> (eating like <strong>${eatFor}</strong> • <strong>${drunk.label}</strong> • Menu: <strong>${dish.name}</strong>).
+        Here is your custom <strong>${theme.label}</strong> host run-sheet for <strong>${guests} guests</strong> (eating like <strong>${eatFor}</strong> • <strong>${drunk.label}</strong> • Menu: <strong>${primaryMenuLabel}</strong>${guestsByob ? ' • Guests BYOB' : ''}).
       </p>
       ${dietaryHtml}
       <div style="background:#141115;color:#ffffff;border-radius:12px;padding:16px 20px;margin-bottom:18px;">
         <p style="margin:0 0 4px 0;color:#fe04c6;font-size:10px;font-weight:800;letter-spacing:1.8px;text-transform:uppercase;">COST SPLIT SUMMARY</p>
-        <p style="margin:0;font-size:22px;font-weight:900;">${curr.symbol}${perHeadCost.toFixed(2)} per person <span style="font-size:13px;font-weight:600;color:#a1a1aa;">(Total: ${curr.symbol}${totalPartyCost.toFixed(0)} • Food ${curr.symbol}${foodCost} + Drinks ${curr.symbol}${boozeCost} + Decor ${curr.symbol}${decorCost} + Mystery ${curr.symbol}${mysteryCost})</span></p>
+        <p style="margin:0;font-size:22px;font-weight:900;">${curr.symbol}${perHeadCost.toFixed(2)} per person <span style="font-size:13px;font-weight:600;color:#a1a1aa;">(Total: ${curr.symbol}${totalPartyCost.toFixed(0)} • Food ${curr.symbol}${foodCost} + ${guestsByob ? 'Drinks BYOB' : `Drinks ${curr.symbol}${boozeCost}`} + Decor ${curr.symbol}${decorCost} + Mystery ${curr.symbol}${mysteryCost})</span></p>
       </div>
       <h3 style="margin:0 0 8px 0;font-size:14px;font-weight:900;text-transform:uppercase;color:#1e191c;">⏰ Oven, Buffer &amp; Party Timeline</h3>
       <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:18px;">${timelineHtml}</table>
@@ -769,26 +1016,35 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
             <label className="text-[11px] font-black uppercase tracking-[0.2em] text-brand-pink">
               1. Pick Your Mystery Theme &amp; Party Vibe
             </label>
-            <div className="flex items-center gap-1 bg-white/10 rounded-full p-1">
-              {(['GBP', 'USD', 'AUD', 'EUR'] as CurrencyKey[]).map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => {
-                    setCurrency(c);
-                    setCustomFoodOverride('');
-                    setCustomBoozeOverride('');
-                    setCustomDecorOverride('');
-                  }}
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase transition-all cursor-pointer ${
-                    currency === c
-                      ? 'bg-brand-pink text-white'
-                      : 'text-white/60 hover:text-white'
-                  }`}
-                >
-                  {CURRENCY_META[c].symbol} {c}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyPlanLink}
+                className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-brand-pink text-white text-[10px] font-black uppercase tracking-wider border border-white/15 hover:border-brand-pink transition-all cursor-pointer"
+              >
+                {copiedPlanLink ? '✓ Plan Link Copied!' : '🔗 Copy Plan Link'}
+              </button>
+              <div className="flex items-center gap-1 bg-white/10 rounded-full p-1">
+                {(['GBP', 'USD', 'AUD', 'EUR'] as CurrencyKey[]).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => {
+                      setCurrency(c);
+                      setCustomFoodOverride('');
+                      setCustomBoozeOverride('');
+                      setCustomDecorOverride('');
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase transition-all cursor-pointer ${
+                      currency === c
+                        ? 'bg-brand-pink text-white'
+                        : 'text-white/60 hover:text-white'
+                    }`}
+                  >
+                    {CURRENCY_META[c].symbol} {c}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -1307,13 +1563,22 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
                   ⏰ Your Panic-Proof Host Timeline
                 </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-brand-dark hover:text-white text-slate-700 text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer print:hidden"
-              >
-                🖨️ Print Fridge Copy
-              </button>
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <button
+                  type="button"
+                  onClick={handleDownloadOvenAlarmsIcs}
+                  className="px-3.5 py-2 rounded-xl bg-brand-pink hover:bg-brand-dark text-white text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer shadow-sm"
+                >
+                  🔔 Phone Alarms (.ics)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-brand-dark hover:text-white text-slate-700 text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer"
+                >
+                  🖨️ Print Fridge Copy
+                </button>
+              </div>
             </div>
 
             <div className="space-y-3">
@@ -1431,21 +1696,36 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 bg-white/5 rounded-xl px-3.5 py-2.5 border border-white/10">
-                <span className="font-bold text-white/85 text-xs">
-                  🥂 Drinks, Mixers &amp; Ice ({drunk.label})
+              <div
+                className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 border transition-opacity ${
+                  guestsByob
+                    ? 'bg-white/[0.03] border-white/10 opacity-60'
+                    : 'bg-white/5 border-white/10'
+                }`}
+              >
+                <span className="font-bold text-white/85 text-xs flex items-center gap-1.5">
+                  <span>🥂 Drinks, Mixers &amp; Ice ({drunk.label})</span>
+                  {guestsByob && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[9px] font-black uppercase">
+                      BYOB
+                    </span>
+                  )}
                 </span>
-                <div className="flex items-center gap-1">
-                  <span className="text-xs font-black text-white/60">{curr.symbol}</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={customBoozeOverride !== '' ? customBoozeOverride : autoBoozeCost}
-                    onChange={(e) => setCustomBoozeOverride(e.target.value)}
-                    aria-label="Drinks budget"
-                    className="w-16 bg-black/50 border border-white/20 rounded-lg px-2 py-1 text-right text-xs font-black text-white outline-none focus:border-brand-pink"
-                  />
-                </div>
+                {guestsByob ? (
+                  <span className="text-xs font-black text-emerald-300">{curr.symbol}0</span>
+                ) : (
+                  <div className="flex items-center gap-1">
+                    <span className="text-xs font-black text-white/60">{curr.symbol}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={customBoozeOverride !== '' ? customBoozeOverride : autoBoozeCost}
+                      onChange={(e) => setCustomBoozeOverride(e.target.value)}
+                      aria-label="Drinks budget"
+                      className="w-16 bg-black/50 border border-white/20 rounded-lg px-2 py-1 text-right text-xs font-black text-white outline-none focus:border-brand-pink"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-between gap-2 bg-white/5 rounded-xl px-3.5 py-2.5 border border-white/10">
@@ -1482,15 +1762,27 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
               </div>
             </div>
 
-            <label className="flex items-center gap-2.5 text-xs font-bold text-white/80 cursor-pointer print:hidden">
-              <input
-                type="checkbox"
-                checked={hostCoversMystery}
-                onChange={(e) => setHostCoversMystery(e.target.checked)}
-                className="w-4 h-4 accent-[#fe04c6]"
-              />
-              <span>Host gifts the mystery pack (only split food, booze &amp; decor)</span>
-            </label>
+            <div className="space-y-2 print:hidden">
+              <label className="flex items-center gap-2.5 text-xs font-bold text-white/80 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={guestsByob}
+                  onChange={(e) => setGuestsByob(e.target.checked)}
+                  className="w-4 h-4 accent-[#fe04c6]"
+                />
+                <span>🍾 Guests BYOB (exclude booze from payback split)</span>
+              </label>
+
+              <label className="flex items-center gap-2.5 text-xs font-bold text-white/80 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={hostCoversMystery}
+                  onChange={(e) => setHostCoversMystery(e.target.checked)}
+                  className="w-4 h-4 accent-[#fe04c6]"
+                />
+                <span>🎁 Host gifts the mystery pack (only split party costs)</span>
+              </label>
+            </div>
 
             <div className="pt-3 border-t border-white/15 flex items-center justify-between">
               <span className="text-xs font-black uppercase tracking-widest text-white/60">
@@ -1502,36 +1794,72 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
               </span>
             </div>
 
-            {/* 1-Tap Ask Friends To Pay Back Buttons */}
-            <div className="grid grid-cols-2 gap-2 print:hidden">
-              <button
-                type="button"
-                onClick={handleWhatsAppPayback}
-                className="py-3 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-black uppercase tracking-wider text-[11px] transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-lg"
+            {/* 1-Tap Ask Friends To Pay Back + 1-Click Invite Studio Hand-Off */}
+            <div className="space-y-2 print:hidden">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleWhatsAppPayback}
+                  className="py-3 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-black uppercase tracking-wider text-[11px] transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-lg"
+                >
+                  <span>💬</span>
+                  <span>WhatsApp Split</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyPayback}
+                  className="py-3 px-3 rounded-xl bg-white hover:bg-slate-100 text-brand-dark font-black uppercase tracking-wider text-[11px] transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <span>📋</span>
+                  <span>{copiedSplit ? 'Copied ✓' : 'Copy Payback Text'}</span>
+                </button>
+              </div>
+              <Link
+                href={inviteStudioHref}
+                className="w-full py-3 px-3 rounded-xl bg-brand-pink hover:bg-pink-500 text-white font-black uppercase tracking-wider text-[11px] transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-brand-pink/25 text-center"
               >
-                <span>💬</span>
-                <span>WhatsApp Split</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyPayback}
-                className="py-3 px-3 rounded-xl bg-white hover:bg-slate-100 text-brand-dark font-black uppercase tracking-wider text-[11px] transition-all cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <span>📋</span>
-                <span>{copiedSplit ? 'Copied ✓' : 'Copy Payback Text'}</span>
-              </button>
+                <span>💌</span>
+                <span>Turn This Plan Into a Party Invite →</span>
+              </Link>
             </div>
           </div>
 
           {/* CHECKABLE SUPERMARKET SHOPPING & DECOR LIST */}
           <div className="bg-white rounded-3xl border-2 border-slate-100 p-6 shadow-sm space-y-5">
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
-                Tap Items As You Shop
-              </span>
-              <h3 className="text-xl font-black text-brand-dark uppercase tracking-tight mt-0.5">
-                🛒 Smart Shopping &amp; Decor List
-              </h3>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
+                    Tap Items As You Shop
+                  </span>
+                  <h3 className="text-xl font-black text-brand-dark uppercase tracking-tight mt-0.5">
+                    🛒 Smart Shopping &amp; Decor List
+                  </h3>
+                </div>
+                <div className="flex items-center gap-1.5 print:hidden">
+                  <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-black uppercase tracking-wider">
+                    {checkedShoppingCount}/{totalShoppingCount} in trolley
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyShoppingList}
+                    className="px-3 py-1.5 rounded-xl bg-brand-dark hover:bg-brand-pink text-white text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer"
+                  >
+                    {copiedShopping ? '✓ Copied!' : '📋 Copy List'}
+                  </button>
+                </div>
+              </div>
+
+              {checkedShoppingCount > 0 && (
+                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden print:hidden">
+                  <div
+                    className="h-full bg-brand-pink rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.round((checkedShoppingCount / Math.max(1, totalShoppingCount)) * 100)}%`,
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="space-y-4">

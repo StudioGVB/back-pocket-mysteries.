@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { Gift, ArrowRight } from 'lucide-react';
 
 export default function GiftManualCodeClaimPage() {
   const params = useParams();
@@ -17,20 +18,22 @@ export default function GiftManualCodeClaimPage() {
   };
 
   return (
-    <div className="bg-[#faf7fc] min-h-screen py-14">
+    <div className="bg-[#faf7fc] min-h-screen py-16">
       <div className="container mx-auto px-4 max-w-lg">
-        <div className="bg-white rounded-3xl border-2 border-gray-100 p-8 sm:p-10 shadow-xl text-center space-y-6">
-          <div className="text-5xl">🎟️</div>
+        <div className="bg-white rounded-2xl border border-[#e7e0ec] p-8 sm:p-10 shadow-sm text-center space-y-6">
+          <div className="w-12 h-12 rounded-full bg-brand-dark text-white flex items-center justify-center mx-auto">
+            <Gift className="w-5 h-5 text-brand-pink" />
+          </div>
           <div className="space-y-2">
-            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
+            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-brand-pink">
               Redeem a Back Pocket Gift Pass
-            </span>
-            <h1 className="text-3xl font-black uppercase text-brand-dark">
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-black text-brand-dark tracking-tight">
               Enter Your Gift Code
             </h1>
-            <p className="text-sm text-gray-500 font-medium">
-              Have a printed Christmas card or backup gift code (e.g.{' '}
-              <code className="font-mono font-bold text-brand-dark">BPM-XXXX-XXXX-XXXX</code>)? Type it below to unwrap your gift!
+            <p className="text-sm text-gray-500 leading-relaxed">
+              Have a printed keepsake card or backup gift code (e.g.{' '}
+              <code className="font-mono font-bold text-brand-dark">BPM-XXXX-XXXX-XXXX</code>)? Enter it below to open your invitation.
             </p>
           </div>
 
@@ -41,13 +44,14 @@ export default function GiftManualCodeClaimPage() {
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="BPM-XXXX-XXXX-XXXX"
-              className="w-full px-4 py-4 rounded-2xl border-2 border-gray-200 focus:border-brand-pink focus:outline-none text-center font-mono text-lg font-black uppercase tracking-widest text-brand-dark"
+              className="w-full px-4 py-3.5 rounded-xl border border-[#ddd5e3] focus:border-brand-dark focus:outline-none text-center font-mono text-base font-bold uppercase tracking-[0.14em] text-brand-dark"
             />
             <button
               type="submit"
-              className="w-full py-4 rounded-full bg-brand-pink hover:bg-brand-dark text-white font-black uppercase tracking-widest text-xs transition-all shadow-lg cursor-pointer"
+              className="w-full py-3.5 px-6 rounded-xl bg-brand-dark hover:bg-brand-pink text-white font-bold uppercase tracking-[0.14em] text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              🎁 Find &amp; Unwrap My Gift →
+              <span>Find &amp; Open My Gift</span>
+              <ArrowRight className="w-4 h-4" />
             </button>
           </form>
         </div>

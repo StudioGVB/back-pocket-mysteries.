@@ -441,7 +441,7 @@ export const QA_GUEST_SETS: SyntheticGuestSet[] = [
           'Casual natural smartphone portrait of an early-30s West African woman with short tapered natural black curls, rich deep brown skin, small gold stud earrings, bright joyful smile, wearing a coral blouse, sunlit room.',
       },
       {
-        id: 'qag-s4-chloe-w',
+        id: 'qag-s4-freya',
         setId: 'set-04',
         name: 'Freya Lind',
         gender: 'female',

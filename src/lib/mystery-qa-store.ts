@@ -690,10 +690,12 @@ function isRealPhotorealisticPortraitUrl(url?: string | null): boolean {
 
 /**
  * Checks if a portrait URL is an actual Stage 1 QA-generated in-costume character portrait
- * (not just the casual base selfie under `/qa-test-guests/`).
+ * (not a casual base selfie under `/qa-test-guests/`, not a live DB `standard-characters/` photo,
+ * and not a Dicebear SVG).
  */
 export function isGeneratedQaCostumePortraitUrl(url?: string | null): boolean {
   if (!url) return false;
+  if (url.startsWith('data:image/')) return true;
   if (!url.includes('/qa-packs/')) return false;
   return isRealPhotorealisticPortraitUrl(url);
 }
@@ -755,7 +757,8 @@ function findDepictedCharactersInClue(
 
 /**
  * Auto-heals any previously saved QA suite containing dead local paths, Dicebear SVGs,
- * or legacy personal friend photos (`/generated-avatars/...`) so nothing 404s or leaks personal photos.
+ * legacy `sg-*` personal friend guests, or leaked `standard-characters/` / `/generated-avatars/`
+ * photos so nothing 404s or displays the user's personal friend photos.
  */
 export function sanitizeStaleQaSuiteAssets(
   suite: MysteryQaSuiteState,
@@ -775,31 +778,53 @@ export function sanitizeStaleQaSuiteAssets(
       mutated = true;
     }
 
+    const fallbackSet =
+      (run.guestSetId ? getGuestSetById(run.guestSetId) : undefined) ||
+      QA_GUEST_SETS[(Math.max(1, run.runNumber || 1) - 1) % QA_GUEST_SETS.length];
+
     let allActiveHaveGeneratedCostumePortraits = true;
-    const runCastForDetection = (run.castAssignments || [])
-      .filter((ca) => !ca.isDroppedOptional && ca.guest)
-      .map((ca) => ({
-        originalRoleTitle: ca.roleTitle,
-        displayRoleTitle: ca.roleTitle,
-        profile_data: { guest_name: ca.guest?.name },
-      }));
+    const usedGuestIds = new Set<string>();
+    for (const ca of run.castAssignments || []) {
+      if (ca.isDroppedOptional || !ca.guest) continue;
+      if (SYNTHETIC_GUEST_POOL.some((g) => g.id === ca.guest!.id)) {
+        usedGuestIds.add(ca.guest.id);
+      }
+    }
 
     for (const ca of run.castAssignments || []) {
       if (ca.isDroppedOptional) continue;
       const poolMatch = ca.guest
         ? SYNTHETIC_GUEST_POOL.find((g) => g.id === ca.guest!.id)
         : null;
-      if (ca.guest && poolMatch && ca.guest.avatar_url !== poolMatch.avatar_url) {
+
+      if (!poolMatch) {
+        // Auto-migrate legacy `sg-*` guest (which referenced personal friend photos or Dicebear)
+        // to a clean synthetic guest from the corresponding 8-set library.
+        const unusedInSet = fallbackSet.guests.filter((g) => !usedGuestIds.has(g.id));
+        const desiredGender = ca.guest?.gender;
+        const replacement =
+          (desiredGender ? unusedInSet.find((g) => g.gender === desiredGender) : undefined) ||
+          unusedInSet[0] ||
+          SYNTHETIC_GUEST_POOL.find((g) => !usedGuestIds.has(g.id)) ||
+          fallbackSet.guests[0];
+        if (replacement) {
+          usedGuestIds.add(replacement.id);
+          ca.guest = { ...replacement };
+          ca.portraitUrl = null;
+          if (!run.guestSetId || !getGuestSetById(run.guestSetId)) {
+            run.guestSetId = fallbackSet.id;
+            run.guestSetName = fallbackSet.name;
+          }
+          mutated = true;
+        }
+      } else if (ca.guest && ca.guest.avatar_url !== poolMatch.avatar_url) {
         ca.guest = { ...ca.guest, avatar_url: poolMatch.avatar_url };
         mutated = true;
       }
-      // Strip any legacy Dicebear SVG, dead local path, or leaked personal `/generated-avatars/` portrait
-      if (
-        ca.portraitUrl &&
-        (!isLocalPublicAssetAvailable(ca.portraitUrl) ||
-          ca.portraitUrl.includes('api.dicebear.com') ||
-          /^\/generated-avatars\//i.test(ca.portraitUrl))
-      ) {
+
+      // Strip ANY legacy portrait that is not a genuine QA-pack generated costume portrait
+      // (catches `standard-characters/`, `/generated-avatars/`, Dicebear SVGs, and dead local paths)
+      if (ca.portraitUrl && !isGeneratedQaCostumePortraitUrl(ca.portraitUrl)) {
         ca.portraitUrl = null;
         mutated = true;
       }
@@ -808,6 +833,14 @@ export function sanitizeStaleQaSuiteAssets(
         allActiveHaveGeneratedCostumePortraits = false;
       }
     }
+
+    const runCastForDetection = (run.castAssignments || [])
+      .filter((ca) => !ca.isDroppedOptional && ca.guest)
+      .map((ca) => ({
+        originalRoleTitle: ca.roleTitle,
+        displayRoleTitle: ca.roleTitle,
+        profile_data: { guest_name: ca.guest?.name },
+      }));
 
     let anyPhotoClueMissing = false;
     for (const ec of run.evaluatedClues || []) {
@@ -827,7 +860,8 @@ export function sanitizeStaleQaSuiteAssets(
       if (
         needsCastSpecificPhoto &&
         ec.staticImageUrl &&
-        !ec.staticImageUrl.includes('/qa-packs/')
+        !ec.staticImageUrl.includes('/qa-packs/') &&
+        !ec.staticImageUrl.startsWith('data:image/')
       ) {
         ec.staticImageUrl = null;
         mutated = true;

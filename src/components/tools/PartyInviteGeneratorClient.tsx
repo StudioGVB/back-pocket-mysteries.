@@ -228,6 +228,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [prefilledFromCalc, setPrefilledFromCalc] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Lead magnet state
@@ -238,13 +239,51 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
 
   useEffect(() => {
     const id = 'bpm-editorial-invite-fonts';
-    if (document.getElementById(id)) return;
-    const link = document.createElement('link');
-    link.id = id;
-    link.rel = 'stylesheet';
-    link.href =
-      'https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@600;700&family=Instrument+Serif:ital@0;1&family=Playfair+Display:ital,wght@0,500;0,700;0,900;1,500;1,700&family=Space+Grotesk:wght@400;600;700&family=Space+Mono:wght@400;700&family=Syne:wght@700;800&display=swap';
-    document.head.appendChild(link);
+    if (!document.getElementById(id)) {
+      const link = document.createElement('link');
+      link.id = id;
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@600;700&family=Instrument+Serif:ital@0;1&family=Playfair+Display:ital,wght@0,500;0,700;0,900;1,500;1,700&family=Space+Grotesk:wght@400;600;700&family=Space+Mono:wght@400;700&family=Syne:wght@700;800&display=swap';
+      document.head.appendChild(link);
+    }
+
+    // Hydrate from Host Calculator 1-click hand-off query params if present
+    const params = new URLSearchParams(window.location.search);
+    if (params.size === 0) return;
+    const presetParam = params.get('preset');
+    if (presetParam) {
+      const foundPreset = OCCASION_PRESETS.find((p) => p.id === presetParam);
+      if (foundPreset) {
+        setPresetId(foundPreset.id);
+        setStyleId(foundPreset.defaultStyle);
+        setTone(foundPreset.defaultTone);
+        setPhotoUrl(foundPreset.defaultPhoto);
+        setKicker(foundPreset.kicker);
+        setDressCode(foundPreset.dressCode);
+      }
+    }
+    const styleParam = params.get('style') as TemplateStyleId | null;
+    if (styleParam && TEMPLATE_STYLES.some((s) => s.id === styleParam)) {
+      setStyleId(styleParam);
+    }
+    const titleParam = params.get('title');
+    if (titleParam) setPartyTitle(titleParam);
+    const subtitleParam = params.get('subtitle');
+    if (subtitleParam) setSubtitle(subtitleParam);
+    const timeParam = params.get('time');
+    if (timeParam) setTimeText(timeParam);
+    const dateParam = params.get('date');
+    if (dateParam) setDateIso(dateParam);
+    const foodParam = params.get('food');
+    if (foodParam) setFoodDrink(foodParam);
+    const dressParam = params.get('dress');
+    if (dressParam) setDressCode(dressParam);
+    const noteParam = params.get('note');
+    if (noteParam) setExtraNote(noteParam);
+    if (params.get('from') === 'calculator') {
+      setPrefilledFromCalc(true);
+    }
   }, []);
 
   const prettyDate = useMemo(() => formatPrettyDate(dateIso), [dateIso]);
@@ -1607,6 +1646,21 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
 
   return (
     <div className="space-y-8">
+      {prefilledFromCalc && (
+        <div className="bg-emerald-50 border-2 border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <p className="text-xs sm:text-sm font-bold text-emerald-900">
+            ✨ Pre-filled straight from your <span className="font-black">Host Calculator</span> plan — tweak your address/date, flip through all 6 templates &amp; download!
+          </p>
+          <button
+            type="button"
+            onClick={() => setPrefilledFromCalc(false)}
+            className="text-[11px] font-black uppercase tracking-wider text-emerald-700 hover:text-emerald-950 cursor-pointer"
+          >
+            Dismiss ✕
+          </button>
+        </div>
+      )}
+
       {/* Occasion Quick Presets Bar */}
       <div className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-5 shadow-sm print:hidden">
         <span className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 block mb-2.5">
