@@ -1,11 +1,23 @@
 'use server';
 
 import { createClient } from '@/utils/supabase/server';
+import { createClient as createSupabaseJsClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { logAiUsage } from '@/utils/ai-logger';
 import { getAllCachedMysteries, updateCachedMysteryCharacters } from '@/lib/live-session-store';
+
+function getDemoStorageClient(fallbackSupabase: any) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (url && serviceKey) {
+    return createSupabaseJsClient(url, serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+  }
+  return fallbackSupabase;
+}
 
 export async function generateGuestAvatarAction(
   guestId: string,
@@ -713,7 +725,10 @@ The framing MUST show everything from the chest/shoulders up, including the full
 
         const buffer = Buffer.from(base64Str, 'base64');
         const fileName = `${guestId}-${promptHash.slice(0, 16)}.jpg`;
-        const { error: uploadError } = await supabase.storage
+        const storageClient = options?.isPublicLandingDemo
+          ? getDemoStorageClient(supabase)
+          : supabase;
+        const { error: uploadError } = await storageClient.storage
           .from('character-images')
           .upload(fileName, buffer, {
             contentType: 'image/jpeg',
@@ -723,7 +738,7 @@ The framing MUST show everything from the chest/shoulders up, including the full
         if (!uploadError) {
           const {
             data: { publicUrl },
-          } = supabase.storage.from('character-images').getPublicUrl(fileName);
+          } = storageClient.storage.from('character-images').getPublicUrl(fileName);
           dataUri = publicUrl;
         } else {
           try {
@@ -986,7 +1001,7 @@ export async function generateLandingDemoCluePhotoAction(input: {
       return { success: false, error: 'Missing API key or reference portrait.' };
     }
 
-    // Extract base64 bytes from data URI or fetch from URL
+    // Extract base64 bytes from data URI, http(s) URL, or local public/ relative path
     let refBase64 = '';
     let mimeType = 'image/jpeg';
     if (input.referencePhotoUrl.startsWith('data:')) {
@@ -998,8 +1013,24 @@ export async function generateLandingDemoCluePhotoAction(input: {
     } else if (input.referencePhotoUrl.startsWith('http')) {
       const imgRes = await fetch(input.referencePhotoUrl);
       if (imgRes.ok) {
+        const ct = imgRes.headers.get('content-type');
+        if (ct && ct.startsWith('image/')) mimeType = ct.split(';')[0];
         const buf = Buffer.from(await imgRes.arrayBuffer());
         refBase64 = buf.toString('base64');
+      }
+    } else if (input.referencePhotoUrl.startsWith('/')) {
+      const cleanRel = input.referencePhotoUrl.split('?')[0].replace(/^\/+/, '');
+      const absPath = path.resolve(
+        /*turbopackIgnore: true*/ process.cwd(),
+        'public',
+        cleanRel
+      );
+      const publicRoot = path.resolve(/*turbopackIgnore: true*/ process.cwd(), 'public');
+      if (absPath.startsWith(publicRoot) && fs.existsSync(absPath)) {
+        const buf = fs.readFileSync(absPath);
+        refBase64 = buf.toString('base64');
+        if (absPath.endsWith('.png')) mimeType = 'image/png';
+        else if (absPath.endsWith('.webp')) mimeType = 'image/webp';
       }
     }
 
@@ -1019,27 +1050,36 @@ A dramatic, cinematic "Caught on Camera" murder mystery crime-scene evidence pho
 The exact ${subjectNoun} from the reference image (${outfitDesc}) is caught mid-action outside a heavy mahogany study door and an open brass wall safe: holding a crystal coupe glass of pink champagne in one hand while the other hand is reaching into the ajar brass study safe, looking back over their shoulder directly toward the camera lens with a guilty, startled, caught-red-handed expression illuminated by a candid 35mm camera flash and warm candlelight.
 Real live-action DSLR photograph, waist-up medium shot showing the mansion study corridor, open brass safe, and crystal champagne glass, zero text or watermarks on the image.`;
 
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { inlineData: { mimeType, data: refBase64 } },
-                { text: prompt },
-              ],
-            },
-          ],
-          generationConfig: { responseModalities: ['IMAGE'] },
-        }),
+    let response: Response | undefined;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { inlineData: { mimeType, data: refBase64 } },
+                  { text: prompt },
+                ],
+              },
+            ],
+            generationConfig: { responseModalities: ['IMAGE'] },
+          }),
+        }
+      );
+      if (response.ok) break;
+      if ((response.status === 429 || response.status >= 500) && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        continue;
       }
-    );
+      break;
+    }
 
-    if (!response.ok) {
-      return { success: false, error: `Gemini clue image failed (${response.status})` };
+    if (!response || !response.ok) {
+      return { success: false, error: `Gemini clue image failed (${response?.status || 'network'})` };
     }
 
     const data = await response.json();
@@ -1050,9 +1090,10 @@ Real live-action DSLR photograph, waist-up medium shot showing the mansion study
     }
 
     const supabase = await createClient();
+    const storageClient = getDemoStorageClient(supabase);
     const buffer = Buffer.from(b64, 'base64');
     const fileName = `demo-clue-${crypto.randomUUID().slice(0, 12)}.jpg`;
-    const { error: uploadError } = await supabase.storage
+    const { error: uploadError } = await storageClient.storage
       .from('character-images')
       .upload(fileName, buffer, {
         contentType: 'image/jpeg',
@@ -1062,16 +1103,27 @@ Real live-action DSLR photograph, waist-up medium shot showing the mansion study
     if (!uploadError) {
       const {
         data: { publicUrl },
-      } = supabase.storage.from('character-images').getPublicUrl(fileName);
+      } = storageClient.storage.from('character-images').getPublicUrl(fileName);
       if (publicUrl) {
         return { success: true, cluePhotoUrl: publicUrl };
       }
     }
 
-    return {
-      success: true,
-      cluePhotoUrl: `data:image/jpeg;base64,${b64}`,
-    };
+    try {
+      const outDir = path.join(
+        /*turbopackIgnore: true*/ process.cwd(),
+        'public',
+        'generated-avatars'
+      );
+      fs.mkdirSync(outDir, { recursive: true });
+      fs.writeFileSync(path.join(outDir, fileName), buffer);
+      return { success: true, cluePhotoUrl: `/generated-avatars/${fileName}` };
+    } catch {
+      return {
+        success: true,
+        cluePhotoUrl: `data:image/jpeg;base64,${b64}`,
+      };
+    }
   } catch (err: any) {
     console.warn('[generateLandingDemoCluePhotoAction] Fallback:', err?.message);
     return {
