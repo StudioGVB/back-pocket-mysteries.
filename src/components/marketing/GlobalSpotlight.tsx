@@ -10,6 +10,45 @@ export default function GlobalSpotlight() {
   // On mobile (<768px), CSS `hidden md:block` hides the overlay immediately from frame 0.
   const [lightsOn, setLightsOn] = useState(!isHomePage);
   const overlayRef = useRef<HTMLDivElement>(null);
+  const pullCordRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncHeaderBottom = () => {
+      const pullEl = pullCordRef.current;
+      if (!pullEl) return;
+      const header = document.querySelector('header');
+      if (!header) {
+        pullEl.style.top = '81px';
+        return;
+      }
+      const rect = header.getBoundingClientRect();
+      // Anchor flush with the bottom edge of the header menu (tracks banner scroll & sticky state)
+      pullEl.style.top = `${Math.max(0, Math.round(rect.bottom))}px`;
+    };
+
+    syncHeaderBottom();
+    const rafId = requestAnimationFrame(syncHeaderBottom);
+
+    window.addEventListener('scroll', syncHeaderBottom, { passive: true });
+    window.addEventListener('resize', syncHeaderBottom, { passive: true });
+
+    const header = document.querySelector('header');
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(syncHeaderBottom);
+      if (header) resizeObserver.observe(header);
+      if (header?.previousElementSibling) {
+        resizeObserver.observe(header.previousElementSibling);
+      }
+    }
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', syncHeaderBottom);
+      window.removeEventListener('resize', syncHeaderBottom);
+      resizeObserver?.disconnect();
+    };
+  }, [pathname]);
 
   useEffect(() => {
     const syncViewportAndState = () => {
@@ -75,8 +114,14 @@ export default function GlobalSpotlight() {
         </div>
       )}
 
-      {/* Desktop-Only Pull Cord Container (z-[110] so it sits behind modals at z-[200]) */}
-      <div className="hidden md:flex fixed top-16 right-8 md:right-16 z-[110] items-start gap-4 pointer-events-none">
+      {/* Desktop-Only Pull Cord Container — dangles cleanly from the bottom border of the header menu */}
+      <div
+        ref={pullCordRef}
+        style={{ top: '125px' }}
+        className={`hidden md:flex fixed right-8 md:right-16 items-start gap-4 pointer-events-none ${
+          lightsOn ? 'z-[45]' : 'z-[110]'
+        }`}
+      >
         {/* Helper Text */}
         {!lightsOn && isHomePage && (
           <div className="mt-8 flex items-center gap-3 text-white/90 font-medium tracking-[0.2em] uppercase text-sm pointer-events-none">
@@ -91,10 +136,12 @@ export default function GlobalSpotlight() {
           className="flex flex-col items-center group origin-top hover:rotate-3 transition-transform duration-300 cursor-pointer pointer-events-auto outline-none"
           aria-label="Toggle Lights"
         >
+          {/* Flush ceiling/header socket mount */}
+          <div className="w-3.5 h-1.5 rounded-b-full bg-gray-400/90 shadow-xs pointer-events-none" />
           {/* Cord */}
           <div
             className={`w-1 bg-gradient-to-b from-gray-300 to-gray-600 transition-all duration-500 shadow-sm pointer-events-none ${
-              lightsOn ? 'h-12' : 'h-24 group-hover:h-32'
+              lightsOn ? 'h-10' : 'h-24 group-hover:h-32'
             }`}
           />
           {/* Knob */}

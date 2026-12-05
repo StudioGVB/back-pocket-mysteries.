@@ -6,7 +6,7 @@ async function GiftSuccessContent({
   searchParams,
 }: {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ voucher?: string; manage?: string; print?: string }>;
+  searchParams: Promise<{ voucher?: string; manage?: string; print?: string; session_id?: string }>;
 }) {
   const { locale } = await params;
   const search = await searchParams;
@@ -16,6 +16,7 @@ async function GiftSuccessContent({
       locale={locale}
       voucherId={search.voucher || ''}
       manageToken={search.manage || ''}
+      sessionId={search.session_id || ''}
       autoPrint={search.print === '1'}
     />
   );
@@ -23,7 +24,7 @@ async function GiftSuccessContent({
 
 export default function GiftSuccessPage(props: {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ voucher?: string; manage?: string; print?: string }>;
+  searchParams: Promise<{ voucher?: string; manage?: string; print?: string; session_id?: string }>;
 }) {
   return (
     <div className="bg-[#faf7fc] min-h-screen py-10 lg:py-14">

@@ -923,6 +923,7 @@ export async function reclaimGiftVoucherAction(voucherId: string): Promise<{
 export async function getGiftReceiptAndPrintableCardAction(params: {
   voucherId: string;
   manageToken?: string;
+  sessionId?: string;
   locale?: string;
 }): Promise<{
   authorized: boolean;
@@ -948,7 +949,7 @@ export async function getGiftReceiptAndPrintableCardAction(params: {
     printableBackupCode: string | null;
   };
 }> {
-  const voucher = await getGiftVoucherById(params.voucherId);
+  let voucher = await getGiftVoucherById(params.voucherId);
   if (!voucher) return { authorized: false, error: 'Gift order not found.' };
 
   let authorized = false;
@@ -973,6 +974,35 @@ export async function getGiftReceiptAndPrintableCardAction(params: {
   }
   if (!authorized) {
     return { authorized: false, error: 'Please open this page from your gift confirmation email or account dashboard.' };
+  }
+
+  // If the user landed on /gift/success right before the Stripe webhook arrived, verify directly with Stripe
+  if (
+    voucher.status === 'pending_payment' &&
+    params.sessionId &&
+    params.sessionId.startsWith('cs_') &&
+    isStripeLiveConfigured()
+  ) {
+    try {
+      const stripe = getStripe();
+      const session = await stripe.checkout.sessions.retrieve(params.sessionId);
+      const matchesVoucher =
+        session.metadata?.giftVoucherId === voucher.id ||
+        voucher.stripe_checkout_session_id === session.id;
+      if (matchesVoucher && session.payment_status === 'paid') {
+        await fulfillPaidGiftVoucherFromStripe({
+          voucherId: voucher.id,
+          stripePaymentIntentId:
+            typeof session.payment_intent === 'string' ? session.payment_intent : null,
+          stripeCheckoutSessionId: session.id,
+          rawManageToken: params.manageToken || session.metadata?.rawManageToken || null,
+          locale: params.locale || session.metadata?.locale || 'en',
+        });
+        voucher = (await getGiftVoucherById(params.voucherId)) || voucher;
+      }
+    } catch (err) {
+      console.warn('[getGiftReceiptAndPrintableCardAction] Stripe session sync check failed:', err);
+    }
   }
 
   const locale = params.locale || 'en';

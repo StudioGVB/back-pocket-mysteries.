@@ -303,12 +303,12 @@ export default function AccountGiftsClient({
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
                             gift.status === 'claimed'
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'bg-brand-pink/10 text-brand-pink'
                               : gift.status === 'reclaimed' || gift.status === 'refunded'
                                 ? 'bg-slate-200 text-slate-600'
                                 : gift.status === 'sent'
-                                  ? 'bg-sky-100 text-sky-800'
-                                  : 'bg-amber-100 text-amber-800'
+                                  ? 'bg-brand-dark/10 text-brand-dark'
+                                  : 'bg-brand-pink/5 text-brand-dark'
                           }`}
                         >
                           {gift.status === 'scheduled' && `⏰ Scheduled: ${gift.scheduled_send_at.slice(0, 10)}`}
