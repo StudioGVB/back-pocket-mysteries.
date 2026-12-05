@@ -789,16 +789,31 @@ export function parseReceiptClue(title: string, rawText: string): ParsedReceiptC
 
   const items: ReceiptLineItem[] = [];
   const noteLines: string[] = [];
-  let merchant = (cleanTitle || 'THE VELVET LOUNGE & BAR').toUpperCase();
-  let timestamp = '23:18 • TERM #04';
+  let merchant = (cleanTitle || 'TRANSACTION RECEIPT').toUpperCase();
+  let timestamp = '';
+  let explicitTax = '';
+  let explicitSubtotal = '';
   let total = '';
 
   const itemPriceRegex = /^(?:(\d+)\s*[xX*]?\s+)?(.+?)\s+[-–.]*\s*(\$\d+(?:[.,]\d{2})?)$/;
 
   lines.forEach(line => {
+    if (/^context(?:\s*\/\s*participants)?\s*:/i.test(line)) {
+      return;
+    }
     if (line.startsWith('🧾')) {
       const cleanedHeader = line.replace(/^🧾\s*/, '').trim();
       if (cleanedHeader) merchant = cleanedHeader.toUpperCase();
+      return;
+    }
+    if (/^(subtotal|sub-total)[\s:]/i.test(line)) {
+      const pMatch = line.match(/\$\d+(?:[.,]\d{2})?/);
+      if (pMatch) explicitSubtotal = pMatch[0];
+      return;
+    }
+    if (/^(tax|gst|vat)[\s:]/i.test(line)) {
+      const pMatch = line.match(/\$\d+(?:[.,]\d{2})?/);
+      if (pMatch) explicitTax = pMatch[0];
       return;
     }
     if (/^(total|amount due|balance)[\s:]/i.test(line)) {
@@ -827,19 +842,10 @@ export function parseReceiptClue(title: string, rawText: string): ParsedReceiptC
     }
   });
 
-  if (items.length === 0) {
+  if (items.length === 0 && !total) {
     const priceMentions = cleanText.match(/\$\d+(?:[.,]\d{2})?/g);
-    items.push({
-      qty: '1',
-      item: (cleanTitle || 'EVIDENCE TRANSACTION').toUpperCase(),
-      price: priceMentions?.[0] || '$85.00',
-    });
-    if (priceMentions && priceMentions.length > 1) {
-      items.push({
-        qty: '1',
-        item: 'SERVICE / SURCHARGE',
-        price: priceMentions[1],
-      });
+    if (priceMentions && priceMentions.length > 0) {
+      total = priceMentions[priceMentions.length - 1];
     }
   }
 
@@ -848,10 +854,11 @@ export function parseReceiptClue(title: string, rawText: string): ParsedReceiptC
     return acc + (isNaN(num) ? 0 : num);
   }, 0);
 
-  const subtotalStr = `$${numericSum.toFixed(2)}`;
-  const taxNum = +(numericSum * 0.085).toFixed(2);
-  const taxStr = `$${taxNum.toFixed(2)}`;
-  const computedTotal = total || `$${(numericSum + taxNum).toFixed(2)}`;
+  const subtotalStr =
+    explicitSubtotal || (items.length > 0 && numericSum > 0 ? `$${numericSum.toFixed(2)}` : '');
+  const taxStr = explicitTax;
+  const computedTotal =
+    total || (items.length > 0 && numericSum > 0 ? `$${numericSum.toFixed(2)}` : '');
 
   return {
     merchant,
@@ -1017,8 +1024,8 @@ export function parseCctvClue(
 ): ParsedCctvClue {
   const rawDesc = hydratedDescription ?? clue.description ?? '';
   const cleanTitle = stripCustomerFacingTitle(clue.title);
-  let camera = 'CAM 03 • MAIN HALL';
-  let timestamp = '2026-10-31 23:14:08 UTC';
+  let camera = 'SECURITY CAM';
+  let timestamp = '';
 
   const timeRangeMatch = rawDesc.match(/Time\s*Range\s*:\s*([^\n]+)/i);
   const explicitTimestampMatch = rawDesc.match(/^Timestamp\s*:\s*([^\n]+)/im);
@@ -1114,23 +1121,29 @@ export function parseSearchLogClue(title: string, rawText: string): ParsedSearch
     .map(l => l.trim())
     .filter(Boolean);
 
+  const combinedSearchText = `${cleanTitle} ${rawText}`;
   const isSmartHomeOrSensorLog = /smart[- ]?home|sensor\s*log|power\s*log|smart[- ]?outlet|chimney\s*sensor/i.test(
-    `${cleanTitle} ${rawText}`
+    combinedSearchText
   );
+  const isEyeSpy = /eye\s*spy/i.test(combinedSearchText);
   let mode: 'search' | 'audit' =
-    isSmartHomeOrSensorLog || /audit|sec cam|file unfound|actioned by/i.test(`${cleanTitle} ${rawText}`)
+    isSmartHomeOrSensorLog || /audit|sec cam|file unfound|actioned by/i.test(combinedSearchText)
       ? 'audit'
       : 'search';
   let systemName = isSmartHomeOrSensorLog
     ? 'SMART HOME HUB LOG'
     : mode === 'audit'
-    ? 'SECURITY SERVER AUDIT'
-    : 'EYE SPY INTERCEPT';
+    ? 'SECURITY SYSTEM AUDIT'
+    : isEyeSpy
+    ? 'EYE SPY INTERCEPT'
+    : 'BROWSER HISTORY LOG';
   let deviceOrUrl = isSmartHomeOrSensorLog
     ? 'homelink://local-hub/sensor-events'
     : mode === 'audit'
-    ? 'sys://server-log/sec-cam-4b'
-    : 'eyespy://device-269/history';
+    ? 'sys://security-log/audit'
+    : isEyeSpy
+    ? 'eyespy://device/history'
+    : 'browser://history/recent';
   let errorBanner: string | undefined;
   const metaRows: { label: string; value: string }[] = [];
   const queries: SearchQueryItem[] = [];
@@ -1412,11 +1425,14 @@ export function parseMedicalClue(title: string, rawText: string): ParsedMedicalC
     .map(l => l.trim())
     .filter(Boolean);
 
-  let medication = cleanTitle.replace(/^Prescription:\s*/i, '').trim() || 'TEMAZEPAM 10MG';
-  let prescribedTo = 'PATIENT ON FILE';
-  let issueDate = '3 Weeks Ago';
-  let refCode = 'RX-10-3-204';
-  let warning = 'May cause drowsiness. Fatal when mixed with alcohol.';
+  const medRefNum = Math.abs(
+    (cleanTitle || 'rx').split('').reduce((a, c) => a + c.charCodeAt(0), 2041)
+  );
+  let medication = cleanTitle.replace(/^Prescription:\s*/i, '').trim() || 'PRESCRIPTION RECORD';
+  let prescribedTo = '';
+  let issueDate = '';
+  let refCode = `RX-${medRefNum}`;
+  let warning = '';
   const extraLines: string[] = [];
 
   lines.forEach((line, idx) => {

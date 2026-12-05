@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/server';
@@ -10,11 +10,7 @@ export const metadata: Metadata = {
     'Gift a personalised murder mystery party game or store credit to friends & family. Schedule delivery for Christmas Day, Birthdays, or Hens nights with a custom themed card.',
 };
 
-export default async function GiftPage(props: {
-  params: Promise<{ locale: string }>;
-}) {
-  const { locale } = await props.params;
-
+async function GiftBuilderWithUser({ locale }: { locale: string }) {
   let initialUserName = '';
   let initialUserEmail = '';
   try {
@@ -29,6 +25,20 @@ export default async function GiftPage(props: {
   } catch {
     // Public guest shopper
   }
+
+  return (
+    <GiftBuilderClient
+      locale={locale}
+      initialUserName={initialUserName}
+      initialUserEmail={initialUserEmail}
+    />
+  );
+}
+
+export default async function GiftPage(props: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await props.params;
 
   return (
     <div className="bg-[#faf7fc] min-h-screen py-10 lg:py-14">
@@ -55,11 +65,15 @@ export default async function GiftPage(props: {
           </Link>
         </div>
 
-        <GiftBuilderClient
-          locale={locale}
-          initialUserName={initialUserName}
-          initialUserEmail={initialUserEmail}
-        />
+        <Suspense
+          fallback={
+            <div className="rounded-3xl bg-white border border-gray-100 p-10 text-center text-xs font-bold text-gray-400 animate-pulse">
+              Loading Gift Builder…
+            </div>
+          }
+        >
+          <GiftBuilderWithUser locale={locale} />
+        </Suspense>
       </div>
     </div>
   );
