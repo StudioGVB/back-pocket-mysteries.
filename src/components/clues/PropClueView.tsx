@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   extractPrimaryClueTimestamp,
   stripCustomerFacingTitle,
@@ -19,6 +19,13 @@ export function PropClueView({
   const title = stripCustomerFacingTitle(rawTitle) || 'Physical Evidence';
   const description = (hydratedDescription ?? clue.description ?? '').trim();
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [clue.static_image_url]);
+
+  const hasWorkingImage = Boolean(clue.static_image_url && !imgError);
 
   const detectedTimestamp = extractPrimaryClueTimestamp(
     title,
@@ -35,7 +42,7 @@ export function PropClueView({
         {showImage && (
           <div
             onClick={(e) => {
-              if (clue.static_image_url) {
+              if (hasWorkingImage) {
                 e.stopPropagation();
                 setIsLightboxOpen(true);
               }
@@ -43,21 +50,27 @@ export function PropClueView({
             className={`relative w-full ${
               compact ? 'aspect-[4/3]' : 'aspect-square'
             } bg-slate-900 overflow-hidden ${
-              clue.static_image_url ? 'cursor-zoom-in group' : ''
+              hasWorkingImage ? 'cursor-zoom-in group' : ''
             }`}
           >
-            {clue.static_image_url ? (
+            {hasWorkingImage ? (
               <img
-                src={clue.static_image_url}
+                src={clue.static_image_url || undefined}
                 alt={displayTitle}
+                onError={() => setImgError(true)}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
             ) : (
-              <div className="w-full h-full bg-gradient-to-br from-slate-900 via-slate-950 to-black flex flex-col items-center justify-center gap-2 select-none">
+              <div className="w-full h-full bg-gradient-to-br from-slate-900 via-slate-950 to-black flex flex-col items-center justify-center gap-2 px-4 text-center select-none">
                 <span className="text-3xl opacity-60">🔍</span>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">
-                  Physical Evidence Prop
+                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                  {imgError ? 'Evidence Photo Unavailable' : 'Physical Evidence Prop'}
                 </span>
+                {imgError && (
+                  <span className="text-[10px] text-amber-400/90 font-medium">
+                    Click &ldquo;Generate Real Photos&rdquo; to regenerate
+                  </span>
+                )}
               </div>
             )}
             <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/75 border border-white/15 text-[9px] font-black uppercase tracking-widest text-amber-300 backdrop-blur-md shadow-md">
@@ -70,7 +83,7 @@ export function PropClueView({
               </div>
             )}
 
-            {clue.static_image_url && (
+            {hasWorkingImage && (
               <div className="absolute bottom-2.5 right-3 px-2.5 py-1 rounded-full bg-black/75 border border-white/20 text-[9px] font-black uppercase tracking-wider text-white/90 backdrop-blur-md opacity-90 group-hover:opacity-100 group-hover:bg-brand-pink group-hover:border-brand-pink transition-all">
                 🔍 Tap to Zoom
               </div>

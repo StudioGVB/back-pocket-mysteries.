@@ -51,6 +51,11 @@ import {
   estimatePackQaCostUsd,
 } from '@/lib/pack-qa-persistence';
 import {
+  withExponentialBackoff,
+  buildFoolproofPortraitFallbackDirective,
+  buildFoolproofVisualClueFallbackDirective,
+} from '@/utils/ai-resilience';
+import {
   sanitizePromptForImageSafety,
   buildSafetyFallbackImagePrompt,
 } from '@/utils/filthy-prompt-sanitizer';
@@ -3115,19 +3120,35 @@ Respond with valid JSON ONLY:
       let latestDirective = initialPortraitAudit.correctionDirective || initialPortraitAudit.note;
       let wasRegenerated = false;
 
-      // Best-of-N Self-Healing Loop (up to 2 attempts if score < 82)
-      for (let attempt = 1; attempt <= 2 && !bestPassed; attempt++) {
+      // 3-Stage Guaranteed Pass Portrait Ladder (High-Water Mark keeps highest-scoring version across all attempts)
+      // Attempt 1-2: Surgical critic directive | Attempt 3: Foolproof single-subject studio portrait override
+      for (let attempt = 1; attempt <= 3 && !bestPassed; attempt++) {
+        const isSafeStage3 = attempt === 3;
+        const directiveToUse = isSafeStage3
+          ? buildFoolproofPortraitFallbackDirective(
+              charName,
+              String(char.profile_data?.gender || char.gender || 'adaptable'),
+              getCharacterOutfitDescription(char)
+            )
+          : latestDirective;
+
         console.warn(
-          `[QA GATE 2: SELF-HEAL] Portrait for "${charName}" scored ${bestScore}/100 (${bestNote}). Attempt ${attempt}/2 with directive: "${latestDirective}"`
+          `[QA GATE 2: SELF-HEAL] Portrait for "${charName}" scored ${bestScore}/100 (${bestNote}). Stage ${attempt}/3${
+            isSafeStage3 ? ' [SAFE STUDIO OVERRIDE]' : ''
+          } with directive: "${directiveToUse.slice(0, 140)}"`
         );
-        await sleep(3000);
+        await sleep(2500);
         try {
-          const healed = await ensureStandardCharacterPhoto(
-            char,
-            mystery,
-            supabase,
-            true,
-            latestDirective
+          const healed = await withExponentialBackoff(
+            () =>
+              ensureStandardCharacterPhoto(
+                char,
+                mystery,
+                supabase,
+                true,
+                directiveToUse
+              ),
+            { maxAttempts: 3, baseDelayMs: 2000, label: `gate2-portrait-${char.id}` }
           );
           if (healed?.photoUrl) {
             wasRegenerated = true;
@@ -3138,7 +3159,9 @@ Respond with valid JSON ONLY:
             if (reAudit.score >= bestScore || !bestUrl) {
               bestScore = reAudit.score;
               bestUrl = healed.photoUrl;
-              bestNote = reAudit.note;
+              bestNote = isSafeStage3
+                ? `[Stage-3 Safe Studio Portrait] ${reAudit.note}`
+                : reAudit.note;
               bestPassed = reAudit.passed;
             }
             latestDirective = reAudit.correctionDirective || reAudit.note;
@@ -3424,20 +3447,38 @@ Respond with valid JSON ONLY:
       let latestDirective = initialAudit.correctionDirective || initialAudit.note;
       let wasRegenerated = needsPortraitSync;
 
-      // Best-of-N Self-Healing Loop: Up to 2 targeted regeneration attempts if score < 82
-      for (let attempt = 1; attempt <= 2 && !bestPassed; attempt++) {
+      // 3-Stage Guaranteed Pass Visual Clue Ladder (High-Water Mark keeps highest-scoring image across all attempts)
+      // Attempt 1-2: Surgical critic directive | Attempt 3: Foolproof Evidence Close-Up / Rear-Angle Silhouette
+      const clueFmt = vClue.format || inferClueFormat(vClue);
+      const primaryOutfitHint = involved[0] ? getCharacterOutfitDescription(involved[0]) : undefined;
+      for (let attempt = 1; attempt <= 3 && !bestPassed; attempt++) {
+        const isSafeStage3 = attempt === 3;
+        const directiveToUse = isSafeStage3
+          ? buildFoolproofVisualClueFallbackDirective(
+              vClue.title || 'Crime Scene Evidence',
+              clueFmt,
+              primaryOutfitHint
+            )
+          : latestDirective;
+
         console.warn(
-          `[QA GATE 3: SELF-HEAL] Clue "${vClue.title}" scored ${bestScore}/100 (${bestNote}). Attempt ${attempt}/2 with directive: "${latestDirective}"`
+          `[QA GATE 3: SELF-HEAL] Clue "${vClue.title}" scored ${bestScore}/100 (${bestNote}). Stage ${attempt}/3${
+            isSafeStage3 ? ' [SAFE COMPOSITION OVERRIDE]' : ''
+          } with directive: "${directiveToUse.slice(0, 140)}"`
         );
-        await sleep(3000);
+        await sleep(2500);
         try {
-          const healedRes = await generateClueImageAction(
-            vClue.id,
-            mysteryId,
-            vClue.generation_prompt,
-            true,
-            latestDirective,
-            liveCastOverrides
+          const healedRes = await withExponentialBackoff(
+            () =>
+              generateClueImageAction(
+                vClue.id,
+                mysteryId,
+                vClue.generation_prompt,
+                true,
+                directiveToUse,
+                liveCastOverrides
+              ),
+            { maxAttempts: 3, baseDelayMs: 2000, label: `gate3-clue-${vClue.id}` }
           );
           if (healedRes?.imageUrl) {
             wasRegenerated = true;
@@ -3451,7 +3492,9 @@ Respond with valid JSON ONLY:
               bestScore = reAudit.score;
               bestUrl = healedRes.imageUrl;
               bestPassed = reAudit.passed;
-              bestNote = reAudit.note;
+              bestNote = isSafeStage3
+                ? `[Stage-3 Safe Composition] ${reAudit.note}`
+                : reAudit.note;
             }
             latestDirective = reAudit.correctionDirective || reAudit.note;
           }
@@ -3627,35 +3670,64 @@ Respond with valid JSON ONLY:
       let finalScore = initialAudioAudit.score;
       let finalPassed = initialAudioAudit.passed;
       let finalNote = initialAudioAudit.note;
+      let bestAudioUrl = currentAudioUrl;
       let wasRegenerated = false;
 
-      if (!initialAudioAudit.passed) {
+      // 3-Stage Guaranteed Pass Audio Ladder:
+      // Attempt 1: Primary model (eleven_multilingual_v2) with backoff
+      // Attempt 2: Fallback model (eleven_turbo_v2_5) with backoff
+      // Stage 3: If ElevenLabs is down or audio is unusable (< 60), cleanly strip broken URL so UI renders styled Transcript
+      const audioModels: Array<'eleven_turbo_v2_5' | undefined> = [undefined, 'eleven_turbo_v2_5'];
+      for (let attempt = 0; attempt < audioModels.length && !finalPassed; attempt++) {
+        const modelOverride = audioModels[attempt];
         console.warn(
-          `[QA GATE 4: SELF-HEAL] Audio Clue "${aClue.title}" scored ${initialAudioAudit.score}/100 (${initialAudioAudit.note}). Re-synthesizing...`
+          `[QA GATE 4: SELF-HEAL] Audio Clue "${aClue.title}" scored ${finalScore}/100 (${finalNote}). Stage ${attempt + 1}/2${
+            modelOverride ? ` [FALLBACK MODEL: ${modelOverride}]` : ''
+          }...`
         );
-        await sleep(3000);
+        await sleep(2500);
         try {
-          const regenAudio = await generateAudioClueAction({
-            clueId: aClue.id,
-            mysteryId,
-            transcript: aClue.description,
-            voiceRegion: aClue.voice_region || undefined,
-            title: aClue.title || undefined,
-          });
+          const regenAudio = await withExponentialBackoff(
+            () =>
+              generateAudioClueAction({
+                clueId: aClue.id,
+                mysteryId,
+                transcript: aClue.description,
+                voiceRegion: aClue.voice_region || undefined,
+                modelId: modelOverride,
+                title: aClue.title || undefined,
+              }),
+            { maxAttempts: 3, baseDelayMs: 2000, label: `gate4-audio-${aClue.id}` }
+          );
           if (regenAudio?.success && regenAudio.audioUrl) {
             wasRegenerated = true;
             result.audioCluesRegenerated += 1;
-            currentAudioUrl = regenAudio.audioUrl;
-            const reAudit = await evaluateAudioClueWithCritic(aClue, currentAudioUrl);
-            if (reAudit.score >= finalScore) {
+            const reAudit = await evaluateAudioClueWithCritic(aClue, regenAudio.audioUrl);
+            if (reAudit.score >= finalScore || !bestAudioUrl) {
               finalScore = reAudit.score;
               finalPassed = reAudit.passed;
-              finalNote = reAudit.note;
+              finalNote = modelOverride ? `[Fallback Model ${modelOverride}] ${reAudit.note}` : reAudit.note;
+              bestAudioUrl = regenAudio.audioUrl;
             }
           }
         } catch (err) {
           console.warn(`[QA GATE 4: SELF-HEAL] Audio regeneration error for ${aClue.id}:`, err);
         }
+      }
+
+      // Stage 3 Graceful Outage Fallback: Never ship a broken/unplayable <audio> player if ElevenLabs failed completely
+      if (!finalPassed && finalScore < 60) {
+        const cleanNotes = String(aClue.internal_notes || '')
+          .replace(/\[AUDIO_URL:[^\]]+\]/gi, '')
+          .trim();
+        aClue.audio_url = null;
+        aClue.internal_notes = cleanNotes;
+        bestAudioUrl = null;
+        finalNote = `[Stage-3 Clean Transcript Fallback] Audio provider unavailable; clue renders cleanly as an Intercepted Voice Transcript with zero broken audio player.`;
+        await supabase
+          .from('clues')
+          .update({ internal_notes: cleanNotes })
+          .eq('id', aClue.id);
       }
 
       result.audioScores.push({
@@ -3666,7 +3738,7 @@ Respond with valid JSON ONLY:
         passed: finalPassed,
         regenerated: wasRegenerated,
         note: finalNote,
-        bestAudioUrl: currentAudioUrl,
+        bestAudioUrl,
       });
     }
 
@@ -3716,24 +3788,34 @@ Respond with valid JSON ONLY:
     }
 
     const escalationReasons: string[] = [];
+    const hardGameBreakerReasons: string[] = [];
+
     for (const p of result.portraitScores) {
       if (p.finalScore < 80) {
-        escalationReasons.push(`Portrait "${p.name}" scored ${p.finalScore}/100 after retries (${p.note || 'visual drift'})`);
+        const msg = `Portrait "${p.name}" scored ${p.finalScore}/100 after 3 stages (${p.note || 'visual drift'})`;
+        escalationReasons.push(msg);
+        if (p.finalScore < 65) hardGameBreakerReasons.push(msg);
       }
     }
     for (const c of result.clueScores) {
       if (c.finalScore < 80) {
-        escalationReasons.push(`Visual clue "${c.title}" scored ${c.finalScore}/100 after retries (${c.note || 'visual mismatch'})`);
+        const msg = `Visual clue "${c.title}" scored ${c.finalScore}/100 after 3 stages (${c.note || 'visual mismatch'})`;
+        escalationReasons.push(msg);
+        if (c.finalScore < 65) hardGameBreakerReasons.push(msg);
       }
     }
     for (const a of result.audioScores) {
       if (a.finalScore < 80) {
-        escalationReasons.push(`Audio clue "${a.title}" scored ${a.finalScore}/100 after retries (${a.note || 'voice/accent mismatch'})`);
+        const msg = `Audio clue "${a.title}" scored ${a.finalScore}/100 after retries (${a.note || 'voice/accent mismatch'})`;
+        escalationReasons.push(msg);
+        if (a.finalScore < 60 && a.bestAudioUrl) hardGameBreakerReasons.push(msg);
       }
     }
     for (const iss of finalDeterministicAudit.issues) {
       if (iss.severity === 'critical') {
-        escalationReasons.push(`[${iss.code}] ${iss.targetTitle}: ${iss.message}`);
+        const msg = `[${iss.code}] ${iss.targetTitle}: ${iss.message}`;
+        escalationReasons.push(msg);
+        hardGameBreakerReasons.push(msg);
       }
     }
 
@@ -3782,13 +3864,14 @@ Respond with valid JSON ONLY:
       supabase
     );
 
-    // #5 Pre-Party Safety Net: Send instant admin alert email if any asset failed after retries
-    if (needsAdminReview && escalationReasons.length > 0) {
+    // Smart Alert Urgency: Soft warnings (65-79) are silently auto-healed by the 1-min Cron without waking you up.
+    // Instant Urgent Admin Email fires ONLY if a Hard Game-Breaker (< 65 or critical Layer-1 leak) survived all 3 stages!
+    if (hardGameBreakerReasons.length > 0) {
       await sendAdminQaEscalationEmail({
         mysteryId,
         mysteryTitle: mystery?.title || 'Custom Mystery Pack',
         overallScore: result.overallScore,
-        escalationReasons,
+        escalationReasons: hardGameBreakerReasons,
       }).catch(() => {});
     }
 

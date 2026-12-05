@@ -99,7 +99,7 @@ export function MysteryPreLaunchQaPanel({
           body: JSON.stringify({
             mysteryId,
             action: 'run_next_batch',
-            batchSize: 4,
+            batchSize: latest.mode === 'full_visual' ? 1 : 4,
           }),
         });
         const json = await res.json();
@@ -1500,7 +1500,14 @@ export function MysteryPreLaunchQaPanel({
                                   <img
                                     src={ca.portraitUrl || ca.guest?.avatar_url}
                                     alt={ca.guest?.name || ca.roleTitle}
-                                    className="w-5 h-5 rounded-full object-cover object-top border border-white/20 shrink-0"
+                                    onError={(e) => {
+                                      const target = e.currentTarget;
+                                      const fallback = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(
+                                        ca.guest?.name || ca.roleTitle
+                                      )}`;
+                                      if (target.src !== fallback) target.src = fallback;
+                                    }}
+                                    className="w-5 h-5 rounded-full object-cover object-top border border-white/20 shrink-0 bg-slate-800"
                                   />
                                 )}
                                 <span className="font-black truncate">{ca.guest?.name}</span>
@@ -1559,7 +1566,10 @@ export function MysteryPreLaunchQaPanel({
                               isRunningBatch || generatingVisualsForPack !== null
                             }
                             onClick={() =>
-                              handleGeneratePackVisuals(run.runNumber, false)
+                              handleGeneratePackVisuals(
+                                run.runNumber,
+                                Boolean(run.visualsGenerated)
+                              )
                             }
                             className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-50 whitespace-nowrap transition-all ${
                               isSelected
@@ -1570,7 +1580,7 @@ export function MysteryPreLaunchQaPanel({
                             {isGeneratingThisPack
                               ? `🎨 Generating Photos & Vision Audit…`
                               : run.visualsGenerated
-                              ? '🔍 Re-Run Vision Critic'
+                              ? '🔄 Regenerate Photos & Vision Audit'
                               : '🎨 Generate Photos & Vision Audit'}
                           </button>
                         </div>
@@ -1680,6 +1690,24 @@ export function MysteryPreLaunchQaPanel({
 
                   {/* Export & Screen Pack Actions */}
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isRunningBatch || generatingVisualsForPack !== null}
+                      onClick={() =>
+                        handleGeneratePackVisuals(
+                          selectedRun.runNumber,
+                          Boolean(selectedRun.visualsGenerated)
+                        )
+                      }
+                      className="px-3.5 py-2 rounded-xl bg-brand-pink hover:bg-pink-500 text-white text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer shadow-sm whitespace-nowrap disabled:opacity-50"
+                    >
+                      {generatingVisualsForPack === selectedRun.runNumber
+                        ? '🎨 Generating Portraits & Clue Photos…'
+                        : selectedRun.visualsGenerated
+                        ? '🔄 Regenerate Fresh Photos & Audit'
+                        : '🎨 Generate Real Photos & Vision Audit'}
+                    </button>
+
                     {selectedRun.exportHtmlUrl && (
                       <a
                         href={selectedRun.exportHtmlUrl}
@@ -1757,7 +1785,14 @@ export function MysteryPreLaunchQaPanel({
                               <img
                                 src={ca.portraitUrl || ca.guest?.avatar_url}
                                 alt={ca.guest?.name || ca.roleTitle}
-                                className="w-11 h-11 rounded-xl object-cover object-top border border-white/20 shrink-0"
+                                onError={(e) => {
+                                  const target = e.currentTarget;
+                                  const fallback = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(
+                                    ca.guest?.name || ca.roleTitle
+                                  )}`;
+                                  if (target.src !== fallback) target.src = fallback;
+                                }}
+                                className="w-11 h-11 rounded-xl object-cover object-top border border-white/20 shrink-0 bg-slate-800"
                               />
                             )}
                           <div className="min-w-0 flex-1">

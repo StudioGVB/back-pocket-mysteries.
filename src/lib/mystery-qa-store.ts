@@ -625,8 +625,12 @@ export const TWENTY_RUN_PERMUTATIONS: RunPermutationSpec[] = [
 
 function getQaStoreFilePath(mysteryId: string): string {
   const dir = path.join(/*turbopackIgnore: true*/ process.cwd(), 'data', 'mystery-qa-runs');
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  try {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  } catch {
+    // Non-fatal on Vercel read-only serverless filesystem
   }
   return path.join(dir, `${mysteryId}.json`);
 }
@@ -643,9 +647,13 @@ export function loadMysteryQaSuite(mysteryId: string): MysteryQaSuiteState | nul
 }
 
 export function saveMysteryQaSuite(state: MysteryQaSuiteState): void {
-  const filePath = getQaStoreFilePath(state.mysteryId);
   state.updatedAt = new Date().toISOString();
-  fs.writeFileSync(filePath, JSON.stringify(state, null, 2), 'utf8');
+  try {
+    const filePath = getQaStoreFilePath(state.mysteryId);
+    fs.writeFileSync(filePath, JSON.stringify(state, null, 2), 'utf8');
+  } catch {
+    // Non-fatal on Vercel read-only serverless filesystem — Supabase is the durable source of truth
+  }
 }
 
 function validateStructuredClueFormat(
@@ -883,11 +891,139 @@ Respond with valid JSON ONLY matching this exact schema:
 }
 
 /**
+ * Checks whether a local `/...` public URL actually exists on disk (prevents serving dead 404 QA paths).
+ * Remote `http(s)://` and `data:` URLs are treated as externally hosted / inline.
+ */
+export function isLocalPublicAssetAvailable(urlOrPath?: string | null): boolean {
+  if (!urlOrPath || typeof urlOrPath !== 'string') return false;
+  if (
+    urlOrPath.startsWith('http://') ||
+    urlOrPath.startsWith('https://') ||
+    urlOrPath.startsWith('data:')
+  ) {
+    return true;
+  }
+  if (urlOrPath.startsWith('/')) {
+    // Legacy deleted qa-pack* / qa-*.jpg local paths never exist in production
+    if (/^\/generated-(avatars|clues)\/qa-/i.test(urlOrPath)) {
+      try {
+        const cleanRel = urlOrPath.split('?')[0].replace(/^\/+/, '');
+        const absPath = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', cleanRel);
+        return fs.existsSync(absPath);
+      } catch {
+        return false;
+      }
+    }
+    try {
+      const cleanRel = urlOrPath.split('?')[0].replace(/^\/+/, '');
+      const absPath = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', cleanRel);
+      return fs.existsSync(absPath);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Checks if a portrait URL is a real generated photorealistic image (not a Dicebear SVG placeholder).
+ */
+function isRealPhotorealisticPortraitUrl(url?: string | null): boolean {
+  if (!url) return false;
+  if (url.includes('api.dicebear.com')) return false;
+  return isLocalPublicAssetAvailable(url);
+}
+
+/**
+ * Auto-heals any previously saved QA suite containing dead local `/generated-avatars/qa-*`
+ * or `/generated-clues/qa-*` paths that were deleted from `public/` so nothing 404s in the UI.
+ */
+export function sanitizeStaleQaSuiteAssets(
+  suite: MysteryQaSuiteState,
+  mystery?: any
+): { suite: MysteryQaSuiteState; mutated: boolean } {
+  let mutated = false;
+  const clueById = new Map<string, any>();
+  const charById = new Map<string, any>();
+  for (const cl of mystery?.clues || []) clueById.set(String(cl.id), cl);
+  for (const ch of mystery?.characters || []) charById.set(String(ch.id), ch);
+
+  for (const run of suite.runs || []) {
+    // Ensure exportHtmlUrl points to the live API route that works on Vercel serverless
+    const dynamicExportUrl = `/api/admin/mystery-qa-runner?mysteryId=${encodeURIComponent(
+      suite.mysteryId
+    )}&exportRun=${run.runNumber}`;
+    if (run.exportHtmlUrl && run.exportHtmlUrl.startsWith('/exports/')) {
+      run.exportHtmlUrl = dynamicExportUrl;
+      mutated = true;
+    }
+
+    let allActiveHaveRealPortraits = true;
+    for (const ca of run.castAssignments || []) {
+      if (ca.isDroppedOptional) continue;
+      const poolMatch = ca.guest
+        ? SYNTHETIC_GUEST_POOL.find((g) => g.id === ca.guest!.id)
+        : null;
+      if (ca.guest && poolMatch && !isLocalPublicAssetAvailable(ca.guest.avatar_url)) {
+        ca.guest = { ...ca.guest, avatar_url: poolMatch.avatar_url };
+        mutated = true;
+      }
+      if (!isLocalPublicAssetAvailable(ca.portraitUrl)) {
+        const dbChar = charById.get(String(ca.characterId));
+        const dbCharPhoto =
+          run.runNumber === 1 ? dbChar?.profile_data?.standard_character_photo_url : null;
+        ca.portraitUrl =
+          (isLocalPublicAssetAvailable(dbCharPhoto) ? dbCharPhoto : null) ||
+          poolMatch?.avatar_url ||
+          ca.guest?.avatar_url ||
+          null;
+        mutated = true;
+      }
+      if (!isRealPhotorealisticPortraitUrl(ca.portraitUrl)) {
+        allActiveHaveRealPortraits = false;
+      }
+    }
+
+    let anyPhotoClueMissing = false;
+    for (const ec of run.evaluatedClues || []) {
+      const isPhotoClue = ec.format === 'physical_prop' || ec.format === 'cctv';
+      if (!isPhotoClue) continue;
+      if (!isLocalPublicAssetAvailable(ec.staticImageUrl)) {
+        const dbClue = clueById.get(String(ec.clueId));
+        const dbUrl = dbClue?.static_image_url || null;
+        ec.staticImageUrl = isLocalPublicAssetAvailable(dbUrl) ? dbUrl : null;
+        mutated = true;
+      }
+      if (!ec.staticImageUrl) {
+        anyPhotoClueMissing = true;
+      }
+    }
+
+    const accurateVisualsGenerated =
+      allActiveHaveRealPortraits && !anyPhotoClueMissing;
+    if (run.visualsGenerated && !accurateVisualsGenerated) {
+      run.visualsGenerated = false;
+      mutated = true;
+    }
+  }
+
+  return { suite, mutated };
+}
+
+/**
  * Reads a local public path (e.g. `/generated-avatars/...`) or remote URL into a base64 JPEG/PNG string.
+ * Skips SVG URLs (like Dicebear) because Gemini inlineData expects raster image/jpeg or image/png.
  */
 async function readImageToBase64(urlOrPath?: string | null): Promise<string | null> {
   if (!urlOrPath) return null;
+  if (urlOrPath.includes('api.dicebear.com') || /\.svg(\?|$)/i.test(urlOrPath)) {
+    return null;
+  }
   try {
+    if (urlOrPath.startsWith('data:image/')) {
+      const idx = urlOrPath.indexOf(',');
+      return idx > -1 ? urlOrPath.slice(idx + 1) : null;
+    }
     if (urlOrPath.startsWith('/')) {
       const cleanRel = urlOrPath.split('?')[0].replace(/^\/+/, '');
       const absPath = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', cleanRel);
@@ -898,7 +1034,10 @@ async function readImageToBase64(urlOrPath?: string | null): Promise<string | nu
     if (urlOrPath.startsWith('http://') || urlOrPath.startsWith('https://')) {
       const res = await fetch(urlOrPath);
       if (!res.ok) return null;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('svg')) return null;
       const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.byteLength < 1000) return null;
       return buf.toString('base64');
     }
   } catch {
@@ -907,10 +1046,67 @@ async function readImageToBase64(urlOrPath?: string | null): Promise<string | nu
   return null;
 }
 
+/**
+ * Uploads a generated QA portrait or clue JPEG to Supabase Storage (`character-images` bucket)
+ * so every test pack visual works permanently on Vercel production AND local dev with zero repo bloat.
+ */
+async function uploadQaImageToSupabase(
+  storagePath: string,
+  base64Data: string,
+  supabaseClient?: any
+): Promise<string> {
+  const fileBuffer = Buffer.from(base64Data, 'base64');
+  try {
+    const sb = supabaseClient || (await createClient());
+    const { error: uploadError } = await sb.storage
+      .from('character-images')
+      .upload(storagePath, fileBuffer, {
+        contentType: 'image/jpeg',
+        upsert: true,
+      });
+    if (!uploadError) {
+      const { data: pubData } = sb.storage
+        .from('character-images')
+        .getPublicUrl(storagePath);
+      if (pubData?.publicUrl) {
+        return pubData.publicUrl;
+      }
+    } else {
+      console.warn('[QA STORAGE] Upload failed, using data URI fallback:', uploadError.message);
+    }
+  } catch (err: any) {
+    console.warn('[QA STORAGE] Exception uploading image, using data URI fallback:', err?.message || err);
+  }
+  return `data:image/jpeg;base64,${base64Data}`;
+}
+
+/**
+ * Executes async tasks with bounded concurrency so 6 portraits + 6 clue images finish in ~15-25s.
+ */
+async function runWithConcurrency<T>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<void>
+): Promise<void> {
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const idx = cursor++;
+      if (idx >= items.length) break;
+      await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+}
+
 function getVisualCriticCachePath(mysteryId: string, runNumber: number): string {
   const dir = path.join(/*turbopackIgnore: true*/ process.cwd(), 'data', 'mystery-qa-runs');
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  try {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  } catch {
+    // Non-fatal on Vercel read-only filesystem
   }
   return path.join(dir, `visual-critics-${mysteryId}-pack${runNumber}.json`);
 }
@@ -939,19 +1135,21 @@ function saveCachedVisualCritics(
     const p = getVisualCriticCachePath(mysteryId, runNumber);
     fs.writeFileSync(p, JSON.stringify(data, null, 2), 'utf8');
   } catch {
-    // ignore
+    // Non-fatal on Vercel read-only filesystem
   }
 }
 
 /**
- * Generates real Stage 1 Character Costume Portraits + Stage 2 Character-Depicting Clue Photos
- * for a Test Pack (or reuses existing Pack #1 real-friend assets) and runs the Gemini Multimodal
- * Vision Critic (`gemini-2.5-flash`) over each generated clue image.
+ * Generates REAL Stage 1 Character Costume Portraits + REAL Stage 2 Character-Depicting & Missing Clue Photos
+ * uploaded durably to Supabase Storage (`character-images/qa-packs/...`), then runs the Gemini Multimodal
+ * Vision Critic (`gemini-2.5-flash`) over every photo/CCTV clue.
  */
 export async function generateTestPackVisualAssets(
   mystery: any,
   spec: RunPermutationSpec,
-  forceRegenerate = false
+  forceRegenerate = false,
+  existingRun?: QaSingleRunResult | null,
+  supabaseClient?: any
 ): Promise<{
   characterPortraits: Record<string, string>;
   clueImages: Record<string, string>;
@@ -962,18 +1160,47 @@ export async function generateTestPackVisualAssets(
   const rawCharacters: any[] = mystery?.characters || [];
   const rawClues: any[] = mystery?.clues || [];
 
-  const avatarsDir = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', 'generated-avatars');
-  const cluesDir = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', 'generated-clues');
-  fs.mkdirSync(avatarsDir, { recursive: true });
-  fs.mkdirSync(cluesDir, { recursive: true });
-
   const characterPortraits: Record<string, string> = {};
+  const portraitBase64Map: Record<string, string> = {};
   const clueImages: Record<string, string> = {};
+  const clueBase64Map: Record<string, string> = {};
   const visualCriticResults: Record<
     string,
     { score: number; passed: boolean; note: string }
-  > = loadCachedVisualCritics(String(mystery.id), spec.runNumber);
+  > = {
+    ...loadCachedVisualCritics(String(mystery.id), spec.runNumber),
+  };
+
+  // Seed visualCriticResults from existingRun so cached results survive Vercel cold starts
+  if (!forceRegenerate && existingRun?.evaluatedClues) {
+    for (const ec of existingRun.evaluatedClues) {
+      if (typeof ec.visualCriticScore === 'number' && ec.visualCriticNote) {
+        visualCriticResults[ec.clueId] = {
+          score: ec.visualCriticScore,
+          passed: Boolean(ec.visualCriticPassed ?? ec.visualCriticScore >= 82),
+          note: ec.visualCriticNote,
+        };
+      }
+    }
+  }
+
   let visualGenerationCostUsd = 0;
+
+  // Map previously generated valid Supabase portraits & clue images from existingRun
+  const existingPortraitsByCharId = new Map<string, string>();
+  const existingClueImagesById = new Map<string, string>();
+  if (!forceRegenerate && existingRun) {
+    for (const ca of existingRun.castAssignments || []) {
+      if (isRealPhotorealisticPortraitUrl(ca.portraitUrl)) {
+        existingPortraitsByCharId.set(String(ca.characterId), ca.portraitUrl!);
+      }
+    }
+    for (const ec of existingRun.evaluatedClues || []) {
+      if (ec.staticImageUrl && isLocalPublicAssetAvailable(ec.staticImageUrl)) {
+        existingClueImagesById.set(String(ec.clueId), ec.staticImageUrl);
+      }
+    }
+  }
 
   // 1. Resolve cast assignments for this pack
   const optionalChars = rawCharacters.filter(
@@ -983,7 +1210,12 @@ export async function generateTestPackVisualAssets(
     optionalChars.slice(0, spec.dropOptionalCount).map((c) => String(c.id))
   );
   const usedGuestIds = new Set<string>();
-  const hydratedChars: any[] = [];
+  const activeCastSpecs: Array<{
+    c: any;
+    roleTitle: string;
+    adaptedRoleTitle: string;
+    candidate: SyntheticTestGuest;
+  }> = [];
 
   for (let idx = 0; idx < rawCharacters.length; idx++) {
     const c = rawCharacters[idx];
@@ -1009,24 +1241,113 @@ export async function generateTestPackVisualAssets(
       }
     }
     usedGuestIds.add(candidate.id);
+    const adaptedRoleTitle = adaptRoleTitleForGuestGender(roleTitle, candidate.gender);
+    activeCastSpecs.push({ c, roleTitle, adaptedRoleTitle, candidate });
+  }
 
-    const portraitUrl: string | null =
-      (spec.runNumber === 1 && c.profile_data?.standard_character_photo_url) ||
-      candidate.avatar_url ||
-      c.profile_data?.standard_character_photo_url ||
-      c.profile_data?.outfit_reference_images?.[0] ||
-      null;
+  const mysteryTheme = String(mystery?.theme || mystery?.setting || 'cinematic evening murder mystery party');
+
+  // 2. STAGE 1: Generate real photorealistic Character Costume Portraits (concurrency = 3)
+  await runWithConcurrency(activeCastSpecs, 3, async ({ c, roleTitle, adaptedRoleTitle, candidate }) => {
+    const charShortId = String(c.id).slice(0, 8);
+    let portraitUrl: string | null = null;
+
+    // Reuse existing valid photorealistic portrait if not force-regenerating
+    const existingPortrait = existingPortraitsByCharId.get(String(c.id));
+    const dbPack1Photo =
+      spec.runNumber === 1 ? c.profile_data?.standard_character_photo_url : null;
+
+    if (!forceRegenerate && spec.runNumber === 1 && isRealPhotorealisticPortraitUrl(dbPack1Photo)) {
+      portraitUrl = dbPack1Photo;
+    } else if (!forceRegenerate && existingPortrait && existingPortrait.includes('/qa-packs/')) {
+      portraitUrl = existingPortrait;
+    } else if (apiKey) {
+      try {
+        const rawOutfit =
+          c.profile_data?.suggested_outfit ||
+          c.profile_data?.outfit_description ||
+          `${mysteryTheme} evening party attire`;
+        const adaptedOutfit = adaptOutfitForGuestGender(rawOutfit, candidate.gender);
+        const refParts: any[] = [];
+        const guestHeadshotB64 = await readImageToBase64(candidate.avatar_url);
+        if (guestHeadshotB64) {
+          refParts.push({
+            inlineData: { mimeType: 'image/jpeg', data: guestHeadshotB64 },
+          });
+        }
+
+        const prompt = `Create a photorealistic STANDARD CHARACTER REFERENCE PORTRAIT (head-and-shoulders / waist-up studio portrait) for "${adaptedRoleTitle}" (played by ${candidate.name}) in "${mystery.title}" (${mysteryTheme}).
+STRICT PHYSICAL APPEARANCE:
+- ${candidate.gender} adult, ${candidate.ethnicity}, ${candidate.hairColor} hair, ${candidate.eyeColor} eyes, ${candidate.height} build, ${candidate.facialFeature}.
+${
+  refParts.length > 0
+    ? '- CRITICAL: Reference Image #1 shows the guest headshot. Preserve the exact same person, facial structure, skin tone, hair color/style, glasses/facial hair, and identity while dressing them in the character costume below.'
+    : '- CRITICAL: Render every physical trait above faithfully (hair color, haircut, glasses if listed, beard/stubble if listed, skin tone).'
+}
+SIGNATURE CHARACTER COSTUME:
+- ${adaptedOutfit}
+PHOTOGRAPHY DIRECTIVES:
+- Waist-up portrait facing camera, clear unobstructed view of face and costume, atmospheric ${mysteryTheme} background with warm cinematic lighting, 85mm f/2.8 lens, photorealistic skin texture, NO text, NO labels, NO borders, NO watermarks.`;
+
+        const imgRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [...refParts, { text: prompt }] }],
+              generationConfig: { responseModalities: ['IMAGE'] },
+            }),
+          }
+        );
+
+        if (imgRes.ok) {
+          const imgJson = await imgRes.json();
+          const b64 = imgJson?.candidates?.[0]?.content?.parts?.find(
+            (p: any) => p.inlineData?.data
+          )?.inlineData?.data;
+          if (b64) {
+            portraitBase64Map[c.id] = b64;
+            const storagePath = `qa-packs/${mystery.id}/pack-${spec.runNumber}/char-${charShortId}-${Date.now().toString(36)}.jpg`;
+            portraitUrl = await uploadQaImageToSupabase(storagePath, b64, supabaseClient);
+            visualGenerationCostUsd += 0.039;
+            logAiUsage({
+              model_name: 'gemini-2.5-flash-image',
+              feature_name: 'qa_test_pack_portrait',
+              mystery_id: mystery?.id,
+              usageMetadata: imgJson?.usageMetadata,
+            }).catch(() => {});
+          }
+        } else {
+          const errText = await imgRes.text().catch(() => '');
+          console.warn(
+            `[QA STAGE 1] Gemini portrait HTTP ${imgRes.status} for ${candidate.name}:`,
+            errText.slice(0, 200)
+          );
+        }
+      } catch (err) {
+        console.warn(`[QA STAGE 1] Portrait generation error for ${candidate.name}:`, err);
+      }
+    }
+
+    if (!portraitUrl) {
+      portraitUrl =
+        (isLocalPublicAssetAvailable(candidate.avatar_url) ? candidate.avatar_url : null) ||
+        (isLocalPublicAssetAvailable(c.profile_data?.standard_character_photo_url)
+          ? c.profile_data.standard_character_photo_url
+          : null) ||
+        null;
+    }
 
     if (portraitUrl) {
       characterPortraits[c.id] = portraitUrl;
     }
+  });
 
-    const adaptedRoleTitle = adaptRoleTitleForGuestGender(
-      roleTitle,
-      candidate.gender
-    );
-
-    hydratedChars.push({
+  // Build hydratedChars with the newly generated Stage 1 portrait URLs
+  const hydratedChars = activeCastSpecs.map(({ c, roleTitle, adaptedRoleTitle, candidate }) => {
+    const portraitUrl = characterPortraits[c.id] || candidate.avatar_url || null;
+    return {
       ...c,
       name: `${candidate.name} | ${adaptedRoleTitle}`,
       originalRoleTitle: roleTitle,
@@ -1048,67 +1369,169 @@ export async function generateTestPackVisualAssets(
         facial_feature: candidate.facialFeature,
         quirk: candidate.quirk,
       },
-    });
-  }
+    };
+  });
 
-  // 2. Stage 2: Character-depicting visual clues + Stage 3: Multimodal Gemini Vision Critic
+  // 3. STAGE 2: Generate real Clue Photos for character-depicting clues & missing/broken prop clues
   const genAI = apiKey ? new GoogleGenerativeAI(apiKey) : null;
   const visionModel = genAI ? genAI.getGenerativeModel({ model: 'gemini-2.5-flash' }) : null;
 
-  for (const clue of rawClues) {
-    const rawPrompt = String(clue.generation_prompt || clue.prompt_template || '');
-    const rawTitle = String(clue.title || '');
-    const rawDesc = String(clue.description || '');
-    const rawNotes = String(clue.internal_notes || '');
+  const visualPhotoClues = rawClues.filter((clue) => {
+    const fmt = String(clue.format || inferClueFormat(clue) || 'document');
+    return fmt === 'physical_prop' || fmt === 'cctv';
+  });
+
+  await runWithConcurrency(visualPhotoClues, 3, async (clue) => {
+    const rawPrompt = String(
+      clue.generation_prompt ||
+        clue.prompt_template ||
+        `${clue.title || 'Evidence photo'}: ${clue.description || ''}`
+    ).trim();
     const fmt = String(clue.format || inferClueFormat(clue) || 'document');
 
-    // Only process visual photo/CCTV clues that actually render an image in ClueRenderer
-    const isVisualPhotoClue =
-      fmt === 'physical_prop' ||
-      fmt === 'cctv';
-    if (!isVisualPhotoClue || !rawPrompt) continue;
-
-    // Identify which active characters are actually depicted in the visual generation prompt
+    // Identify which active characters are depicted in the visual generation prompt
     const promptLower = rawPrompt.toLowerCase();
     const depictedChars = hydratedChars.filter((hc) => {
-      const rt = String(hc.originalRoleTitle || hc.displayRoleTitle || '').toLowerCase();
-      return rt && promptLower.includes(rt);
+      const origRole = String(hc.originalRoleTitle || '').toLowerCase();
+      const dispRole = String(hc.displayRoleTitle || '').toLowerCase();
+      return (
+        (origRole && promptLower.includes(origRole)) ||
+        (dispRole && promptLower.includes(dispRole))
+      );
     });
 
-    // Pure object prop photos (e.g. broken hairpin macro or hardware invoice) don't depict a human face
     const isPureObjectProp =
-      /no people|macro forensic close-up|macro forensic photograph|invoice|receipt/i.test(rawPrompt) &&
-      !/face|standing|kneeling|reaching|embracing|kissing|selfie|argument|pushing/i.test(
+      /no people|macro forensic close-up|macro forensic photograph|close-up photograph of|still life|invoice|receipt/i.test(
+        rawPrompt
+      ) &&
+      !/face|standing|kneeling|reaching|embracing|kissing|selfie|argument|pushing|suspect|figure|person|silhouette|walking|holding/i.test(
         rawPrompt
       );
 
-    const finalClueImageUrl: string | null = clue.static_image_url || null;
+    const dbStaticValid = isLocalPublicAssetAvailable(clue.static_image_url)
+      ? clue.static_image_url
+      : null;
+    const existingPackClueUrl = existingClueImagesById.get(String(clue.id)) || null;
+    const existingIsCustomPackImage = Boolean(
+      existingPackClueUrl && existingPackClueUrl.includes('/qa-packs/')
+    );
+
+    const needsCastSpecificPhoto = !isPureObjectProp && depictedChars.length > 0;
+    const shouldGenerateCluePhoto =
+      Boolean(apiKey && rawPrompt) &&
+      (forceRegenerate ||
+        !dbStaticValid ||
+        (spec.runNumber > 1 && needsCastSpecificPhoto && !existingIsCustomPackImage));
+
+    let finalClueImageUrl: string | null =
+      (!forceRegenerate && existingIsCustomPackImage ? existingPackClueUrl : null) ||
+      dbStaticValid ||
+      null;
+
+    if (shouldGenerateCluePhoto && apiKey) {
+      try {
+        const refParts: any[] = [];
+        const charBlocks: string[] = [];
+
+        if (needsCastSpecificPhoto) {
+          for (const dc of depictedChars) {
+            const pB64 =
+              portraitBase64Map[dc.id] ||
+              (await readImageToBase64(dc.profile_data?.standard_character_photo_url));
+            if (pB64) {
+              refParts.push({
+                inlineData: { mimeType: 'image/jpeg', data: pB64 },
+              });
+            }
+            const rawOutfit =
+              dc.profile_data?.suggested_outfit ||
+              dc.profile_data?.outfit_description ||
+              `${mysteryTheme} party attire`;
+            const adaptedOutfit = adaptOutfitForGuestGender(rawOutfit, dc.gender);
+            charBlocks.push(
+              `[Reference Image #${refParts.length || 'N/A'}] ${dc.displayName}: ${dc.gender}, ${dc.profile_data?.ethnicity}, ${dc.profile_data?.hair_color} hair, ${dc.profile_data?.eye_color} eyes, ${dc.profile_data?.facial_feature}, wearing ${adaptedOutfit}.`
+            );
+          }
+        }
+
+        const hydratedScenePrompt = hydrateTextWithCharacters(rawPrompt, hydratedChars, 'print');
+        const styleDirective =
+          fmt === 'cctv'
+            ? 'Candid high-angle indoor security camera / CCTV still frame, natural ambient lighting, authentic surveillance perspective.'
+            : 'Photorealistic forensic crime-scene / physical evidence photograph, sharp focus, natural interior lighting.';
+
+        const fullClueImgPrompt = `Create a photorealistic unedited photograph for the murder mystery "${mystery.title}" (${mysteryTheme}).
+STYLE: ${styleDirective}
+SCENE DESCRIPTION:
+${hydratedScenePrompt}
+${
+  charBlocks.length > 0
+    ? `\nSTRICT CHARACTER VISUAL IDENTITIES IN THIS SCENE (EXACTLY ${depictedChars.length} PERSON(S)):\n${charBlocks.join(
+        '\n'
+      )}\n- CRITICAL: Preserve the exact facial identity, hair color/style, glasses/beard, skin tone, and signature costume from the attached Reference Image(s).`
+    : '\nOBJECT / EVIDENCE FOCUS: Depict the exact physical evidence item/environment clearly with high realism.'
+}
+- STRICT NEGATIVE DIRECTIVE: Raw clean photograph ONLY — ABSOLUTELY NO text overlays, NO timestamps, NO dates, NO numbers, NO camera HUD, NO evidence markers, NO watermarks, NO split panels.`;
+
+        const imgRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [...refParts, { text: fullClueImgPrompt }] }],
+              generationConfig: { responseModalities: ['IMAGE'] },
+            }),
+          }
+        );
+
+        if (imgRes.ok) {
+          const imgJson = await imgRes.json();
+          const b64 = imgJson?.candidates?.[0]?.content?.parts?.find(
+            (p: any) => p.inlineData?.data
+          )?.inlineData?.data;
+          if (b64) {
+            clueBase64Map[clue.id] = b64;
+            const storagePath = `qa-packs/${mystery.id}/pack-${spec.runNumber}/clue-${clue.id}-${Date.now().toString(36)}.jpg`;
+            finalClueImageUrl = await uploadQaImageToSupabase(storagePath, b64, supabaseClient);
+            visualGenerationCostUsd += 0.039;
+            logAiUsage({
+              model_name: 'gemini-2.5-flash-image',
+              feature_name: 'qa_test_pack_clue_photo',
+              mystery_id: mystery?.id,
+              usageMetadata: imgJson?.usageMetadata,
+            }).catch(() => {});
+          }
+        } else {
+          const errText = await imgRes.text().catch(() => '');
+          console.warn(
+            `[QA STAGE 2] Gemini clue photo HTTP ${imgRes.status} for ${clue.title}:`,
+            errText.slice(0, 200)
+          );
+        }
+      } catch (err) {
+        console.warn(`[QA STAGE 2] Clue image generation error for ${clue.title}:`, err);
+      }
+    }
 
     if (finalClueImageUrl) {
       clueImages[clue.id] = finalClueImageUrl;
     }
 
-    // For Packs #2-#4, inherit Pack #1's visual critic result if already audited so we don't duplicate image files on disk
-    if (spec.runNumber > 1 && !visualCriticResults[clue.id]) {
-      const pack1Critics = loadCachedVisualCritics(String(mystery.id), 1);
-      if (pack1Critics[clue.id]) {
-        visualCriticResults[clue.id] = pack1Critics[clue.id];
-      }
-    }
-
-    // Stage 3: Run Multimodal Gemini Vision Critic on the generated clue photo
+    // STAGE 3: Run Multimodal Gemini Vision Critic on the actual rendered clue photo
     if (
       visionModel &&
       finalClueImageUrl &&
-      (forceRegenerate || !visualCriticResults[clue.id])
+      (forceRegenerate || shouldGenerateCluePhoto || !visualCriticResults[clue.id])
     ) {
-      const clueB64 = await readImageToBase64(finalClueImageUrl);
+      const clueB64 =
+        clueBase64Map[clue.id] || (await readImageToBase64(finalClueImageUrl));
       if (clueB64) {
         try {
           const expectedCastSummary = depictedChars
             .map(
               (dc) =>
-                `${dc.displayName} (${dc.gender})`
+                `${dc.displayName} (${dc.gender}, ${dc.profile_data?.hair_color} hair, ${dc.profile_data?.facial_feature})`
             )
             .join('; ');
           const hydratedScenePrompt = hydrateTextWithCharacters(
@@ -1121,14 +1544,14 @@ export async function generateTestPackVisualAssets(
 EXPECTED SCENE PROMPT:
 ${hydratedScenePrompt}
 ${
-  expectedCastSummary
+  expectedCastSummary && !isPureObjectProp
     ? `EXPECTED CHARACTER(S) IN FRAME:\n${expectedCastSummary}`
     : 'PURE OBJECT / PROP PHOTO (No specific suspect required).'
 }
 
 Inspect the attached image and evaluate:
-1. Does the image clearly depict the core forensic evidence / scene setting and expected number/gender of characters?
-2. Is the image free of major defects (such as showing a completely wrong room, wrong character count, or illegible text gibberish)? Minor stylistic or posture variations are acceptable and should still pass (score >= 88).
+1. Does the image clearly depict the core forensic evidence / scene setting and expected number/gender/traits of characters?
+2. Is the image free of major defects (such as showing a completely wrong room, wrong character count, broken hands/faces, or unwanted overlaid text gibberish)? Minor stylistic or posture variations are acceptable and should still pass (score >= 88).
 
 Respond with valid JSON ONLY:
 {
@@ -1149,7 +1572,7 @@ Respond with valid JSON ONLY:
             ],
             generationConfig: {
               responseMimeType: 'application/json',
-              maxOutputTokens: 8192,
+              maxOutputTokens: 2048,
             },
           });
           const vText = vRes.response
@@ -1171,7 +1594,7 @@ Respond with valid JSON ONLY:
         }
       }
     }
-  }
+  });
 
   saveCachedVisualCritics(String(mystery.id), spec.runNumber, visualCriticResults);
 
@@ -1185,7 +1608,7 @@ Respond with valid JSON ONLY:
 
 /**
  * Evaluates a single cast permutation run across all characters, plot beats, and clues,
- * writes its full downloadable HTML pack to `public/exports/`, and runs the Gemini AI Critic.
+ * generates visual assets when requested, and runs the Gemini AI Critic.
  */
 export async function executeSingleQaRun(
   mystery: any,
@@ -1202,21 +1625,48 @@ export async function executeSingleQaRun(
       { score: number; passed: boolean; note: string }
     >;
     visualGenerationCostUsd?: number;
-  }
+  },
+  existingRun?: QaSingleRunResult | null,
+  supabaseClient?: any
 ): Promise<QaSingleRunResult> {
   const startedAt = new Date().toISOString();
   const rawCharacters: any[] = mystery?.characters || [];
   const rawClues: any[] = mystery?.clues || [];
   const plotBeats: any[] = mystery?.plot_beats || [];
 
-  // Automatically load any cached visual critic results or generate visuals if mode === 'full_visual'
+  // Automatically generate visuals if mode === 'full_visual' and customAssets weren't passed in
   let resolvedAssets = customAssets;
   if (!resolvedAssets && mode === 'full_visual' && !simulateCanaryBug) {
-    resolvedAssets = await generateTestPackVisualAssets(mystery, spec, false);
+    resolvedAssets = await generateTestPackVisualAssets(
+      mystery,
+      spec,
+      false,
+      existingRun,
+      supabaseClient
+    );
   }
-  const cachedVisualCritics =
-    resolvedAssets?.visualCriticResults ||
-    loadCachedVisualCritics(String(mystery.id), spec.runNumber);
+  const cachedVisualCritics: Record<
+    string,
+    { score: number; passed: boolean; note: string }
+  > = {
+    ...loadCachedVisualCritics(String(mystery.id), spec.runNumber),
+    ...(resolvedAssets?.visualCriticResults || {}),
+  };
+  if (existingRun?.evaluatedClues) {
+    for (const ec of existingRun.evaluatedClues) {
+      if (
+        !cachedVisualCritics[ec.clueId] &&
+        typeof ec.visualCriticScore === 'number' &&
+        ec.visualCriticNote
+      ) {
+        cachedVisualCritics[ec.clueId] = {
+          score: ec.visualCriticScore,
+          passed: Boolean(ec.visualCriticPassed ?? ec.visualCriticScore >= 82),
+          note: ec.visualCriticNote,
+        };
+      }
+    }
+  }
 
   // 1. Determine active vs dropped optional characters (only drops characters with is_mandatory === false)
   const optionalChars = rawCharacters.filter(
@@ -1278,29 +1728,28 @@ export async function executeSingleQaRun(
 
     usedGuestIds.add(candidate.id);
 
-    const charShortId = String(c.id).slice(0, 8);
-    const onDiskPackPortraitRel = `/generated-avatars/qa-pack${spec.runNumber}-${charShortId}.jpg`;
-    const onDiskPackPortraitAbs = path.join(
-      /*turbopackIgnore: true*/ process.cwd(),
-      'public',
-      'generated-avatars',
-      `qa-pack${spec.runNumber}-${charShortId}.jpg`
-    );
+    const existingPortraitFromRun = existingRun?.castAssignments?.find(
+      (ca) => String(ca.characterId) === String(c.id)
+    )?.portraitUrl;
 
     const customPortrait =
-      resolvedAssets?.characterPortraits?.[c.id] ||
-      (fs.existsSync(onDiskPackPortraitAbs) ? onDiskPackPortraitRel : null) ||
-      (spec.runNumber === 1 ? c.profile_data?.standard_character_photo_url : null) ||
-      candidate.avatar_url ||
-      c.profile_data?.outfit_reference_images?.[0] ||
+      (isLocalPublicAssetAvailable(resolvedAssets?.characterPortraits?.[c.id])
+        ? resolvedAssets?.characterPortraits?.[c.id]
+        : null) ||
+      (isRealPhotorealisticPortraitUrl(existingPortraitFromRun)
+        ? existingPortraitFromRun
+        : null) ||
+      (spec.runNumber === 1 &&
+      isLocalPublicAssetAvailable(c.profile_data?.standard_character_photo_url)
+        ? c.profile_data.standard_character_photo_url
+        : null) ||
+      (isLocalPublicAssetAvailable(candidate.avatar_url) ? candidate.avatar_url : null) ||
+      (isLocalPublicAssetAvailable(c.profile_data?.outfit_reference_images?.[0])
+        ? c.profile_data.outfit_reference_images[0]
+        : null) ||
       null;
 
-    const adaptedRoleTitle =
-      candidate.gender === 'female' && /^the husband$/i.test(roleTitle)
-        ? 'The Host'
-        : candidate.gender === 'male' && /^the wife$/i.test(roleTitle)
-        ? 'The Spouse'
-        : roleTitle;
+    const adaptedRoleTitle = adaptRoleTitleForGuestGender(roleTitle, candidate.gender);
 
     const charObj = {
       ...c,
@@ -1430,26 +1879,39 @@ export async function executeSingleQaRun(
     const hydratedDescription = hydrate(rawDesc);
     const hydratedPrompt = hydrate(rawPrompt);
 
-    const clueShortId = String(clue.id);
-    const onDiskPackClueRel = `/generated-clues/qa-pack${spec.runNumber}-${clueShortId}.jpg`;
-    const onDiskPackClueAbs = path.join(
-      /*turbopackIgnore: true*/ process.cwd(),
-      'public',
-      'generated-clues',
-      `qa-pack${spec.runNumber}-${clueShortId}.jpg`
-    );
-
     const isRenderedPhotoClue = fmt === 'physical_prop' || fmt === 'cctv';
+    const existingClueImgFromRun = existingRun?.evaluatedClues?.find(
+      (ec) => String(ec.clueId) === String(clue.id)
+    )?.staticImageUrl;
+
     const packSpecificImageUrl = isRenderedPhotoClue
-      ? resolvedAssets?.clueImages?.[clue.id] ||
-        (fs.existsSync(onDiskPackClueAbs) ? onDiskPackClueRel : null) ||
-        clue.static_image_url ||
+      ? (isLocalPublicAssetAvailable(resolvedAssets?.clueImages?.[clue.id])
+          ? resolvedAssets?.clueImages?.[clue.id]
+          : null) ||
+        (existingClueImgFromRun &&
+        existingClueImgFromRun.includes('/qa-packs/') &&
+        isLocalPublicAssetAvailable(existingClueImgFromRun)
+          ? existingClueImgFromRun
+          : null) ||
+        (isLocalPublicAssetAvailable(clue.static_image_url)
+          ? clue.static_image_url
+          : null) ||
         null
       : null;
     const visualCrit = isRenderedPhotoClue
       ? resolvedAssets?.visualCriticResults?.[clue.id] ||
         cachedVisualCritics?.[clue.id]
       : undefined;
+
+    if (isRenderedPhotoClue && !packSpecificImageUrl) {
+      issues.push({
+        severity: 'warning',
+        code: 'MISSING_VISUAL_ASSET',
+        targetTitle: `R${rNum} • ${hydratedTitle} (Photo)`,
+        targetId: clue.id,
+        message: `Photo/CCTV clue is missing a valid rendered image. Click "Generate Real Photos & Vision Audit" to synthesize and verify this visual clue.`,
+      });
+    }
 
     // Check 1: Unresolved {{...}} or [...] token leaks
     const combinedHydrated = `${hydratedTitle} ${hydratedDescription} ${hydratedPrompt}`;
@@ -1662,79 +2124,10 @@ export async function executeSingleQaRun(
     });
   }
 
-  // 5. Save Full Downloadable HTML Pack for this Test Pack (#1..#4)
-  let exportHtmlUrl: string | null = null;
-  try {
-    const exportsDir = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', 'exports');
-    fs.mkdirSync(exportsDir, { recursive: true });
-    const fileName = `test-pack-${spec.runNumber}-${String(mystery.id).slice(0, 8)}.html`;
-    const cluesByRoundForExport: Record<number, any[]> = {
-      1: evaluatedClues
-        .filter((ec) => ec.round === 1)
-        .map((ec) => ({
-          id: ec.clueId,
-          title: ec.hydratedTitle,
-          description: ec.hydratedDescription,
-          format: ec.format,
-          round_number: 1,
-          static_image_url: ec.staticImageUrl,
-          audio_url: ec.audioUrl,
-          internal_notes: ec.internalNotes,
-          evidence_status: ec.isFake ? 'fake' : 'real',
-          implication_type: ec.isFake ? 'red_herring' : 'direct',
-        })),
-      2: evaluatedClues
-        .filter((ec) => ec.round === 2)
-        .map((ec) => ({
-          id: ec.clueId,
-          title: ec.hydratedTitle,
-          description: ec.hydratedDescription,
-          format: ec.format,
-          round_number: 2,
-          static_image_url: ec.staticImageUrl,
-          audio_url: ec.audioUrl,
-          internal_notes: ec.internalNotes,
-          evidence_status: ec.isFake ? 'fake' : 'real',
-          implication_type: ec.isFake ? 'red_herring' : 'direct',
-        })),
-      3: evaluatedClues
-        .filter((ec) => ec.round === 3)
-        .map((ec) => ({
-          id: ec.clueId,
-          title: ec.hydratedTitle,
-          description: ec.hydratedDescription,
-          format: ec.format,
-          round_number: 3,
-          static_image_url: ec.staticImageUrl,
-          audio_url: ec.audioUrl,
-          internal_notes: ec.internalNotes,
-          evidence_status: ec.isFake ? 'fake' : 'real',
-          implication_type: ec.isFake ? 'red_herring' : 'direct',
-        })),
-    };
-
-    const htmlContent = buildFullMysteryPackHtml({
-      mystery: {
-        ...mystery,
-        title: `${mystery.title} — ${spec.scenarioName}`,
-      },
-      activeCharacters: hydratedChars,
-      relationships: mystery.relationships || [],
-      subplots: subplots || [],
-      plotBeats,
-      cluesByRound: cluesByRoundForExport,
-      useFriendNames: true,
-      includeXRaySpoilers: true,
-      getPortraitUrl: (c: any) =>
-        c?.profile_data?.standard_character_photo_url ||
-        c?.profile_data?.avatar_url ||
-        null,
-    });
-    fs.writeFileSync(path.join(exportsDir, fileName), htmlContent, 'utf8');
-    exportHtmlUrl = `/exports/${fileName}`;
-  } catch (err) {
-    console.warn('Could not write test pack HTML export:', err);
-  }
+  // 5. Point Full Downloadable HTML Pack to the live Vercel-safe API endpoint (works in serverless & local dev)
+  const exportHtmlUrl = `/api/admin/mystery-qa-runner?mysteryId=${encodeURIComponent(
+    String(mystery.id)
+  )}&exportRun=${spec.runNumber}`;
 
   // 6. Compute Genuine, Non-Hardcoded Health Scores
   const totalClues = Math.max(1, evaluatedClues.length);
@@ -1759,15 +2152,21 @@ export async function executeSingleQaRun(
   const visualEvaluated = evaluatedClues.filter(
     (c) => typeof c.visualCriticScore === 'number'
   );
-  const visualPromptScore =
-    visualEvaluated.length > 0
+  const missingPhotoCluesCount = evaluatedClues.filter(
+    (c) => (c.format === 'physical_prop' || c.format === 'cctv') && !c.staticImageUrl
+  ).length;
+  const visualPromptScore = Math.max(
+    0,
+    (visualEvaluated.length > 0
       ? Math.round(
           visualEvaluated.reduce((acc, c) => acc + (c.visualCriticScore || 90), 0) /
             visualEvaluated.length
         )
       : leakCount > 0
       ? 70
-      : 100 - warningIssuesCount * 3;
+      : 100 - warningIssuesCount * 3) -
+      missingPhotoCluesCount * 15
+  );
 
   const clueTagAccuracyPct = Math.round((correctTagsCount / totalClues) * 100);
 
@@ -1800,13 +2199,11 @@ export async function executeSingleQaRun(
     (geminiCritic?.realCostUsd || 0.004) +
     (resolvedAssets?.visualGenerationCostUsd || 0);
 
-  const hasPackVisuals =
-    spec.runNumber === 1 ||
-    Boolean(
-      resolvedAssets?.characterPortraits &&
-        Object.keys(resolvedAssets.characterPortraits).length > 0
-    ) ||
-    evaluatedClues.some((ec) => typeof ec.visualCriticScore === 'number');
+  const activeCast = castAssignments.filter((ca) => !ca.isDroppedOptional);
+  const allCastHaveRealPortraits =
+    activeCast.length > 0 &&
+    activeCast.every((ca) => isRealPhotorealisticPortraitUrl(ca.portraitUrl));
+  const hasPackVisuals = allCastHaveRealPortraits && missingPhotoCluesCount === 0;
 
   return {
     runNumber: spec.runNumber,
@@ -1855,6 +2252,85 @@ export async function executeSingleQaRun(
       clueTagAccuracyPct,
     },
   };
+}
+
+/**
+ * Dynamically builds the standalone Full Test Pack HTML document on demand so downloads
+ * work cleanly on Vercel serverless without writing files to `public/exports/`.
+ */
+export function buildQaTestPackHtml(
+  mystery: any,
+  subplots: any[],
+  run: QaSingleRunResult
+): string {
+  const rawCharacters: any[] = mystery?.characters || [];
+  const plotBeats: any[] = mystery?.plot_beats || [];
+
+  const activeCharacters = (run.castAssignments || [])
+    .filter((ca) => !ca.isDroppedOptional && ca.guest)
+    .map((ca) => {
+      const origChar = rawCharacters.find((c) => String(c.id) === String(ca.characterId)) || {};
+      const portraitUrl = ca.portraitUrl || ca.guest?.avatar_url || null;
+      return {
+        ...origChar,
+        id: ca.characterId,
+        name: `${ca.guest!.name} | ${ca.roleTitle}`,
+        originalRoleTitle: getCharacterRoleTitle(origChar) || ca.roleTitle,
+        displayRoleTitle: ca.roleTitle,
+        displayName: `${ca.guest!.name} (${ca.roleTitle})`,
+        gender: ca.guest!.gender,
+        is_victim: ca.isVictim,
+        plot_role: ca.plotRole,
+        profile_data: {
+          ...(origChar.profile_data || {}),
+          guest_id: ca.guest!.id,
+          guest_name: ca.guest!.name,
+          avatar_url: portraitUrl,
+          standard_character_photo_url: portraitUrl,
+          outfit_image_url: portraitUrl,
+          eye_color: ca.guest!.eyeColor,
+          height: ca.guest!.height,
+          ethnicity: ca.guest!.ethnicity,
+          bio: ca.hydratedBio,
+        },
+      };
+    });
+
+  const cluesByRound: Record<number, any[]> = { 1: [], 2: [], 3: [] };
+  for (const ec of run.evaluatedClues || []) {
+    const r = Number(ec.round || 1);
+    if (!cluesByRound[r]) cluesByRound[r] = [];
+    cluesByRound[r].push({
+      id: ec.clueId,
+      title: ec.hydratedTitle,
+      description: ec.hydratedDescription,
+      format: ec.format,
+      round_number: r,
+      static_image_url: ec.staticImageUrl,
+      audio_url: ec.audioUrl,
+      internal_notes: ec.internalNotes,
+      evidence_status: ec.isFake ? 'fake' : 'real',
+      implication_type: ec.isFake ? 'red_herring' : 'direct',
+    });
+  }
+
+  return buildFullMysteryPackHtml({
+    mystery: {
+      ...mystery,
+      title: `${mystery.title} — ${run.scenarioName}`,
+    },
+    activeCharacters,
+    relationships: mystery.relationships || [],
+    subplots: subplots || [],
+    plotBeats,
+    cluesByRound,
+    useFriendNames: true,
+    includeXRaySpoilers: true,
+    getPortraitUrl: (c: any) =>
+      c?.profile_data?.standard_character_photo_url ||
+      c?.profile_data?.avatar_url ||
+      null,
+  });
 }
 
 export function buildPerformanceReviewFromRuns(

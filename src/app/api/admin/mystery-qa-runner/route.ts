@@ -18,22 +18,26 @@ import {
   executeSingleQaRun,
   generateTestPackVisualAssets,
   buildPerformanceReviewFromRuns,
+  sanitizeStaleQaSuiteAssets,
+  buildQaTestPackHtml,
 } from '@/lib/mystery-qa-store';
 import {
   loadPreLaunchQaSuiteFromSupabase,
   savePreLaunchQaSuiteToSupabase,
 } from '@/lib/pack-qa-persistence';
 
+export const maxDuration = 300;
+
 const TOTAL_PLANNED_PACKS = TWENTY_RUN_PERMUTATIONS.length; // 4 Deep Pre-Launch Test Packs
 
 async function loadDurableSuite(mysteryId: string): Promise<MysteryQaSuiteState | null> {
-  const local = loadMysteryQaSuite(mysteryId);
-  if (local) return local;
+  // Prefer Supabase (durable across Vercel lambdas), falling back to local disk
   const fromDb = (await loadPreLaunchQaSuiteFromSupabase(mysteryId)) as MysteryQaSuiteState | null;
   if (fromDb) {
     saveMysteryQaSuite(fromDb);
+    return fromDb;
   }
-  return fromDb;
+  return loadMysteryQaSuite(mysteryId);
 }
 
 async function persistDurableSuite(suite: MysteryQaSuiteState): Promise<void> {
@@ -85,6 +89,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const mysteryId = searchParams.get('mysteryId');
     const isCron = searchParams.get('cron') === '1';
+    const exportRunParam = searchParams.get('exportRun');
 
     if (!mysteryId) {
       return NextResponse.json({ error: 'mysteryId is required' }, { status: 400 });
@@ -95,56 +100,93 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ suite: null });
     }
 
-    // If invoked by cron trigger while running_scale, automatically advance the remaining packs
-    if (
-      isCron &&
-      existing.status === 'running_scale' &&
-      existing.completedRunsCount < TOTAL_PLANNED_PACKS
-    ) {
+    // Stream downloadable standalone HTML Test Pack directly (works on Vercel serverless)
+    if (exportRunParam) {
+      const targetRunNumber = Number(exportRunParam);
+      const targetRun = existing.runs?.find((r) => r.runNumber === targetRunNumber);
+      if (!targetRun) {
+        return NextResponse.json({ error: `Test Pack #${targetRunNumber} not found` }, { status: 404 });
+      }
       const [mystery, subplots] = await Promise.all([
         getMysteryById(mysteryId),
         getSubplotsByMysteryId(mysteryId),
       ]);
-      if (mystery) {
-        const appliedIds = new Set(
-          existing.fixSuggestions.filter((f) => f.applied).map((f) => f.id)
-        );
-        const startIdx = existing.completedRunsCount;
-        const specsToRun = TWENTY_RUN_PERMUTATIONS.slice(startIdx, TOTAL_PLANNED_PACKS);
-        for (const spec of specsToRun) {
-          const runRes = await executeSingleQaRun(
-            mystery,
-            subplots || [],
-            spec,
-            existing.mode,
-            appliedIds,
-            false
-          );
-          existing.runs.push(runRes);
-          existing.completedRunsCount = existing.runs.length;
-          existing.totalCostUsd = Number(
-            (existing.totalCostUsd + runRes.costUsd).toFixed(4)
-          );
-        }
-        if (existing.completedRunsCount >= TOTAL_PLANNED_PACKS) {
-          existing.status = 'completed';
-        }
-        existing.performanceReview = buildPerformanceReviewFromRuns(mystery, existing.runs);
-        await persistDurableSuite(existing);
+      if (!mystery) {
+        return NextResponse.json({ error: 'Mystery not found' }, { status: 404 });
       }
+      sanitizeStaleQaSuiteAssets(existing, mystery);
+      const html = buildQaTestPackHtml(mystery, subplots || [], targetRun);
+      return new NextResponse(html, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    const mystery = await getMysteryById(mysteryId);
+    let needsPersist = false;
+    if (mystery) {
+      const { mutated } = sanitizeStaleQaSuiteAssets(existing, mystery);
+      if (mutated) needsPersist = true;
+    }
+
+    // If invoked by cron trigger while running_scale, automatically advance the remaining packs
+    if (
+      isCron &&
+      existing.status === 'running_scale' &&
+      existing.completedRunsCount < TOTAL_PLANNED_PACKS &&
+      mystery
+    ) {
+      const [subplots, supabase] = await Promise.all([
+        getSubplotsByMysteryId(mysteryId),
+        createClient(),
+      ]);
+      const appliedIds = new Set(
+        existing.fixSuggestions.filter((f) => f.applied).map((f) => f.id)
+      );
+      const startIdx = existing.completedRunsCount;
+      const specsToRun = TWENTY_RUN_PERMUTATIONS.slice(startIdx, TOTAL_PLANNED_PACKS);
+      for (const spec of specsToRun) {
+        const runRes = await executeSingleQaRun(
+          mystery,
+          subplots || [],
+          spec,
+          existing.mode,
+          appliedIds,
+          false,
+          undefined,
+          null,
+          supabase
+        );
+        existing.runs.push(runRes);
+        existing.completedRunsCount = existing.runs.length;
+        existing.totalCostUsd = Number(
+          (existing.totalCostUsd + runRes.costUsd).toFixed(4)
+        );
+      }
+      if (existing.completedRunsCount >= TOTAL_PLANNED_PACKS) {
+        existing.status = 'completed';
+      }
+      existing.performanceReview = buildPerformanceReviewFromRuns(mystery, existing.runs);
+      needsPersist = true;
     } else if (
+      mystery &&
       existing.runs?.length > 0 &&
       (!existing.performanceReview?.preLaunchChecklist ||
-        !existing.performanceReview?.catalogCalibration)
+        !existing.performanceReview?.catalogCalibration ||
+        needsPersist)
     ) {
-      const mystery = await getMysteryById(mysteryId);
-      if (mystery) {
-        existing.performanceReview = buildPerformanceReviewFromRuns(
-          mystery,
-          existing.runs
-        );
-        await persistDurableSuite(existing);
-      }
+      existing.performanceReview = buildPerformanceReviewFromRuns(
+        mystery,
+        existing.runs
+      );
+      needsPersist = true;
+    }
+
+    if (needsPersist) {
+      await persistDurableSuite(existing);
     }
 
     return NextResponse.json({ suite: existing });
@@ -176,9 +218,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'mysteryId is required' }, { status: 400 });
     }
 
-    const [mystery, subplots] = await Promise.all([
+    const [mystery, subplots, supabase] = await Promise.all([
       getMysteryById(mysteryId),
       getSubplotsByMysteryId(mysteryId),
+      createClient(),
     ]);
 
     if (!mystery) {
@@ -187,22 +230,30 @@ export async function POST(req: NextRequest) {
 
     // ACTION 1: Start a fresh 4-Pack Deep Pre-Launch QA & AI Critic Job
     if (action === 'start') {
+      const previousSuite = await loadDurableSuite(mysteryId);
       const budgetCapUsd = mode === 'full_visual' ? 3.0 : 0.5;
-      // If simulating Canary failure, run Pack #1 first to trip the circuit breaker before Packs #2-#4
-      const initialSpecs = simulateCanaryFailure
-        ? TWENTY_RUN_PERMUTATIONS.slice(0, 1)
-        : TWENTY_RUN_PERMUTATIONS;
+      // In full_visual mode OR canary simulation, run Pack #1 first so Packs #2–#4 stream one-by-one without timeouts
+      const initialSpecs =
+        simulateCanaryFailure || mode === 'full_visual'
+          ? TWENTY_RUN_PERMUTATIONS.slice(0, 1)
+          : TWENTY_RUN_PERMUTATIONS;
       const runs: QaSingleRunResult[] = [];
       let totalCostUsd = 0;
 
       for (const spec of initialSpecs) {
+        const prevRun = !forceRegenerate
+          ? previousSuite?.runs?.find((r) => r.runNumber === spec.runNumber) || null
+          : null;
         const res = await executeSingleQaRun(
           mystery,
           subplots || [],
           spec,
           mode,
           new Set(),
-          Boolean(simulateCanaryFailure)
+          Boolean(simulateCanaryFailure),
+          undefined,
+          prevRun,
+          supabase
         );
         runs.push(res);
         totalCostUsd = Number((totalCostUsd + res.costUsd).toFixed(4));
@@ -327,11 +378,15 @@ export async function POST(req: NextRequest) {
       const appliedIds = new Set(
         suite.fixSuggestions.filter((f) => f.applied).map((f) => f.id)
       );
+      const existingRun =
+        suite.runs.find((r) => r.runNumber === targetSpec.runNumber) || null;
 
       const customAssets = await generateTestPackVisualAssets(
         mystery,
         targetSpec,
-        Boolean(forceRegenerate)
+        Boolean(forceRegenerate),
+        existingRun,
+        supabase
       );
       const updatedRun = await executeSingleQaRun(
         mystery,
@@ -340,7 +395,9 @@ export async function POST(req: NextRequest) {
         'full_visual',
         appliedIds,
         false,
-        customAssets
+        customAssets,
+        existingRun,
+        supabase
       );
 
       const existingIdx = suite.runs.findIndex(
@@ -386,16 +443,20 @@ export async function POST(req: NextRequest) {
         suite.fixSuggestions.filter((f) => f.applied).map((f) => f.id)
       );
 
-      // Re-evaluate all 4 test packs with the patched clue text
+      // Re-evaluate all 4 test packs with the patched clue text (preserving existing valid visuals)
       const refreshedRuns: QaSingleRunResult[] = [];
       for (const spec of TWENTY_RUN_PERMUTATIONS) {
+        const prevRun = suite.runs.find((r) => r.runNumber === spec.runNumber) || null;
         const res = await executeSingleQaRun(
           mystery,
           subplots || [],
           spec,
-          suite.mode,
+          'smart',
           appliedIds,
-          false
+          false,
+          undefined,
+          prevRun,
+          supabase
         );
         refreshedRuns.push(res);
       }
@@ -448,13 +509,17 @@ export async function POST(req: NextRequest) {
       );
       const refreshedRuns: QaSingleRunResult[] = [];
       for (const spec of specsToRefresh) {
+        const prevRun = suite.runs.find((r) => r.runNumber === spec.runNumber) || null;
         const res = await executeSingleQaRun(
           mystery,
           subplots || [],
           spec,
-          suite.mode,
+          'smart',
           appliedIds,
-          false
+          false,
+          undefined,
+          prevRun,
+          supabase
         );
         refreshedRuns.push(res);
       }
@@ -478,19 +543,24 @@ export async function POST(req: NextRequest) {
         suite.fixSuggestions.filter((f) => f.applied).map((f) => f.id)
       );
       const startIdx = suite.completedRunsCount;
+      const effectiveBatchSize = suite.mode === 'full_visual' ? 1 : Number(batchSize || 4);
       const nextSpecs = TWENTY_RUN_PERMUTATIONS.slice(
         startIdx,
-        Math.min(TOTAL_PLANNED_PACKS, startIdx + Number(batchSize || 4))
+        Math.min(TOTAL_PLANNED_PACKS, startIdx + effectiveBatchSize)
       );
 
       for (const spec of nextSpecs) {
+        const prevRun = suite.runs.find((r) => r.runNumber === spec.runNumber) || null;
         const runRes = await executeSingleQaRun(
           mystery,
           subplots || [],
           spec,
           suite.mode,
           appliedIds,
-          false
+          false,
+          undefined,
+          prevRun,
+          supabase
         );
         suite.runs.push(runRes);
         suite.completedRunsCount = suite.runs.length;

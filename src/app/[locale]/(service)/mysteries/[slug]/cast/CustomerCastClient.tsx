@@ -228,7 +228,7 @@ const RANDOM_DETECTIVE_SUSPECT_POOL: GuestItem[] = [
     eye_color: 'Brown',
     height: 'Tall',
     avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=DamonRoss&top=shortFlat&hairColor=282828&skinColor=614335&facialHair=beardLight&eyeColor=Brown&height=Tall&hairLength=Short&hairTexture=Curly&accent=American&age=middle_aged&aiPhotoUrl=%2Fgenerated-avatars%2Fqa-pack2-da18ef00.jpg',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=DamonRoss&top=shortFlat&hairColor=282828&skinColor=614335&facialHair=beardLight&eyeColor=Brown&height=Tall&hairLength=Short&hairTexture=Curly&accent=American&age=middle_aged',
     traits: ['Methodical', 'Unflappable', 'Strategist'],
     bio: 'A calm crisis negotiator who treats every dinner party like a high-stakes chess board.',
     isHost: false,
@@ -241,7 +241,7 @@ const RANDOM_DETECTIVE_SUSPECT_POOL: GuestItem[] = [
     eye_color: 'Green',
     height: 'Petite',
     avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=SiobhanOConnor&top=longButNotTooLong&hairColor=d95319&skinColor=ffe0bd&eyeColor=Green&height=Petite&hairLength=Long&hairTexture=Wavy&accent=Irish%20%2F%20Scottish&age=young&aiPhotoUrl=%2Fgenerated-avatars%2Fqa-pack2-44d70cd0.jpg',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=SiobhanOConnor&top=longButNotTooLong&hairColor=d95319&skinColor=ffe0bd&eyeColor=Green&height=Petite&hairLength=Long&hairTexture=Wavy&accent=Irish%20%2F%20Scottish&age=young',
     traits: ['Witty', 'Investigative', 'Bold'],
     bio: 'An investigative journalist with copper curls, a razor-sharp tongue, and zero patience for alibis.',
     isHost: false,
@@ -254,7 +254,7 @@ const RANDOM_DETECTIVE_SUSPECT_POOL: GuestItem[] = [
     eye_color: 'Brown',
     height: 'Average',
     avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=PriyaSharma&top=straight01&hairColor=282828&skinColor=ae5d29&eyeColor=Brown&height=Average&hairLength=Long&hairTexture=Straight&accent=British&age=young&aiPhotoUrl=%2Fgenerated-avatars%2Fqa-pack2-d1433643.jpg',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=PriyaSharma&top=straight01&hairColor=282828&skinColor=ae5d29&eyeColor=Brown&height=Average&hairLength=Long&hairTexture=Straight&accent=British&age=young',
     traits: ['Brilliant', 'Perfectionist', 'Guarded'],
     bio: 'A brilliant corporate counsel who drafts airtight contracts and keeps her own motives under lock and key.',
     isHost: false,
@@ -267,7 +267,7 @@ const RANDOM_DETECTIVE_SUSPECT_POOL: GuestItem[] = [
     eye_color: 'Brown',
     height: 'Petite',
     avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=MayaLin&top=bob&hairColor=282828&skinColor=eac086&eyeColor=Brown&height=Petite&hairLength=Short&hairTexture=Straight&accent=American&age=young&aiPhotoUrl=%2Fgenerated-avatars%2Fqa-pack2-5f9b36e0.jpg',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=MayaLin&top=bob&hairColor=282828&skinColor=eac086&eyeColor=Brown&height=Petite&hairLength=Short&hairTexture=Straight&accent=American&age=young',
     traits: ['Cool-Headed', 'Architect', 'Detail-Obsessed'],
     bio: 'An award-winning architect who knows the floorplan, blind spots, and secret passages better than anyone.',
     isHost: false,
@@ -280,7 +280,7 @@ const RANDOM_DETECTIVE_SUSPECT_POOL: GuestItem[] = [
     eye_color: 'Grey',
     height: 'Tall',
     avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=JeanLucMoreau&top=shortWaved&hairColor=e8e1e1&skinColor=ffcd94&accessories=prescription01&eyeColor=Grey&height=Tall&hairLength=Short&hairTexture=Wavy&accent=European&age=old&aiPhotoUrl=%2Fgenerated-avatars%2Fqa-pack2-3f17dfda.jpg',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=JeanLucMoreau&top=shortWaved&hairColor=e8e1e1&skinColor=ffcd94&accessories=prescription01&eyeColor=Grey&height=Tall&hairLength=Short&hairTexture=Wavy&accent=European&age=old',
     traits: ['Distinguished', 'Connoisseur', 'Enigmatic'],
     bio: 'A distinguished private art dealer with tortoise-shell glasses and a taste for rare, dangerous secrets.',
     isHost: false,
@@ -293,7 +293,7 @@ const RANDOM_DETECTIVE_SUSPECT_POOL: GuestItem[] = [
     eye_color: 'Brown',
     height: 'Average',
     avatar_url:
-      'https://api.dicebear.com/7.x/avataaars/svg?seed=MarcusChen&top=shortFlat&hairColor=282828&skinColor=eac086&accessories=prescription01&eyeColor=Brown&height=Average&hairLength=Short&hairTexture=Straight&accent=Australian&age=young&aiPhotoUrl=%2Fgenerated-avatars%2Fqa-pack2-f3187085.jpg',
+      'https://api.dicebear.com/7.x/avataaars/svg?seed=MarcusChen&top=shortFlat&hairColor=282828&skinColor=eac086&accessories=prescription01&eyeColor=Brown&height=Average&hairLength=Short&hairTexture=Straight&accent=Australian&age=young',
     traits: ['Tech-Savvy', 'Analytical', 'Skeptical'],
     bio: 'A forensic data analyst who tracks every digital footprint while hiding a midnight alibi of his own.',
     isHost: false,

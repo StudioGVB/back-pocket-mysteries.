@@ -411,6 +411,7 @@ export interface ChatBubble {
   timestamp: string;
   isPrimary: boolean;
   status: string;
+  hasExplicitStatus?: boolean;
   isRedacted?: boolean;
 }
 
@@ -520,8 +521,6 @@ export function parseChatClue(title: string, rawText: string): ParsedChatClue {
     return senderOrder.indexOf(norm) === 1;
   };
 
-  const defaultTimes = ['10:41 PM', '10:42 PM', '10:44 PM', '10:45 PM', '10:47 PM', '10:49 PM'];
-
   // Pattern 1: [timestamp] Sender: Message  OR  (timestamp) Sender: Message
   const bracketTimeSenderRegex = /^[\[\(]([^\]\)]+)[\]\)]\s*([^:]{1,35}):\s*(.+)$/;
   // Pattern 2: Sender [timestamp]: Message  OR  Sender (timestamp): Message
@@ -593,7 +592,10 @@ export function parseChatClue(title: string, rawText: string): ParsedChatClue {
     if (sentStatusMatch && (sentStatusMatch[1] || sentStatusMatch[2]) && bubbles.length > 0) {
       const lastBubble = bubbles[bubbles.length - 1];
       if (sentStatusMatch[1]) lastBubble.timestamp = sentStatusMatch[1].trim();
-      if (sentStatusMatch[2]) lastBubble.status = `${sentStatusMatch[2].trim()} ✓✓`;
+      if (sentStatusMatch[2]) {
+        lastBubble.status = `${sentStatusMatch[2].trim()} ✓✓`;
+        lastBubble.hasExplicitStatus = true;
+      }
       return;
     }
 
@@ -670,7 +672,7 @@ export function parseChatClue(title: string, rawText: string): ParsedChatClue {
         sender,
         initials: getInitials(sender),
         message,
-        timestamp: defaultTimes[bubbles.length % defaultTimes.length],
+        timestamp: '',
         isPrimary,
         status: isPrimary ? 'Read ✓✓' : 'Delivered ✓✓',
       });
@@ -683,6 +685,7 @@ export function parseChatClue(title: string, rawText: string): ParsedChatClue {
   // Apply explicit status footer (e.g. "SEEN 5:21 PM - No Reply") to the last bubble if present
   if (explicitStatusFooter && bubbles.length > 0) {
     bubbles[bubbles.length - 1].status = `${explicitStatusFooter} ✓✓`;
+    bubbles[bubbles.length - 1].hasExplicitStatus = true;
   }
 
   // Fallback if the clue text was written as narrative prose with quoted messages
@@ -708,9 +711,10 @@ export function parseChatClue(title: string, rawText: string): ParsedChatClue {
           sender,
           initials: getInitials(sender),
           message: q,
-          timestamp: defaultTimes[idx % defaultTimes.length],
+          timestamp: '',
           isPrimary,
           status: explicitStatusFooter || (isPrimary ? 'Read ✓✓' : 'Delivered ✓✓'),
+          hasExplicitStatus: Boolean(explicitStatusFooter && idx === quotes.length - 1),
         });
       });
     } else {
@@ -721,9 +725,10 @@ export function parseChatClue(title: string, rawText: string): ParsedChatClue {
         sender: senderA,
         initials: getInitials(senderA),
         message: cleanText,
-        timestamp: '11:14 PM',
+        timestamp: '',
         isPrimary: false,
         status: explicitStatusFooter || 'Delivered ✓✓',
+        hasExplicitStatus: Boolean(explicitStatusFooter),
       });
     }
   }

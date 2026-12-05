@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   parseCctvClue,
   stripCustomerFacingTitle,
@@ -42,6 +42,13 @@ export function CctvClueView({
     stripRedundantClueTimestamp(title, cctv.timestamp) || title;
   const imageUrl = resolveCctvImageUrl(clue);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [imageUrl]);
+
+  const hasWorkingImage = Boolean(imageUrl && !imgError);
 
   return (
     <>
@@ -50,7 +57,7 @@ export function CctvClueView({
         {showImage && (
           <div
             onClick={(e) => {
-              if (imageUrl) {
+              if (hasWorkingImage) {
                 e.stopPropagation();
                 setIsLightboxOpen(true);
               }
@@ -58,21 +65,27 @@ export function CctvClueView({
             className={`relative w-full ${
               compact ? 'aspect-[4/3]' : 'aspect-square'
             } bg-black overflow-hidden select-none ${
-              imageUrl ? 'cursor-zoom-in group' : ''
+              hasWorkingImage ? 'cursor-zoom-in group' : ''
             }`}
           >
-            {imageUrl ? (
+            {hasWorkingImage ? (
               <img
-                src={imageUrl}
+                src={imageUrl!}
                 alt={displayTitle}
+                onError={() => setImgError(true)}
                 className="w-full h-full object-cover filter contrast-110 saturate-85 group-hover:scale-105 transition-transform duration-300"
               />
             ) : (
-              <div className="w-full h-full bg-gradient-to-br from-slate-900 via-slate-950 to-black flex flex-col items-center justify-center gap-2">
+              <div className="w-full h-full bg-gradient-to-br from-slate-900 via-slate-950 to-black flex flex-col items-center justify-center gap-2 px-4 text-center">
                 <span className="text-3xl animate-pulse">📹</span>
                 <span className="text-[10px] font-mono uppercase tracking-widest text-slate-400">
-                  SURVEILLANCE FEED ARCHIVE
+                  {imgError ? 'CCTV FRAME UNAVAILABLE' : 'SURVEILLANCE FEED ARCHIVE'}
                 </span>
+                {imgError && (
+                  <span className="text-[10px] text-amber-400/90 font-medium">
+                    Click &ldquo;Generate Real Photos&rdquo; to regenerate
+                  </span>
+                )}
               </div>
             )}
 

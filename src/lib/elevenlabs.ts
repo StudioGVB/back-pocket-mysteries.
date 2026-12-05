@@ -86,23 +86,44 @@ export async function synthesizeSpeechLine({
 
   let lastError: Error | null = null;
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'xi-api-key': apiKey,
-        'Content-Type': 'application/json',
-        Accept: 'audio/mpeg',
-      },
-      body: JSON.stringify(payload),
-    });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    // On final retry attempt, automatically fail over to eleven_turbo_v2_5 if the primary model had transient 429/5xx issues
+    const activePayload =
+      attempt === 3 && payload.model_id !== 'eleven_turbo_v2_5'
+        ? { ...payload, model_id: 'eleven_turbo_v2_5' }
+        : payload;
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'xi-api-key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'audio/mpeg',
+        },
+        body: JSON.stringify(activePayload),
+      });
+    } catch (netErr: any) {
+      lastError = new Error(`ElevenLabs network error: ${netErr?.message || netErr}`);
+      if (attempt < 3) {
+        const waitMs = Math.round(1800 * Math.pow(2.1, attempt) + Math.random() * 500);
+        await new Promise((r) => setTimeout(r, waitMs));
+        continue;
+      }
+      throw lastError;
+    }
 
     if (response.ok) {
       return await response.arrayBuffer();
     }
 
-    if (response.status === 429 && attempt < 2) {
-      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+    if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+      const waitMs = Math.round(1800 * Math.pow(2.1, attempt) + Math.random() * 500);
+      console.warn(
+        `[elevenlabs] HTTP ${response.status} on attempt ${attempt + 1}/4 (model=${activePayload.model_id}). Backing off ${waitMs}ms...`
+      );
+      await new Promise((r) => setTimeout(r, waitMs));
       continue;
     }
 
