@@ -28,6 +28,11 @@ export function AnalyticsNav({ locale }: { locale: string }) {
       href: `/${locale}/admin/analytics/conversions`,
       exact: false,
     },
+    {
+      label: '🛡️ QA Health',
+      href: `/${locale}/admin/analytics/qa`,
+      exact: false,
+    },
   ];
 
   return (

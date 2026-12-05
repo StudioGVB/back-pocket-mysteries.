@@ -11,7 +11,7 @@ import {
 } from '@/app/[locale]/(admin)/admin/transactions/actions';
 
 type TimeframeFilter = 'all' | 'this_month' | '30d' | '7d' | 'uk_tax_year';
-type StatusTabFilter = 'all' | 'paid' | 'party_active' | 'generating' | 'refunded';
+type StatusTabFilter = 'all' | 'needs_review' | 'paid' | 'party_active' | 'generating' | 'refunded';
 
 function formatGbp(val: number): string {
   return new Intl.NumberFormat('en-GB', {
@@ -93,7 +93,9 @@ export function AdminTransactionsClient({
         if (txDateKey !== selectedDateKey) return false;
       }
 
-      if (statusFilter === 'paid') {
+      if (statusFilter === 'needs_review') {
+        if (!tx.needsAdminReview) return false;
+      } else if (statusFilter === 'paid') {
         if (tx.status !== 'succeeded' && tx.status !== 'qa_verified') return false;
       } else if (statusFilter === 'party_active') {
         const hasPartyActivity =
@@ -364,6 +366,46 @@ export function AdminTransactionsClient({
         </div>
       )}
 
+      {/* #5 Automated Pre-Party QA Safety Net Banner */}
+      {(() => {
+        const flaggedOrders = transactions.filter((t) => Boolean(t.needsAdminReview));
+        if (flaggedOrders.length === 0) return null;
+        return (
+          <div className="rounded-[28px] bg-rose-50 border-2 border-rose-200 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase tracking-widest animate-pulse">
+                  ⚠️ QA Safety Net Alert
+                </span>
+                <span className="text-xs font-black text-rose-900">
+                  {flaggedOrders.length} Customer Pack{flaggedOrders.length === 1 ? '' : 's'} Flagged for Admin Review
+                </span>
+              </div>
+              <p className="text-xs font-medium text-rose-800">
+                One or more assets scored under 80/100 or tripped a Layer-1 hard rule after automatic retries. Click an order below to regenerate the flagged asset in 10 seconds before their party starts.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setStatusFilter(statusFilter === 'needs_review' ? 'all' : 'needs_review')}
+                className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer"
+              >
+                {statusFilter === 'needs_review'
+                  ? 'Show All Orders'
+                  : `Filter Flagged Orders (${flaggedOrders.length})`}
+              </button>
+              <Link
+                href={`/${locale}/admin/analytics/qa`}
+                className="px-4 py-2.5 rounded-xl bg-white border border-rose-200 hover:border-rose-400 text-rose-900 text-[11px] font-black uppercase tracking-wider transition-all"
+              >
+                📊 QA Telemetry →
+              </Link>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Daily Net Revenue Graph (Click any bar or day pill to filter table) */}
       <TransactionsRevenueChart
         transactions={timeframeTransactions}
@@ -378,6 +420,16 @@ export function AdminTransactionsClient({
             {(
               [
                 { id: 'all', label: `All (${timeframeTransactions.length})` },
+                ...(timeframeTransactions.some((t) => t.needsAdminReview)
+                  ? [
+                      {
+                        id: 'needs_review' as StatusTabFilter,
+                        label: `⚠️ Needs Review (${
+                          timeframeTransactions.filter((t) => t.needsAdminReview).length
+                        })`,
+                      },
+                    ]
+                  : []),
                 {
                   id: 'paid',
                   label: `Paid (${
@@ -601,8 +653,29 @@ export function AdminTransactionsClient({
                             </span>
                           )}
 
-                          {/* QA Badge */}
-                          {qa ? (
+                          {/* QA Badge & Red-Flag Escalation Pill */}
+                          {item.needsAdminReview ? (
+                            <div className="space-y-1">
+                              {mysteryId ? (
+                                <Link
+                                  href={`/${locale}/admin/transactions/${mysteryId}`}
+                                  title={(item.escalationReasons || []).join('\n')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-rose-600 text-white hover:bg-rose-700 transition-colors animate-pulse"
+                                >
+                                  ⚠️ Needs Admin Review{qa ? ` (${qa.overallScore}/100)` : ''}
+                                </Link>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-rose-600 text-white">
+                                  ⚠️ Needs Admin Review
+                                </span>
+                              )}
+                              {Array.isArray(item.escalationReasons) && item.escalationReasons[0] && (
+                                <p className="text-[10px] font-bold text-rose-700 max-w-[220px] truncate" title={item.escalationReasons.join(' • ')}>
+                                  {item.escalationReasons[0]}
+                                </p>
+                              )}
+                            </div>
+                          ) : qa ? (
                             <span
                               className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest ${
                                 qa.overallScore >= 82

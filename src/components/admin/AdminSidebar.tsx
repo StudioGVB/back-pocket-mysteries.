@@ -138,7 +138,9 @@ export function AdminSidebar() {
       activeCleanPath === prefix || activeCleanPath.startsWith(`${prefix}/`);
 
     setCounts({
-      transactions: isAt('/admin/transactions') ? 0 : res.unseenTransactionsCount,
+      transactions:
+        (isAt('/admin/transactions') ? 0 : res.unseenTransactionsCount) +
+        (res.qaEscalationsCount || 0),
       customers: isAt('/admin/users') ? 0 : res.unseenCustomersCount,
       leads: isAt('/admin/leads') ? 0 : res.unseenLeadsCount,
       enquiries: isAt('/admin/enquiries') ? 0 : res.unseenEnquiriesCount,

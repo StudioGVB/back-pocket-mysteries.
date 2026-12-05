@@ -295,7 +295,7 @@ export async function getTransactions() {
   const userIds = [...new Set(dbOrders.map((o) => o.user_id).filter(Boolean))];
   const mysteryIds = [...new Set(dbOrders.map((o) => o.mystery_id).filter(Boolean))];
 
-  const [profilesRes, mysteriesRes, aiLogsRes] = await Promise.all([
+  const [profilesRes, mysteriesRes, aiLogsRes, persistedQaAudits] = await Promise.all([
     userIds.length > 0
       ? supabase
           .from('profiles')
@@ -310,7 +310,13 @@ export async function getTransactions() {
       .select('mystery_id, cost_usd')
       .then((r: any) => r)
       .catch(() => ({ data: [] as any[] })),
+    listAllPackQaAuditsFromSupabase(supabase).catch(() => []),
   ]);
+
+  const qaAuditByMystery = new Map<string, any>();
+  for (const rec of persistedQaAudits || []) {
+    if (rec?.mysteryId) qaAuditByMystery.set(rec.mysteryId, rec);
+  }
 
   const profilesMap = new Map<string, any>();
   for (const p of profilesRes.data || []) {
@@ -384,8 +390,15 @@ export async function getTransactions() {
     if (mId) seenMysteryIds.add(mId);
     const liveSession = mId ? getStoredGameSession(mId) : null;
     const cachedMystery = mId ? getCachedMysterySnapshot(mId) : null;
+    const persistedQa = mId ? qaAuditByMystery.get(mId) : null;
     const dbProfile = order.user_id ? profilesMap.get(order.user_id) : null;
     const dbMystery = mId ? mysteriesMap.get(mId) : null;
+
+    const mergedQaReport = persistedQa?.qaReport || liveSession?.qaReport || null;
+    const needsAdminReview = Boolean(
+      persistedQa?.needsAdminReview ||
+        (mergedQaReport && (mergedQaReport.passed === false || mergedQaReport.overallScore < 80))
+    );
 
     return enrichWithEconomics(
       {
@@ -408,7 +421,9 @@ export async function getTransactions() {
         generationStatus: liveSession?.generationStatus || 'ready',
         generationProgress: liveSession?.generationProgress ?? 100,
         pin: liveSession?.pin || null,
-        qaReport: liveSession?.qaReport || null,
+        qaReport: mergedQaReport,
+        needsAdminReview,
+        escalationReasons: persistedQa?.escalationReasons || [],
       },
       liveSession,
       cachedMystery
@@ -441,6 +456,12 @@ export async function getTransactions() {
 
   for (const session of extraSessions) {
     const cachedMystery = getCachedMysterySnapshot(session.mysteryId);
+    const persistedQa = qaAuditByMystery.get(session.mysteryId);
+    const mergedQaReport = persistedQa?.qaReport || session.qaReport || null;
+    const needsAdminReview = Boolean(
+      persistedQa?.needsAdminReview ||
+        (mergedQaReport && (mergedQaReport.passed === false || mergedQaReport.overallScore < 80))
+    );
     const mysteryTitle =
       cachedMystery?.title ||
       mysteriesMap.get(session.mysteryId)?.title ||
@@ -470,7 +491,9 @@ export async function getTransactions() {
           generationStatus: session.generationStatus || 'ready',
           generationProgress: session.generationProgress ?? 100,
           pin: session.pin || null,
-          qaReport: session.qaReport || null,
+          qaReport: mergedQaReport,
+          needsAdminReview,
+          escalationReasons: persistedQa?.escalationReasons || [],
         },
         session,
         cachedMystery

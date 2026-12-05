@@ -186,6 +186,7 @@ let cachedSidebarNotificationPool: {
   safeLeads: any[];
   safeReviews: any[];
   safeTickets: any[];
+  qaEscalationsCount: number;
   seenState: AdminNotificationsSeenState;
 } | null = null;
 
@@ -218,6 +219,7 @@ export async function getAdminSidebarNotificationCountsAction(
   unseenReviewsCount: number;
   unseenTicketsCount: number;
   unseenDashboardCount: number;
+  qaEscalationsCount: number;
 }> {
   try {
     let activeOrders: any[];
@@ -226,6 +228,7 @@ export async function getAdminSidebarNotificationCountsAction(
     let safeLeads: any[];
     let safeReviews: any[];
     let safeTickets: any[];
+    let qaEscalationsCount: number;
     let seenState: AdminNotificationsSeenState;
 
     const now = Date.now();
@@ -240,6 +243,7 @@ export async function getAdminSidebarNotificationCountsAction(
         safeLeads,
         safeReviews,
         safeTickets,
+        qaEscalationsCount,
         seenState,
       } = cachedSidebarNotificationPool);
     } else {
@@ -248,6 +252,7 @@ export async function getAdminSidebarNotificationCountsAction(
       const { getAllMarketingLeadsAction } = await import('@/app/actions/marketing');
       const { getAllPlatformReviews } = await import('@/app/actions/reviews');
       const { getAllAdminTicketsAction } = await import('@/app/actions/tickets');
+      const { listAllPackQaAuditsFromSupabase } = await import('@/lib/pack-qa-persistence');
 
       const [
         ordersRes,
@@ -257,6 +262,7 @@ export async function getAdminSidebarNotificationCountsAction(
         leads,
         reviews,
         tickets,
+        qaAudits,
         loadedSeenState,
       ] = await Promise.all([
         supabase.from('orders').select('id, created_at, status').eq('status', 'succeeded'),
@@ -266,6 +272,7 @@ export async function getAdminSidebarNotificationCountsAction(
         getAllMarketingLeadsAction(),
         getAllPlatformReviews(supabase).catch(() => []),
         getAllAdminTicketsAction().catch(() => []),
+        listAllPackQaAuditsFromSupabase(supabase).catch(() => []),
         loadAdminNotificationsSeen(supabase),
       ]);
 
@@ -277,6 +284,7 @@ export async function getAdminSidebarNotificationCountsAction(
       safeLeads = Array.isArray(leads) ? leads : [];
       safeReviews = Array.isArray(reviews) ? reviews : [];
       safeTickets = Array.isArray(tickets) ? tickets : [];
+      qaEscalationsCount = (qaAudits || []).filter((r: any) => Boolean(r?.needsAdminReview)).length;
       seenState = loadedSeenState;
 
       cachedSidebarNotificationPool = {
@@ -287,6 +295,7 @@ export async function getAdminSidebarNotificationCountsAction(
         safeLeads,
         safeReviews,
         safeTickets,
+        qaEscalationsCount,
         seenState,
       };
     }
@@ -333,6 +342,7 @@ export async function getAdminSidebarNotificationCountsAction(
       unseenReviewsCount,
       unseenTicketsCount,
       unseenDashboardCount,
+      qaEscalationsCount,
     };
   } catch {
     return {
@@ -343,6 +353,7 @@ export async function getAdminSidebarNotificationCountsAction(
       unseenReviewsCount: 0,
       unseenTicketsCount: 0,
       unseenDashboardCount: 0,
+      qaEscalationsCount: 0,
     };
   }
 }

@@ -17,6 +17,11 @@ import { AnalyticsDurationSelector } from '@/components/admin/AnalyticsDurationS
 import { parseAnalyticsDays } from '@/components/admin/analytics-duration-utils';
 import { OwnerDeviceExclusionBanner } from '@/components/analytics/PageViewDurationTracker';
 import { getLivePresenceSnapshot } from '@/lib/live-presence-store';
+import { QaTelemetryDashboardPanel } from '@/components/admin/QaTelemetryDashboardPanel';
+import {
+  listAllPackQaAuditsFromSupabase,
+  computeQaTelemetrySummary,
+} from '@/lib/pack-qa-persistence';
 
 export const unstable_instant = false;
 
@@ -67,13 +72,13 @@ export default async function AnalyticsPage({
           </div>
         }
       >
-        <AnalyticsData days={days} />
+        <AnalyticsData days={days} locale={locale} />
       </Suspense>
     </div>
   );
 }
 
-async function AnalyticsData({ days }: { days: number }) {
+async function AnalyticsData({ days, locale }: { days: number; locale: string }) {
   const [
     timeseriesRes,
     topPaths,
@@ -84,6 +89,7 @@ async function AnalyticsData({ days }: { days: number }) {
     gsc,
     ga4,
     initialPresence,
+    qaRecords,
   ] = await Promise.all([
     getAnalyticsTimeseries(days).catch(() => ({
       isConnected: false,
@@ -136,10 +142,16 @@ async function AnalyticsData({ days }: { days: number }) {
         live_playroom: 0,
       },
     })),
+    listAllPackQaAuditsFromSupabase().catch(() => []),
   ]);
+
+  const qaTelemetry = computeQaTelemetrySummary(qaRecords);
 
   return (
     <>
+      {/* QA Health & Prompt Quality Telemetry Summary */}
+      <QaTelemetryDashboardPanel locale={locale} telemetry={qaTelemetry} compact={true} />
+
       {/* Global Visitor Map & GA4 / First-Party Real-Time Live Stream */}
       <Ga4LiveGlobalMapPanel
         ga4={ga4}
