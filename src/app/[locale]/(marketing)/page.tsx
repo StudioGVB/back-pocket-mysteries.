@@ -25,6 +25,9 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
       'murder mystery party game',
       'custom murder mystery game',
       'murder mystery dinner party games for adults',
+      'christmas murder mystery game',
+      'last minute christmas party games for adults',
+      'new years eve murder mystery party',
       'online murder mystery party game',
       'hen party murder mystery game',
       'bachelorette murder mystery party',
@@ -41,7 +44,13 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
       url: 'https://backpocketmysteries.com/en',
       siteName: 'Back Pocket Mysteries',
       type: 'website',
-      images: [{ url: '/og-image.png' }],
+      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: 'Custom Murder Mystery Party Games for Adults | Back Pocket Mysteries',
+      description: dict.home.hero.subtitle,
+      images: ['/og-image.png'],
     },
   }
 }
@@ -62,6 +71,7 @@ export default async function HomePage(props: {
       name: 'Back Pocket Custom Murder Mystery Party Game Pack',
       description:
         'Personalised murder mystery dinner party kit for 4 to 16 players, tailored to your real friends with custom digital character dossiers, crime scene evidence, and interactive audio briefings.',
+      image: ['https://backpocketmysteries.com/og-image.png'],
       brand: {
         '@type': 'Brand',
         name: 'Back Pocket Mysteries',

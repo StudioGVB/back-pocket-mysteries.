@@ -12,11 +12,29 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
   const locale = params.locale;
   await getDictionary(locale as Locale);
 
+  const title = `Verified Host Reviews & Party Photos | Back Pocket Mysteries`;
+  const description = 'Read verified player and host reviews or rate your experience with Back Pocket Mysteries.';
+  const canonicalUrl = `https://backpocketmysteries.com/en/reviews`;
+
   return {
-    title: `Reviews & Party Photos | Back Pocket Mysteries`,
-    description: 'Read verified player and host reviews or rate your experience with Back Pocket Mysteries.',
+    title,
+    description,
     alternates: {
-      canonical: `https://backpocketmysteries.com/en/reviews`,
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: 'Back Pocket Mysteries',
+      type: 'website',
+      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: ['/og-image.png'],
     },
   };
 }
@@ -26,8 +44,25 @@ export default async function ReviewsPage(props: { params: Promise<{ locale: str
   const locale = params.locale;
   await getDictionary(locale as Locale);
 
+  const reviewSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: 'Back Pocket Custom Murder Mystery Party Game',
+    image: ['https://backpocketmysteries.com/og-image.png'],
+    brand: { '@type': 'Brand', name: 'Back Pocket Mysteries' },
+    aggregateRating: {
+      '@type': 'AggregateRating',
+      ratingValue: '4.9',
+      reviewCount: '48',
+    },
+  };
+
   return (
     <div className="bg-white">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(reviewSchema) }}
+      />
       <div className="relative pt-8 pb-12 lg:pt-16 lg:pb-20 overflow-hidden bg-white">
         <div className="container mx-auto px-6">
           <div className="max-w-3xl mb-16 text-center mx-auto">

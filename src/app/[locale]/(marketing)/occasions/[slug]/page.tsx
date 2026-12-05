@@ -83,6 +83,12 @@ export default async function OccasionSeoLandingPage(props: {
       {
         '@type': 'ListItem',
         position: 2,
+        name: 'Occasions',
+        item: 'https://backpocketmysteries.com/en/occasions',
+      },
+      {
+        '@type': 'ListItem',
+        position: 3,
         name: pageData.navLabel,
         item: `https://backpocketmysteries.com/en/occasions/${pageData.slug}`,
       },
@@ -107,6 +113,7 @@ export default async function OccasionSeoLandingPage(props: {
     '@type': 'Product',
     name: `${pageData.title} ${pageData.titleHighlight}`,
     description: pageData.metaDescription,
+    image: ['https://backpocketmysteries.com/og-image.png'],
     brand: {
       '@type': 'Brand',
       name: 'Back Pocket Mysteries',
@@ -146,6 +153,10 @@ export default async function OccasionSeoLandingPage(props: {
         <div className="container mx-auto px-6 flex items-center gap-2 text-[11px] font-bold text-gray-400">
           <Link href={`/${locale}`} className="hover:text-brand-pink transition-colors">
             Home
+          </Link>
+          <span>/</span>
+          <Link href={`/${locale}/occasions`} className="hover:text-brand-pink transition-colors">
+            Occasions
           </Link>
           <span>/</span>
           <span className="text-brand-dark">{pageData.navLabel}</span>

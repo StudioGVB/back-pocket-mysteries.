@@ -732,6 +732,306 @@ export const OCCASION_SEO_PAGES: OccasionSeoPageData[] = [
       },
     ],
   },
+  {
+    slug: 'last-minute-christmas-party-games',
+    navLabel: 'Last-Minute Christmas Games',
+    emoji: '⚡',
+    badge: 'Instant Digital Setup • Ready in ~20 Mins • Zero Shipping',
+    title: 'Last-Minute Christmas',
+    titleHighlight: 'Murder Mystery Games',
+    subtitle:
+      'Missed Amazon delivery cutoffs or hosting tonight? Generate a 100% personalised Christmas murder mystery built around your actual guests in ~20 minutes—zero shipping, zero printing, and zero stress.',
+    metaTitle:
+      'Last-Minute Christmas Party Games for Adults (Ready in 20 Mins, Zero Printing) | Back Pocket Mysteries',
+    metaDescription:
+      'Need a last-minute Christmas party game tonight? Host a custom digital murder mystery built around your friends or family in ~20 minutes on phones—no shipping or printer needed.',
+    keywords: [
+      'last minute christmas party games for adults',
+      'last minute christmas murder mystery game',
+      'instant download christmas murder mystery',
+      'no print christmas party game for adults',
+      'christmas eve last minute party game',
+      'digital christmas murder mystery ready tonight',
+    ],
+    recommendedThemeSlug: 'christmas-nightmare',
+    groupSizeLabel: '4 to 16 Guests (+ Unlimited Free Extra Detectives)',
+    prepTimeLabel: 'Ready Tonight in ~20 Mins • 0 Pages to Print',
+    whyTitle: 'Why Back Pocket Mysteries Saves Every Last-Minute Christmas Party',
+    whyParagraphs: [
+      'Once mid-December shipping deadlines pass, physical board games and Amazon mystery boxes won’t arrive in time—and downloading a 75-page Etsy PDF means spending two hours fighting a jammed home printer and stuffing paper envelopes.',
+      'Back Pocket Mysteries is built for instant hosting. Pick Christmas Nightmare, enter your guests’ real names and quirks (or load them in 2 minutes), and our engine generates custom illustrated portraits, leaked group-chat clues, CCTV stills, and voice-acted audio briefings straight to a 6-digit PIN mobile Playroom in ~20 minutes.',
+    ],
+    highlights: [
+      {
+        title: 'No Printer, No Envelopes, No Shipping Delays',
+        description:
+          'Everything runs live on your guests’ smartphones via a 6-digit Game PIN—perfect if your party starts in an hour or you’re travelling at a holiday Airbnb.',
+      },
+      {
+        title: 'Playing Tonight? Click “ASAP” at Checkout',
+        description:
+          'Skip formal advance invites—share your party QR code or 6-digit PIN right at the dinner table so everyone opens their custom dossier in seconds.',
+      },
+      {
+        title: 'Last-Minute Plus-Ones Join Free',
+        description:
+          'Extra cousin or friend show up unexpectedly? Unlimited extra guests can scan the QR code and join instantly as "Detective [Name]" at £0 / $0 extra cost.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'How fast can I host a Back Pocket Christmas Murder Mystery?',
+        answer:
+          'You can cast your guests in 3–5 minutes and your entire custom mystery pack (portraits, dossiers, CCTV clues, and voice-acted audio wiretaps) finishes generating in ~20 minutes—so you can buy it and play the very same evening.',
+      },
+      {
+        question: 'Do guests need to download an app or print anything?',
+        answer:
+          'No app download and zero printing! Every player opens their browser, enters your 6-digit Game PIN, and plays directly on their phone.',
+      },
+      {
+        question: 'Can I still play spoiler-free if I buy it last-minute?',
+        answer:
+          'Yes! Spoiler-Free Host Mode hides the murderer’s identity from you too, so you can organise the party in minutes and still guess the killer with everyone else.',
+      },
+    ],
+  },
+  {
+    slug: 'new-years-eve-murder-mystery-party-games',
+    navLabel: "New Year's Eve Parties",
+    emoji: '🥂',
+    badge: "New Year's Eve 2026 / 2027 • Countdown Dinner & House Parties",
+    title: "New Year's Eve",
+    titleHighlight: 'Murder Mystery Games',
+    subtitle:
+      'Skip the awkward lull between 9 PM and midnight. Host a glamorous, champagne-fuelled New Year’s Eve murder mystery built around your real friends—culminating in the killer reveal right before the countdown.',
+    metaTitle:
+      "New Year's Eve Murder Mystery Party Games for Adults (100% Online & Custom) | Back Pocket Mysteries",
+    metaDescription:
+      "Plan an unforgettable New Year's Eve dinner or house party with a custom murder mystery built around your friends. 4–16 players, live mobile clues, audio wiretaps & spoiler-free host mode.",
+    keywords: [
+      'new years eve murder mystery party game',
+      'new years eve party games for adults',
+      'nye murder mystery dinner party',
+      'new years eve house party game adults',
+      'new years eve murder mystery 2026',
+      'countdown murder mystery party kit',
+    ],
+    recommendedThemeSlug: 'christmas-nightmare',
+    groupSizeLabel: '4 to 16 NYE Guests (+ Unlimited Free Extra Detectives)',
+    prepTimeLabel: '2–3 Hours of Gameplay • Timed Perfectly for Midnight',
+    whyTitle: "The Ultimate New Year's Eve Countdown Schedule (9 PM to Midnight)",
+    whyParagraphs: [
+      'Every New Year’s Eve host knows the 10:30 PM slump—dinner is cleared, the playlist loops, and people start checking their watches waiting for midnight. A custom murder mystery turns those three hours into the highlight of the entire year.',
+      'With 3 to 5 structured investigation rounds (Basic = 3 rounds, Premium = 4 rounds, Grand = 5 rounds), you can kick off Round 1 over welcome champagne at 9:00 PM, drop CCTV and leaked chat twists at 10:15 PM, and cast final accusations at 11:40 PM—just in time to toast the winner (or the killer!) at midnight.',
+    ],
+    highlights: [
+      {
+        title: 'Tailored to Your Exact NYE Crowd (4 to 16+)',
+        description:
+          'Hosting an intimate 6-person dinner party or a packed 16-person house party? Pick your tier, weave in your friend group’s 2026 inside jokes, and let any extra plus-ones join free as Detectives.',
+      },
+      {
+        title: 'Glamorous Costume Prompts Built In',
+        description:
+          'Every character comes with a tailored black-tie, cocktail, or dramatic dress-code prompt that automatically adapts to each guest’s gender.',
+      },
+      {
+        title: 'Play Live Over Drinks — Zero Paper Mess',
+        description:
+          'No sticky printed clue sheets on cocktail tables. Every guest inspects forensic reports, audio wiretaps, and voting ballots cleanly on their phone.',
+      },
+    ],
+    faqs: [
+      {
+        question: "What time should we start a New Year's Eve murder mystery party?",
+        answer:
+          'Most NYE hosts start Round 1 around 9:00 PM (for a 3-round Basic pack) or 8:30 PM (for a 4–5 round Premium/Grand pack). That gives 2.5–3 hours of relaxed sleuthing over drinks and nibbles so the big killer reveal lands around 11:45 PM right before the midnight toast!',
+      },
+      {
+        question: 'Can we add inside jokes from our year into the NYE mystery?',
+        answer:
+          'Yes! During cast setup you can add each friend’s personality quirks and memorable 2026 inside jokes so they pop up hilariously inside character dossiers and leaked group-chat clues.',
+      },
+    ],
+  },
+  {
+    slug: 'office-christmas-party-murder-mystery-games',
+    navLabel: 'Office Christmas Parties (SFW)',
+    emoji: '🏢',
+    badge: 'HR-Approved • 100% Clean / SFW • In-Office or Remote Teams',
+    title: 'Office & Work Christmas',
+    titleHighlight: 'Murder Mystery Games',
+    subtitle:
+      'Upgrade your work Christmas social from awkward Secret Santa to an HR-safe, laugh-out-loud murder mystery. Choose our Clean (SFW) tier so teammates compete over greed, sabotage, and blackmail—with zero romance or swearing.',
+    metaTitle:
+      'Office Christmas Party Murder Mystery Games (100% SFW & Team-Friendly) | Back Pocket Mysteries',
+    metaDescription:
+      'Host a 100% SFW office Christmas party murder mystery for in-person, hybrid, or Zoom teams. Clean dialogue, zero romantic roleplay, custom colleague roles, ready in ~20 mins from £15.',
+    keywords: [
+      'office christmas party murder mystery game',
+      'work christmas party games for adults',
+      'sfw christmas murder mystery team building',
+      'virtual office christmas party game zoom',
+      'corporate christmas murder mystery game',
+      'team christmas social game online',
+    ],
+    recommendedThemeSlug: 'christmas-nightmare',
+    groupSizeLabel: '6 to 16 Teammates (+ Unlimited Free Detectives)',
+    prepTimeLabel: 'Clean (100% SFW) Tier • From £15 Flat Team Rate',
+    whyTitle: 'HR-Safe Holiday Fun Your Team Will Actually Look Forward To',
+    whyParagraphs: [
+      'Planning a work Christmas party is a minefield: you want something hilarious and memorable that works for introverts and extroverts alike, without risking awkward romantic subplots or questionable humour in front of management.',
+      'Back Pocket Mysteries solves this with our dedicated Clean (Safe For Work) rubric. You get all the sharp suspense of a winter manor murder—stolen bonuses, leaked spreadsheets, financial blackmail, and poisoned festive punch—with strictly zero romantic affair roleplay and 100% clean dialogue.',
+    ],
+    highlights: [
+      {
+        title: 'Strict Clean (SFW) Workplace Guardrail',
+        description:
+          'Zero romantic affairs between colleagues and zero swearing—so HR, leadership, and new hires can accuse each other of corporate sabotage comfortably.',
+      },
+      {
+        title: 'Works in the Office, Pub Function Room, or on Zoom/Teams',
+        description:
+          'Running a hybrid or remote holiday social? Everyone joins the synced 6-digit Game PIN lobby from their laptop or phone alongside your Zoom or Microsoft Teams call.',
+      },
+      {
+        title: 'Flat Team Rate (Fraction of Event Agency Pricing)',
+        description:
+          'Skip £1,500+ corporate event actors. One flat £15–£25 pack covers up to 16 core suspects plus unlimited extra colleagues joining free as Guest Detectives.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Is this truly safe for a corporate office Christmas party?',
+        answer:
+          'Yes! Select our Clean (Safe For Work & Family) spice tier when creating your mystery. Every clue, chat log, and voicemail is kept 100% clean with zero profanity and zero romantic roleplay between co-workers.',
+      },
+      {
+        question: 'What if our office team has more than 16 people?',
+        answer:
+          'Cast up to 16 core suspect roles (or let managers/volunteers play the main suspects!) and have every additional teammate scan the party QR code to join free as "Detective [Name]" with live evidence access and voting.',
+      },
+    ],
+  },
+  {
+    slug: 'friendsmas-murder-mystery-party-games',
+    navLabel: 'Friendsmas Dinner Parties',
+    emoji: '🍷',
+    badge: 'Friendsmas, Holiday Potlucks & Flatmate Dinners',
+    title: 'Friendsmas & Holiday',
+    titleHighlight: 'Murder Mystery Games',
+    subtitle:
+      'Turn your annual Friendsmas dinner into an unforgettable night of festive accusations. Cast your real friend group into a chaotic holiday scandal packed with your actual inside jokes, custom portraits, and leaked texts.',
+    metaTitle:
+      'Friendsmas Murder Mystery Party Games for Adults (Custom & 100% Online) | Back Pocket Mysteries',
+    metaDescription:
+      'Make this year’s Friendsmas unforgettable with a custom murder mystery built around your real friends. Personalised dossiers, CCTV & group chat clues, and spoiler-free hosting from £15.',
+    keywords: [
+      'friendsmas party games for adults',
+      'friendsmas murder mystery game',
+      'friendsmas dinner party ideas adults',
+      'holiday dinner party game for friends',
+      'christmas dinner party game 6 to 10 friends',
+      'custom friendsmas game online',
+    ],
+    recommendedThemeSlug: 'christmas-nightmare',
+    groupSizeLabel: '4 to 16 Friends (Only ~£2.50 / Guest)',
+    prepTimeLabel: 'Ready in ~20 Mins • Built Around Your Group Chat',
+    whyTitle: 'Why Friendsmas Was Practically Invented for a Custom Murder Mystery',
+    whyParagraphs: [
+      'Friendsmas is all about good food, overflowing glasses of mulled wine, and roasting the people you love most. Traditional board games feel stale after the first round, while generic printable mystery kits force your best mates to read wooden lines about strangers.',
+      'With Back Pocket Mysteries, your real friends ARE the suspects. You tell us each friend’s quirks and group-chat lore, pick Mild or Spicy drama, and watch the whole table erupt when your flatmate’s custom illustrated portrait pops up on a leaked CCTV still.',
+    ],
+    highlights: [
+      {
+        title: 'Costs Less Than a Bottle of Prosecco (~£2.50/Guest)',
+        description:
+          'Split a £15 Basic pack across 6 friends (or £19 across 8–10 friends) and every guest gets a custom illustrated dossier, voice-acted clues, and 2–3 hours of chaos.',
+      },
+      {
+        title: 'Built Around Courses & Mulled Wine Refills',
+        description:
+          'Paced into 3–5 snappy rounds so you can play Round 1 over starters, Round 2 over mains, and reveal the killer over dessert and espresso martinis.',
+      },
+      {
+        title: 'Spoiler-Free Host Mode',
+        description:
+          'The Friendsmas organiser gets to play as a full suspect and try to unmask the killer—no sitting out as a narrator.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'How much drama or spice can we pick for a Friendsmas party?',
+        answer:
+          'You choose from 4 spice levels—Clean (no romance/swearing), Mild (romantic betrayal & secret affairs with clean dialogue), Spicy (cussing, dramatic confrontations & wild scandals), or Filthy (18+ unfiltered after-dark).',
+      },
+      {
+        question: 'What if our Friendsmas group is uneven (like 5 girls and 2 guys)?',
+        answer:
+          'No problem at all! Our bidirectional gender-flex casting automatically adapts every role title, pronoun, and festive outfit prompt to fit your exact guest list.',
+      },
+    ],
+  },
+  {
+    slug: 'family-christmas-boxing-day-murder-mystery-game',
+    navLabel: 'Family Christmas & Boxing Day',
+    emoji: '🎁',
+    badge: 'Clean / PG-13 • Multi-Generational • Christmas & Boxing Day',
+    title: 'Family Christmas & Boxing Day',
+    titleHighlight: 'Murder Mystery Game',
+    subtitle:
+      'Give Monopoly a rest this Christmas and Boxing Day. Host a clean, clever, multi-generational murder mystery where parents, siblings, cousins, and in-laws become the suspects in a snowy holiday manor whodunnit.',
+    metaTitle:
+      'Family Christmas & Boxing Day Murder Mystery Game (Clean / PG-13 & Custom) | Back Pocket Mysteries',
+    metaDescription:
+      'Play a clean, family-friendly Christmas or Boxing Day murder mystery built around your real family. Zero swearing or awkward romance, easy phone playroom, 4–16 players + free extra detectives.',
+    keywords: [
+      'family christmas murder mystery game',
+      'boxing day family party games',
+      'clean christmas murder mystery game',
+      'pg 13 murder mystery game for family',
+      'christmas day family game adults and teens',
+      'after christmas dinner party game',
+    ],
+    recommendedThemeSlug: 'christmas-nightmare',
+    groupSizeLabel: '4 to 16 Family Members (+ Unlimited Free Detectives)',
+    prepTimeLabel: 'Clean (Family-Safe) Tier • Zero Printing Needed',
+    whyTitle: 'Finally—A Boxing Day Family Game Everyone Actually Loves',
+    whyParagraphs: [
+      'After Christmas lunch or on Boxing Day afternoon, half the family is bored of trivia cards and nobody wants a four-hour Monopoly argument. A personalised family murder mystery turns every aunt, uncle, sibling, and partner into a hilarious prime suspect.',
+      'Select our Clean (Safe For Work & Family) setting and every plot thread focuses on classic Agatha Christie–style motives—secret inheritances, missing heirlooms, rival recipes, and financial blackmail—with zero swearing and zero awkward romantic roleplay between relatives.',
+    ],
+    highlights: [
+      {
+        title: '100% Family-Safe “Clean” Setting',
+        description:
+          'Strictly zero romantic love-affair roleplay between relatives and zero profanity—just high-stakes whodunnit mystery, clever alibis, and family banter.',
+      },
+      {
+        title: 'Extra Relatives & Teens Join Free as Detectives',
+        description:
+          'Not everyone wants a big acting part? Cast 6 to 10 keen family members as core suspects and let grandparents, teens, or shy guests join free as "Detective [Name]" to read clues and vote.',
+      },
+      {
+        title: 'Play Around the Living Room or Over Dessert',
+        description:
+          'Every clue is easy to read on phones or cast to the living room TV, with voice-acted Inspector briefings so nobody has to read dense script paragraphs aloud.',
+      },
+    ],
+    faqs: [
+      {
+        question: 'Will relatives have to roleplay romantic couples or affairs?',
+        answer:
+          'Never when you select our Clean (Safe For Work & Family) tier! Clean mode enforces zero romantic affair or cheating roleplay and 100% clean dialogue, focusing purely on inheritance drama, sabotage, blackmail, and whodunnit clues.',
+      },
+      {
+        question: 'Is it easy for older family members who aren’t tech-savvy?',
+        answer:
+          'Yes! There is no app to install and no complicated menus. You simply open their browser link or scan the QR code, and they can tap through their character sheet, listen to audio clues, and vote with one tap.',
+      },
+    ],
+  },
 ];
 
 export function getOccasionSeoPageBySlug(slug: string): OccasionSeoPageData | undefined {

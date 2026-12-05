@@ -14,13 +14,31 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
   const locale = params.locale;
   const dict = await getDictionary(locale as Locale);
   
+  const title = `Pricing — Flat Group Rate From £15 (Guests Pay £0) | Back Pocket Mysteries`;
+  const description = dict.pricing.subtitle;
+  const canonicalUrl = `https://backpocketmysteries.com/en/pricing`;
+
   return {
-    title: `${dict.common.pricing} | Back Pocket Mysteries`,
-    description: dict.pricing.subtitle,
+    title,
+    description,
     alternates: {
-      canonical: `https://backpocketmysteries.com/en/pricing`,
-    }
-  }
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: 'Back Pocket Mysteries',
+      type: 'website',
+      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: ['/og-image.png'],
+    },
+  };
 }
 
 export default async function PricingPage(props: {

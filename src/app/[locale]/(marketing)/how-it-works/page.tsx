@@ -12,12 +12,30 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
   const locale = params.locale;
   const dict = await getDictionary(locale as Locale);
 
+  const title = `How It Works — Host a Custom Murder Mystery in ~20 Mins | ${dict.common.siteTitle}`;
+  const description =
+    'Create your guests, pick a human-crafted mystery theme, assign roles, generate fully custom clues in ~20 minutes, send character invites before the party, and launch Live Game Mode when everyone arrives.';
+  const canonicalUrl = `https://backpocketmysteries.com/en/how-it-works`;
+
   return {
-    title: `${dict.common.howItWorks} | ${dict.common.siteTitle}`,
-    description:
-      'Create your guests, pick a human-crafted mystery theme, assign roles, generate fully custom clues in ~20 minutes, send character invites before the party, and launch Live Game Mode when everyone arrives.',
+    title,
+    description,
     alternates: {
-      canonical: `https://backpocketmysteries.com/en/how-it-works`,
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: 'Back Pocket Mysteries',
+      type: 'website',
+      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: ['/og-image.png'],
     },
   };
 }
@@ -27,8 +45,73 @@ export default async function HowItWorksPage(props: { params: Promise<{ locale: 
   const locale = params.locale;
   const dict = await getDictionary(locale as Locale);
 
+  const howToSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'HowTo',
+    name: 'How to Host a Custom Online Murder Mystery Party in 20 Minutes',
+    description:
+      'Step-by-step guide to casting your real friends, generating custom AI character dossiers and audio/CCTV clues, and playing live on phones with Back Pocket Mysteries.',
+    totalTime: 'PT20M',
+    image: 'https://backpocketmysteries.com/og-image.png',
+    step: [
+      {
+        '@type': 'HowToStep',
+        position: 1,
+        name: 'Create Your Guest Roster',
+        text: 'Add your real friends, family, or teammates with their names, traits, and inside jokes.',
+      },
+      {
+        '@type': 'HowToStep',
+        position: 2,
+        name: 'Pick a Human-Written Mystery Theme',
+        text: 'Choose a published mystery base pack (such as Christmas Nightmare) and select your Clean, Mild, Spicy, or Filthy drama level.',
+      },
+      {
+        '@type': 'HowToStep',
+        position: 3,
+        name: 'Cast Your Suspects (Flexible Gender)',
+        text: 'Assign guests to roles—titles, pronouns, and costume prompts automatically adapt to any gender mix.',
+      },
+      {
+        '@type': 'HowToStep',
+        position: 4,
+        name: 'Generate Your Custom Pack (~20 Minutes)',
+        text: 'We generate personalised character booklets, illustrated portraits, CCTV stills, leaked group chats, and voice-acted audio clues.',
+      },
+      {
+        '@type': 'HowToStep',
+        position: 5,
+        name: 'Send 1-Click Digital Character Invites',
+        text: 'Share private character links or your 6-digit Game PIN—zero printing or envelopes required.',
+      },
+      {
+        '@type': 'HowToStep',
+        position: 6,
+        name: 'Play Live Spoiler-Free on Phones',
+        text: 'Launch Live Game Mode, unlock clues round by round, interrogate suspects, and vote on the killer—even the host plays spoiler-free.',
+      },
+    ],
+  };
+
+  const breadcrumbSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://backpocketmysteries.com/en' },
+      { '@type': 'ListItem', position: 2, name: 'How It Works', item: 'https://backpocketmysteries.com/en/how-it-works' },
+    ],
+  };
+
   return (
     <div className="bg-white overflow-hidden">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(howToSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+      />
       {/* =====================================================================
           HERO HEADER + PROMOTIONAL VIDEO SHOWCASE
       ===================================================================== */}

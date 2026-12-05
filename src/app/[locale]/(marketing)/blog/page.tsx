@@ -12,12 +12,30 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
   const locale = params.locale;
   const dict = await getDictionary(locale as Locale);
   
+  const title = `Murder Mystery Hosting Guides & Party Blog | ${dict.common.siteTitle}`;
+  const description = dict.blog.subtitle;
+  const canonicalUrl = `https://backpocketmysteries.com/en/blog`;
+
   return {
-    title: `${dict.common.blog} | ${dict.common.siteTitle}`,
-    description: dict.blog.subtitle,
+    title,
+    description,
     alternates: {
-      canonical: `https://backpocketmysteries.com/en/blog`,
-    }
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: 'Back Pocket Mysteries',
+      type: 'website',
+      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: ['/og-image.png'],
+    },
   };
 }
 
@@ -30,8 +48,37 @@ export default async function BlogPage(props: { params: Promise<{ locale: string
   const featuredPost = allPosts[0]; // First post as featured
   const otherPosts = allPosts.slice(1);
 
+  const blogSchema = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Blog',
+      name: 'Back Pocket Mysteries Gazette',
+      description: dict.blog.subtitle,
+      url: 'https://backpocketmysteries.com/en/blog',
+      blogPost: allPosts.slice(0, 12).map((p) => ({
+        '@type': 'BlogPosting',
+        headline: p.title,
+        url: `https://backpocketmysteries.com/en/blog/${p.slug}`,
+        datePublished: new Date(p.publishDateIso || p.date).toISOString(),
+        image: `https://backpocketmysteries.com${p.image}`,
+      })),
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://backpocketmysteries.com/en' },
+        { '@type': 'ListItem', position: 2, name: 'Blog', item: 'https://backpocketmysteries.com/en/blog' },
+      ],
+    },
+  ];
+
   return (
     <div className="bg-white">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(blogSchema) }}
+      />
       <div className="relative pt-8 pb-12 lg:pt-16 lg:pb-20 overflow-hidden bg-white">
         <div className="container mx-auto px-6">
           <div className="max-w-4xl mx-auto text-center mb-16">

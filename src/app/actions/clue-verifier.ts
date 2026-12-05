@@ -18,9 +18,14 @@ import {
   tokenizeTextWithCharacterRoles,
 } from '@/utils/hydration';
 import {
+  AuditTrailEntry,
   ClueVerificationStamp,
+  ReferenceProfileSnapshot,
   embedClueVerificationStamp,
+  extractCanonicalTimeOfDeath,
   extractClueVerificationStamp,
+  resolveStampStatus,
+  runDeterministicClueChecks,
 } from '@/utils/clue-verification';
 
 async function loadImageUrlAsBase64(urlOrPath?: string | null): Promise<string> {
@@ -101,6 +106,7 @@ export async function verifyCluePhotoWithProfileReferences({
   explicitlyMentionsDeadBody?: boolean;
 }): Promise<{
   passed: boolean;
+  unverified?: boolean;
   castMatch: boolean;
   outfitMatch: boolean;
   physicalMatch: boolean;
@@ -112,14 +118,15 @@ export async function verifyCluePhotoWithProfileReferences({
   const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!apiKey || !base64Image) {
     return {
-      passed: true,
-      castMatch: true,
-      outfitMatch: true,
-      physicalMatch: true,
-      sceneSense: true,
+      passed: false,
+      unverified: true,
+      castMatch: false,
+      outfitMatch: false,
+      physicalMatch: false,
+      sceneSense: false,
       correctionDirective: '',
       harmonizedCaption: '',
-      summary: 'Photo generated (API key unavailable for vision rescan).',
+      summary: 'Unverified: Vision check could not run (missing image or API key).',
     };
   }
 
@@ -258,16 +265,17 @@ Respond with valid JSON ONLY:
           : String(parsed.correctionDirective || 'Vision check flagged a mismatch.')),
     };
   } catch (err) {
-    console.warn('[CLUE PHOTO VERIFIER] Vision rescan warning:', err);
+    console.warn('[CLUE PHOTO VERIFIER] Vision rescan error (marked unverified):', err);
     return {
-      passed: true,
-      castMatch: true,
-      outfitMatch: true,
-      physicalMatch: true,
-      sceneSense: true,
+      passed: false,
+      unverified: true,
+      castMatch: false,
+      outfitMatch: false,
+      physicalMatch: false,
+      sceneSense: false,
       correctionDirective: '',
       harmonizedCaption: '',
-      summary: 'Photo rendered (vision rescan skipped due to transient API error).',
+      summary: 'Unverified: Photo vision rescan failed due to a transient API error — click Re-Verify.',
     };
   }
 }
@@ -275,10 +283,10 @@ Respond with valid JSON ONLY:
 /**
  * 2. CLUE TEXT, GUEST NAME, PRONOUN, PHYSICAL TRAITS, CROSS-CLUE TIMELINE & FORMAT STRUCTURE VERIFIER
  * Checks that a clue's title & description:
- * - Talk about the right characters & guest names from the Official Cast Roster
+ * - Talk about the right characters & guest names from the Official Cast Roster (and zero uncast optional ghosts)
  * - Use the right gender pronouns (he/she/his/her) and family nouns (husband/wife/brother/sister)
  * - Match each cast guest's actual Physical Traits (hair color/style, beard vs. clean-shaven, glasses, height, eye color, outfit)
- * - Align with both the Linked Plot Beat AND the Master Crime Timeline (zero cross-clue alibi/weapon contradictions)
+ * - Align with both the Linked Plot Beat AND the Master Crime Timeline (including Victim Time-of-Death lifespan lock)
  * - Conform to the exact structural format required by the rendered UI container (Chat bubbles, Audio first-person + name-drop script lines, Receipt items)
  */
 export async function verifyAndHealClueText({
@@ -305,11 +313,13 @@ export async function verifyAndHealClueText({
   preserveTokens?: boolean;
 }): Promise<{
   passed: boolean;
+  unverified?: boolean;
   healed: boolean;
   finalTitle: string;
   finalDescription: string;
   namesValid: boolean;
   pronounsValid: boolean;
+  physicalTraitsValid: boolean;
   plotAligned: boolean;
   summary: string;
 }> {
@@ -321,6 +331,7 @@ export async function verifyAndHealClueText({
       finalDescription: clueDescription,
       namesValid: true,
       pronounsValid: true,
+      physicalTraitsValid: true,
       plotAligned: true,
       summary: 'No description text to verify.',
     };
@@ -329,14 +340,16 @@ export async function verifyAndHealClueText({
   const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!apiKey || characters.length === 0) {
     return {
-      passed: true,
+      passed: false,
+      unverified: true,
       healed: false,
       finalTitle: clueTitle,
       finalDescription: clueDescription,
-      namesValid: true,
-      pronounsValid: true,
-      plotAligned: true,
-      summary: 'Verified against cast roster.',
+      namesValid: false,
+      pronounsValid: false,
+      physicalTraitsValid: false,
+      plotAligned: false,
+      summary: 'Unverified: Missing API key or cast roster for text verification.',
     };
   }
 

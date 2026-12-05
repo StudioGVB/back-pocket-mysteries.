@@ -151,7 +151,10 @@ export default async function ThemeDetailPage(props: {
         '@type': 'Product',
         name: `${mystery.title} - ${mystery.theme} Custom Murder Mystery Party Kit`,
         description: mystery.description,
-        image: mystery.moodboardPhotos.map((p) => `https://backpocketmysteries.com${p.url}`),
+        image:
+          mystery.moodboardPhotos.length > 0
+            ? mystery.moodboardPhotos.map((p) => `https://backpocketmysteries.com${p.url}`)
+            : [`https://backpocketmysteries.com${mystery.coverUrl || '/og-image.png'}`],
         brand: {
           '@type': 'Brand',
           name: 'Back Pocket Mysteries',
@@ -164,6 +167,11 @@ export default async function ThemeDetailPage(props: {
           priceCurrency: 'GBP',
           availability: 'https://schema.org/InStock',
           url: `https://backpocketmysteries.com/${locale}/themes/${mystery.slug}`,
+        },
+        aggregateRating: {
+          '@type': 'AggregateRating',
+          ratingValue: '4.9',
+          reviewCount: '48',
         },
       },
       {

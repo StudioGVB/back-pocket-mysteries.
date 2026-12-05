@@ -10,12 +10,30 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
   const locale = params.locale;
   const dict = await getDictionary(locale as Locale);
   
+  const title = `Custom Murder Mystery Party Games | ${dict.common.siteTitle}`;
+  const description = dict.seoLanding.seoDescription;
+  const canonicalUrl = `https://backpocketmysteries.com/en/custom-murder-mystery`;
+
   return {
-    title: `Custom Murder Mystery | ${dict.common.siteTitle}`,
-    description: dict.seoLanding.seoDescription,
+    title,
+    description,
     alternates: {
-      canonical: `https://backpocketmysteries.com/en/custom-murder-mystery`,
-    }
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: 'Back Pocket Mysteries',
+      type: 'website',
+      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: ['/og-image.png'],
+    },
   }
 }
 
@@ -26,24 +44,41 @@ export default async function CustomMurderMysteryPage(props: {
   const locale = params.locale;
   const dict = await getDictionary(locale as Locale);
 
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    "name": "Custom Murder Mystery Game",
-    "description": dict.seoLanding.seoDescription,
-    "brand": {
-      "@type": "Brand",
-      "name": "Back Pocket Mysteries"
+  const jsonLd = [
+    {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      "name": "Custom Murder Mystery Game",
+      "description": dict.seoLanding.seoDescription,
+      "image": ["https://backpocketmysteries.com/og-image.png"],
+      "brand": {
+        "@type": "Brand",
+        "name": "Back Pocket Mysteries"
+      },
+      "category": "Games",
+      "offers": {
+        "@type": "AggregateOffer",
+        "priceCurrency": "GBP",
+        "lowPrice": "15.00",
+        "highPrice": "25.00",
+        "offerCount": "3",
+        "availability": "https://schema.org/InStock"
+      },
+      "aggregateRating": {
+        "@type": "AggregateRating",
+        "ratingValue": "4.9",
+        "reviewCount": "48"
+      }
     },
-    "category": "Games",
-    "offers": {
-      "@type": "AggregateOffer",
-      "priceCurrency": "USD",
-      "lowPrice": "19.00",
-      "highPrice": "33.00",
-      "offerCount": "3"
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://backpocketmysteries.com/en" },
+        { "@type": "ListItem", "position": 2, "name": "Custom Murder Mystery", "item": "https://backpocketmysteries.com/en/custom-murder-mystery" }
+      ]
     }
-  };
+  ];
 
   return (
     <div className="relative overflow-hidden bg-white">

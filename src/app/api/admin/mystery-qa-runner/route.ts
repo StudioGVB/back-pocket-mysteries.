@@ -19,8 +19,27 @@ import {
   generateTestPackVisualAssets,
   buildPerformanceReviewFromRuns,
 } from '@/lib/mystery-qa-store';
+import {
+  loadPreLaunchQaSuiteFromSupabase,
+  savePreLaunchQaSuiteToSupabase,
+} from '@/lib/pack-qa-persistence';
 
 const TOTAL_PLANNED_PACKS = TWENTY_RUN_PERMUTATIONS.length; // 4 Deep Pre-Launch Test Packs
+
+async function loadDurableSuite(mysteryId: string): Promise<MysteryQaSuiteState | null> {
+  const local = loadMysteryQaSuite(mysteryId);
+  if (local) return local;
+  const fromDb = (await loadPreLaunchQaSuiteFromSupabase(mysteryId)) as MysteryQaSuiteState | null;
+  if (fromDb) {
+    saveMysteryQaSuite(fromDb);
+  }
+  return fromDb;
+}
+
+async function persistDurableSuite(suite: MysteryQaSuiteState): Promise<void> {
+  saveMysteryQaSuite(suite);
+  await savePreLaunchQaSuiteToSupabase(suite.mysteryId, suite);
+}
 
 async function persistCluePatchToDbAndCache(
   mysteryId: string,
@@ -71,7 +90,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'mysteryId is required' }, { status: 400 });
     }
 
-    const existing = loadMysteryQaSuite(mysteryId);
+    const existing = await loadDurableSuite(mysteryId);
     if (!existing) {
       return NextResponse.json({ suite: null });
     }
@@ -111,7 +130,7 @@ export async function GET(req: NextRequest) {
           existing.status = 'completed';
         }
         existing.performanceReview = buildPerformanceReviewFromRuns(mystery, existing.runs);
-        saveMysteryQaSuite(existing);
+        await persistDurableSuite(existing);
       }
     } else if (
       existing.runs?.length > 0 &&
@@ -124,7 +143,7 @@ export async function GET(req: NextRequest) {
           mystery,
           existing.runs
         );
-        saveMysteryQaSuite(existing);
+        await persistDurableSuite(existing);
       }
     }
 
@@ -287,12 +306,12 @@ export async function POST(req: NextRequest) {
         performanceReview: buildPerformanceReviewFromRuns(mystery, runs),
       };
 
-      saveMysteryQaSuite(initialState);
+      await persistDurableSuite(initialState);
       return NextResponse.json({ suite: initialState });
     }
 
     // Load existing suite for follow-up actions
-    const suite = loadMysteryQaSuite(mysteryId);
+    const suite = await loadDurableSuite(mysteryId);
     if (!suite) {
       return NextResponse.json(
         { error: 'No active QA suite found. Click Start first.' },
@@ -337,7 +356,7 @@ export async function POST(req: NextRequest) {
         (suite.totalCostUsd + updatedRun.costUsd).toFixed(4)
       );
       suite.performanceReview = buildPerformanceReviewFromRuns(mystery, suite.runs);
-      saveMysteryQaSuite(suite);
+      await persistDurableSuite(suite);
       return NextResponse.json({ suite, updatedRun });
     }
 
@@ -393,7 +412,7 @@ export async function POST(req: NextRequest) {
       suite.status = 'completed';
 
       suite.performanceReview = buildPerformanceReviewFromRuns(mystery, suite.runs);
-      saveMysteryQaSuite(suite);
+      await persistDurableSuite(suite);
       return NextResponse.json({ suite });
     }
 
@@ -442,7 +461,7 @@ export async function POST(req: NextRequest) {
 
       suite.runs = refreshedRuns;
       suite.performanceReview = buildPerformanceReviewFromRuns(mystery, suite.runs);
-      saveMysteryQaSuite(suite);
+      await persistDurableSuite(suite);
       return NextResponse.json({ suite });
     }
 
@@ -451,7 +470,7 @@ export async function POST(req: NextRequest) {
       if (suite.completedRunsCount >= TOTAL_PLANNED_PACKS) {
         suite.status = 'completed';
         suite.performanceReview = buildPerformanceReviewFromRuns(mystery, suite.runs);
-        saveMysteryQaSuite(suite);
+        await persistDurableSuite(suite);
         return NextResponse.json({ suite });
       }
 
@@ -487,7 +506,7 @@ export async function POST(req: NextRequest) {
       }
 
       suite.performanceReview = buildPerformanceReviewFromRuns(mystery, suite.runs);
-      saveMysteryQaSuite(suite);
+      await persistDurableSuite(suite);
       return NextResponse.json({ suite });
     }
 
@@ -572,7 +591,7 @@ export async function POST(req: NextRequest) {
       if (suite.performanceReview?.catalogCalibration) {
         suite.performanceReview.catalogCalibration.appliedToMysteryDb = true;
       }
-      saveMysteryQaSuite(suite);
+      await persistDurableSuite(suite);
       return NextResponse.json({ suite });
     }
 

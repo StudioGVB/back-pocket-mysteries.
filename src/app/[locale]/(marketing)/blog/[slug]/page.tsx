@@ -37,9 +37,17 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
     openGraph: {
       title: post.ogTitle || post.seo.title,
       description: post.ogDescription || post.seo.description,
+      url: post.canonicalUrl || `https://backpocketmysteries.com/en/blog/${params.slug}`,
+      siteName: 'Back Pocket Mysteries',
       images: [post.image],
       type: 'article',
-    }
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: post.twitterTitle || post.ogTitle || post.seo.title,
+      description: post.twitterDescription || post.ogDescription || post.seo.description,
+      images: [post.image],
+    },
   };
 }
 
@@ -62,33 +70,44 @@ export default async function BlogPostPage(props: {
     .filter((p) => p.slug !== post.slug)
     .slice(0, 2);
 
-  const articleJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BlogPosting',
-    headline: post.seo.title || post.title,
-    description: post.seo.description || post.excerpt,
-    image: [`https://backpocketmysteries.com${post.image}`],
-    datePublished: new Date(post.date).toISOString(),
-    dateModified: new Date(post.date).toISOString(),
-    author: {
-      '@type': 'Person',
-      name: post.author.name,
-      jobTitle: post.author.role,
-    },
-    publisher: {
-      '@type': 'Organization',
-      name: 'Back Pocket Mysteries',
-      logo: {
-        '@type': 'ImageObject',
-        url: 'https://backpocketmysteries.com/logo-horizontal.png',
+  const articleJsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BlogPosting',
+      headline: post.seo.title || post.title,
+      description: post.seo.description || post.excerpt,
+      image: [`https://backpocketmysteries.com${post.image}`],
+      datePublished: new Date(post.publishDateIso || post.date).toISOString(),
+      dateModified: new Date(post.publishDateIso || post.date).toISOString(),
+      author: {
+        '@type': 'Person',
+        name: post.author.name,
+        jobTitle: post.author.role,
       },
+      publisher: {
+        '@type': 'Organization',
+        name: 'Back Pocket Mysteries',
+        logo: {
+          '@type': 'ImageObject',
+          url: 'https://backpocketmysteries.com/logo-horizontal.png',
+        },
+      },
+      mainEntityOfPage: {
+        '@type': 'WebPage',
+        '@id': `https://backpocketmysteries.com/${locale}/blog/${post.slug}`,
+      },
+      keywords: post.seo.keywords.join(', '),
     },
-    mainEntityOfPage: {
-      '@type': 'WebPage',
-      '@id': `https://backpocketmysteries.com/${locale}/blog/${post.slug}`,
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://backpocketmysteries.com/en' },
+        { '@type': 'ListItem', position: 2, name: 'Blog', item: 'https://backpocketmysteries.com/en/blog' },
+        { '@type': 'ListItem', position: 3, name: post.title, item: `https://backpocketmysteries.com/en/blog/${post.slug}` },
+      ],
     },
-    keywords: post.seo.keywords.join(', '),
-  };
+  ];
 
   return (
     <div className="bg-white">
@@ -193,14 +212,82 @@ export default async function BlogPostPage(props: {
                   />
                 </div>
 
-                {/* Social Share */}
-                <div className="flex items-center justify-center gap-6">
+                {/* Popular Holiday & Party Guides (Internal SEO Links) */}
+                <div className="p-7 rounded-3xl bg-white border border-gray-100 shadow-sm space-y-4">
+                  <span className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
+                    🎄 Holiday &amp; Occasion Guides
+                  </span>
+                  <ul className="space-y-2.5 text-xs font-bold text-slate-700">
+                    <li>
+                      <Link href={`/${locale}/occasions/christmas-murder-mystery-party-games`} className="hover:text-brand-pink transition-colors flex items-center justify-between">
+                        <span>Christmas Murder Mystery Parties</span>
+                        <span className="text-slate-400">→</span>
+                      </Link>
+                    </li>
+                    <li>
+                      <Link href={`/${locale}/occasions/last-minute-christmas-party-games`} className="hover:text-brand-pink transition-colors flex items-center justify-between">
+                        <span>Last-Minute Christmas Games (20 Mins)</span>
+                        <span className="text-slate-400">→</span>
+                      </Link>
+                    </li>
+                    <li>
+                      <Link href={`/${locale}/occasions/new-years-eve-murder-mystery-party-games`} className="hover:text-brand-pink transition-colors flex items-center justify-between">
+                        <span>New Year&apos;s Eve Murder Mystery</span>
+                        <span className="text-slate-400">→</span>
+                      </Link>
+                    </li>
+                    <li>
+                      <Link href={`/${locale}/occasions/office-christmas-party-murder-mystery-games`} className="hover:text-brand-pink transition-colors flex items-center justify-between">
+                        <span>Office Christmas Party (100% SFW)</span>
+                        <span className="text-slate-400">→</span>
+                      </Link>
+                    </li>
+                    <li>
+                      <Link href={`/${locale}/occasions`} className="text-brand-pink hover:underline flex items-center justify-between pt-1">
+                        <span>Browse All 17 Party Occasions</span>
+                        <span>→</span>
+                      </Link>
+                    </li>
+                  </ul>
+                </div>
+
+                {/* Live Social Share Links */}
+                <div className="flex items-center justify-center gap-4">
                   <span className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Share:</span>
-                  <div className="flex gap-4">
-                    {['X', 'In', 'Fb'].map((s) => (
-                      <button key={s} className="w-10 h-10 rounded-full border border-gray-100 flex items-center justify-center text-[10px] font-black hover:bg-brand-pink hover:text-white hover:border-brand-pink transition-all">
-                        {s}
-                      </button>
+                  <div className="flex gap-2.5">
+                    {[
+                      {
+                        label: 'WA',
+                        title: 'Share on WhatsApp',
+                        href: `https://wa.me/?text=${encodeURIComponent(`${post.title} — https://backpocketmysteries.com/${locale}/blog/${post.slug}`)}`,
+                      },
+                      {
+                        label: 'X',
+                        title: 'Share on X',
+                        href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(post.title)}&url=${encodeURIComponent(`https://backpocketmysteries.com/${locale}/blog/${post.slug}`)}`,
+                      },
+                      {
+                        label: 'In',
+                        title: 'Share on LinkedIn',
+                        href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(`https://backpocketmysteries.com/${locale}/blog/${post.slug}`)}`,
+                      },
+                      {
+                        label: 'Fb',
+                        title: 'Share on Facebook',
+                        href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`https://backpocketmysteries.com/${locale}/blog/${post.slug}`)}`,
+                      },
+                    ].map((s) => (
+                      <a
+                        key={s.label}
+                        href={s.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={s.title}
+                        aria-label={s.title}
+                        className="w-10 h-10 rounded-full border border-gray-200 flex items-center justify-center text-[10px] font-black text-brand-dark hover:bg-brand-pink hover:text-white hover:border-brand-pink transition-all"
+                      >
+                        {s.label}
+                      </a>
                     ))}
                   </div>
                 </div>

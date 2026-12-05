@@ -12,13 +12,31 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
   const locale = params.locale;
   const dict = await getDictionary(locale as Locale);
   
+  const title = `Murder Mystery Hosting FAQ | Back Pocket Mysteries`;
+  const description = dict.faqPage?.seoDescription || "Frequently Asked Questions about our custom murder mystery parties.";
+  const canonicalUrl = `https://backpocketmysteries.com/en/faq`;
+
   return {
-    title: `${dict.common.faq} | Back Pocket Mysteries`,
-    description: dict.faqPage?.seoDescription || "Frequently Asked Questions about our custom murder mystery parties.",
+    title,
+    description,
     alternates: {
-      canonical: `https://backpocketmysteries.com/en/faq`,
-    }
-  }
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: 'Back Pocket Mysteries',
+      type: 'website',
+      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: ['/og-image.png'],
+    },
+  };
 }
 
 export default async function FAQPage(props: {

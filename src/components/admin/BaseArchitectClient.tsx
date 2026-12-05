@@ -3566,6 +3566,7 @@ export function BaseArchitectClient({ locale }: { locale: string }) {
                   round_number: clue.roundNumber,
                   static_image_url: clue.previewImageUrl || null,
                 }}
+                characters={[]}
                 formatOverride={clue.format}
                 hydratedTitle={clue.title}
                 hydratedDescription={clue.description}

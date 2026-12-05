@@ -137,12 +137,14 @@ export default async function MarketingLayout(props: {
               <h4 className="font-black text-white mb-8 uppercase tracking-[0.2em] text-[10px]">Occasions &amp; Compare</h4>
               <ul className="space-y-3 text-sm font-bold text-gray-400">
                 <li><Link href={`/${locale}/occasions/christmas-murder-mystery-party-games`} className="hover:text-brand-pink transition-colors">🎄 Christmas Party Games</Link></li>
+                <li><Link href={`/${locale}/occasions/last-minute-christmas-party-games`} className="hover:text-brand-pink transition-colors">⚡ Last-Minute Christmas (20 Mins)</Link></li>
+                <li><Link href={`/${locale}/occasions/new-years-eve-murder-mystery-party-games`} className="hover:text-brand-pink transition-colors">🥂 New Year&apos;s Eve Parties</Link></li>
+                <li><Link href={`/${locale}/occasions/office-christmas-party-murder-mystery-games`} className="hover:text-brand-pink transition-colors">🏢 Office Christmas Party (SFW)</Link></li>
+                <li><Link href={`/${locale}/occasions/friendsmas-murder-mystery-party-games`} className="hover:text-brand-pink transition-colors">🍷 Friendsmas Dinner Parties</Link></li>
+                <li><Link href={`/${locale}/occasions/family-christmas-boxing-day-murder-mystery-game`} className="hover:text-brand-pink transition-colors">🎁 Family Christmas &amp; Boxing Day</Link></li>
                 <li><Link href={`/${locale}/occasions/hen-party-bachelorette-murder-mystery-games`} className="hover:text-brand-pink transition-colors">Hen Do &amp; Bachelorette</Link></li>
-                <li><Link href={`/${locale}/occasions/all-female-murder-mystery-party-games`} className="hover:text-brand-pink transition-colors">All-Female &amp; Girls Night</Link></li>
                 <li><Link href={`/${locale}/occasions/birthday-murder-mystery-party-games`} className="hover:text-brand-pink transition-colors">Birthday Murder Mystery</Link></li>
-                <li><Link href={`/${locale}/occasions/dinner-party-murder-mystery-games-for-adults`} className="hover:text-brand-pink transition-colors">Adult Dinner Party Games</Link></li>
-                <li><Link href={`/${locale}/occasions/corporate-team-building-murder-mystery-games`} className="hover:text-brand-pink transition-colors">Corporate Team-Building (SFW)</Link></li>
-                <li><Link href={`/${locale}/occasions/online-virtual-zoom-murder-mystery-party-games`} className="hover:text-brand-pink transition-colors">100% Online &amp; Virtual / Zoom</Link></li>
+                <li><Link href={`/${locale}/occasions`} className="text-white hover:text-brand-pink transition-colors">All 17 Party Occasions →</Link></li>
                 <li><Link href={`/${locale}/compare`} className="text-brand-pink hover:text-white transition-colors">All 9 Brand Comparisons →</Link></li>
               </ul>
             </div>

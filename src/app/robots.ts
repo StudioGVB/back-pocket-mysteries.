@@ -35,9 +35,11 @@ export default function robots(): MetadataRoute.Robots {
         userAgent: '*',
         allow: [
           '/',
+          '/llms.txt',
           ...locales.flatMap((locale) => [
             `/${locale}`,
             `/${locale}/custom-murder-mystery`,
+            `/${locale}/play-online`,
             `/${locale}/free-murder-mystery-game`,
             `/${locale}/giveaway`,
             `/${locale}/occasions`,

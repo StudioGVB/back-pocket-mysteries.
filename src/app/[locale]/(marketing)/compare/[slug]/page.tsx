@@ -18,13 +18,31 @@ export async function generateMetadata(props: { params: Promise<{ slug: string; 
   
   if (!competitor) return {};
   
+  const title = `${competitor.name} vs Back Pocket Mysteries | Alternative & Review`;
+  const description = `Looking for a ${competitor.name} alternative? See our comprehensive review and compare features, pricing, and personalisation against Back Pocket Mysteries.`;
+  const canonicalUrl = `https://backpocketmysteries.com/en/compare/${params.slug}`;
+
   return {
-    title: `${competitor.name} vs Back Pocket Mysteries | Alternative & Review`,
-    description: `Looking for a ${competitor.name} alternative? See our comprehensive review and compare features, pricing, and personalisation against Back Pocket Mysteries.`,
+    title,
+    description,
     keywords: competitor.searchKeywords.join(', '),
     alternates: {
-      canonical: `https://backpocketmysteries.com/en/compare/${params.slug}`,
-    }
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: 'Back Pocket Mysteries',
+      type: 'article',
+      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: ['/og-image.png'],
+    },
   };
 }
 
@@ -38,8 +56,22 @@ export default async function CompetitorComparisonPage(props: { params: Promise<
     notFound();
   }
 
+  const breadcrumbSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://backpocketmysteries.com/en' },
+      { '@type': 'ListItem', position: 2, name: 'Compare', item: 'https://backpocketmysteries.com/en/compare' },
+      { '@type': 'ListItem', position: 3, name: `${competitor.name} Alternative`, item: `https://backpocketmysteries.com/en/compare/${competitor.slug}` },
+    ],
+  };
+
   return (
     <div className="bg-white">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+      />
       {/* SEO Optimized Hero */}
       <div className="relative pt-12 pb-16 lg:pt-24 lg:pb-32 overflow-hidden bg-brand-dark">
         <div className="container mx-auto px-6 relative z-10">

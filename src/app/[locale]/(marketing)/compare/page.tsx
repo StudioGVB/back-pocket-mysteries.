@@ -10,12 +10,30 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
   const locale = params.locale;
   const dict = await getDictionary(locale as Locale);
   
+  const title = `Best Murder Mystery Party Game Alternatives | ${dict.common.siteTitle}`;
+  const description = `Compare the top murder mystery party games. See how Hunt a Killer, My Mystery Party, and Night of Mystery stack up against Back Pocket Mysteries.`;
+  const canonicalUrl = `https://backpocketmysteries.com/en/compare`;
+
   return {
-    title: `Best Murder Mystery Party Game Alternatives | ${dict.common.siteTitle}`,
-    description: `Compare the top murder mystery party games. See how Hunt a Killer, My Mystery Party, and Night of Mystery stack up against Back Pocket Mysteries.`,
+    title,
+    description,
     alternates: {
-      canonical: `https://backpocketmysteries.com/en/compare`,
-    }
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: 'Back Pocket Mysteries',
+      type: 'website',
+      images: [{ url: '/og-image.png', width: 1200, height: 630 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: ['/og-image.png'],
+    },
   };
 }
 

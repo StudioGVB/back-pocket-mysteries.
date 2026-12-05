@@ -24,6 +24,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/custom-murder-mystery',
     '/play-online',
     '/free-murder-mystery-game',
+    '/occasions',
     '/themes',
     '/pricing',
     '/how-it-works',
@@ -48,7 +49,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           ? 1.0
           : path === '/free-murder-mystery-game' ||
             path === '/custom-murder-mystery' ||
-            path === '/play-online'
+            path === '/play-online' ||
+            path === '/occasions'
           ? 0.95
           : 0.85
       sitemapEntries.push({
@@ -60,14 +62,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })
   })
 
-  // Add occasion SEO landing pages
+  // Add occasion SEO landing pages (peak Holiday & NYE pages prioritized at 0.9)
+  const holidayPrioritySlugs = new Set([
+    'christmas-murder-mystery-party-games',
+    'last-minute-christmas-party-games',
+    'new-years-eve-murder-mystery-party-games',
+    'office-christmas-party-murder-mystery-games',
+    'friendsmas-murder-mystery-party-games',
+    'family-christmas-boxing-day-murder-mystery-game',
+  ])
   OCCASION_SEO_PAGES.forEach((occ) => {
     locales.forEach((locale) => {
       sitemapEntries.push({
         url: `${baseUrl}/${locale}/occasions/${occ.slug}`,
         lastModified,
         changeFrequency,
-        priority: 0.85
+        priority: holidayPrioritySlugs.has(occ.slug) ? 0.9 : 0.85
       })
     })
   })
