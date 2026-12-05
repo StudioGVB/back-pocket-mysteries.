@@ -15,6 +15,7 @@ import {
   updateUnclaimedGiftAction,
 } from '@/app/actions/gifts';
 import BespokeGiftCard from '@/components/marketing/BespokeGiftCard';
+import ThemedSelect from '@/components/ui/ThemedSelect';
 
 interface VoucherReceiptData {
   id: string;
@@ -323,17 +324,16 @@ export default function GiftSuccessClient({
                     <label className="block text-[10px] font-black uppercase text-gray-500 mb-1">
                       Recipient Timezone
                     </label>
-                    <select
+                    <ThemedSelect
                       value={recipientTimezone}
-                      onChange={(e) => setRecipientTimezone(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-gray-300 text-sm font-bold text-brand-dark"
-                    >
-                      {GIFT_TIMEZONE_OPTIONS.map((tz) => (
-                        <option key={tz.value} value={tz.value}>
-                          {tz.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setRecipientTimezone(val)}
+                      variant="light"
+                      ariaLabel="Recipient Timezone"
+                      options={GIFT_TIMEZONE_OPTIONS.map((tz) => ({
+                        value: tz.value,
+                        label: tz.label,
+                      }))}
+                    />
                   </div>
                 </div>
                 <div>

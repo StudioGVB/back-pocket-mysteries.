@@ -19,6 +19,7 @@ import {
   generateLandingDemoCluePhotoAction,
 } from '@/app/actions/ai-guests';
 import { generateLandingDemoVoiceClueAction } from '@/app/actions/audio-generator';
+import ThemedSelect from '@/components/ui/ThemedSelect';
 
 export const PENDING_LANDING_GUEST_STORAGE_KEY = 'bpm_pending_landing_guest_v1';
 const LANDING_DEMO_GEN_COUNT_KEY = 'bpm_landing_demo_gen_count_v1';
@@ -989,58 +990,49 @@ export default function LandingGuestCreator({
                     <label className="block text-[9px] font-black uppercase tracking-widest text-white/50 mb-1">
                       Gender
                     </label>
-                    <select
+                    <ThemedSelect
                       value={gender}
-                      onChange={(e) => handleGenderChange(e.target.value)}
-                      className="w-full px-2 py-1.5 rounded-lg bg-black/50 border border-white/15 focus:border-brand-pink focus:outline-none text-xs font-bold text-white"
-                    >
-                      <option value="Feminine" className="bg-[#120914]">
-                        Feminine
-                      </option>
-                      <option value="Masculine" className="bg-[#120914]">
-                        Masculine
-                      </option>
-                      <option value="Non-Binary" className="bg-[#120914]">
-                        Neutral / Flex
-                      </option>
-                    </select>
+                      onChange={(val) => handleGenderChange(val)}
+                      variant="dark"
+                      size="sm"
+                      rounded="lg"
+                      ariaLabel="Gender"
+                      options={[
+                        { value: 'Feminine', label: 'Feminine' },
+                        { value: 'Masculine', label: 'Masculine' },
+                        { value: 'Non-Binary', label: 'Neutral / Flex' },
+                      ]}
+                    />
                   </div>
                   <div>
                     <label className="block text-[9px] font-black uppercase tracking-widest text-white/50 mb-1">
                       Age Bracket
                     </label>
-                    <select
+                    <ThemedSelect
                       value={age}
-                      onChange={(e) => {
-                        const nextAge = e.target.value as
-                          | 'young'
-                          | 'middle_aged'
-                          | 'old';
+                      onChange={(val) => {
+                        const nextAge = val as 'young' | 'middle_aged' | 'old';
                         setIsCustomVoiceAudio(false);
                         setAge(nextAge);
                         setAvatarConfig((prev) => ({ ...prev, age: nextAge }));
                       }}
-                      className="w-full px-2 py-1.5 rounded-lg bg-black/50 border border-white/15 focus:border-brand-pink focus:outline-none text-xs font-bold text-white"
-                    >
-                      {GUEST_AGE_OPTIONS.map((a) => (
-                        <option
-                          key={a.value}
-                          value={a.value}
-                          className="bg-[#120914]"
-                        >
-                          {a.label}
-                        </option>
-                      ))}
-                    </select>
+                      variant="dark"
+                      size="sm"
+                      rounded="lg"
+                      ariaLabel="Age Bracket"
+                      options={GUEST_AGE_OPTIONS.map((a) => ({
+                        value: a.value,
+                        label: a.label,
+                      }))}
+                    />
                   </div>
                   <div className="col-span-2 sm:col-span-1">
                     <label className="block text-[9px] font-black uppercase tracking-widest text-brand-pink mb-1">
                       🎙️ Voice Accent
                     </label>
-                    <select
+                    <ThemedSelect
                       value={accent}
-                      onChange={(e) => {
-                        const nextAcc = e.target.value;
+                      onChange={(nextAcc) => {
                         setIsCustomVoiceAudio(false);
                         setAccent(nextAcc);
                         setAvatarConfig((prev) => ({
@@ -1048,18 +1040,17 @@ export default function LandingGuestCreator({
                           accent: nextAcc,
                         }));
                       }}
-                      className="w-full px-2 py-1.5 rounded-lg bg-brand-pink/15 border border-brand-pink/40 focus:border-brand-pink focus:outline-none text-xs font-bold text-white"
-                    >
-                      {GUEST_ACCENT_OPTIONS.map((acc) => (
-                        <option
-                          key={acc.value}
-                          value={acc.value}
-                          className="bg-[#120914]"
-                        >
-                          {acc.label}
-                        </option>
-                      ))}
-                    </select>
+                      variant="dark"
+                      accent="pink"
+                      size="sm"
+                      rounded="lg"
+                      menuAlign="right"
+                      ariaLabel="Voice Accent"
+                      options={GUEST_ACCENT_OPTIONS.map((acc) => ({
+                        value: acc.value,
+                        label: acc.label,
+                      }))}
+                    />
                   </div>
                 </div>
 

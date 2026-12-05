@@ -15,6 +15,7 @@ import {
 import { REGIONAL_PRICES, PriceTierKey } from '@/utils/localization';
 import { createGiftCheckoutAction } from '@/app/actions/gifts';
 import BespokeGiftCard from '@/components/marketing/BespokeGiftCard';
+import ThemedSelect from '@/components/ui/ThemedSelect';
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   GBP: '£',
@@ -173,18 +174,20 @@ export default function GiftBuilderClient({
               </h2>
             </div>
 
-            <select
+            <ThemedSelect
               value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              aria-label="Gift Currency"
-              className="px-3 py-1.5 rounded-full bg-gray-50 text-brand-dark text-xs font-bold border border-gray-200 focus:outline-none focus:border-brand-pink"
-            >
-              {Object.keys(CURRENCY_SYMBOLS).map((c) => (
-                <option key={c} value={c}>
-                  {CURRENCY_SYMBOLS[c]} {c}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setCurrency(val)}
+              variant="light"
+              size="sm"
+              rounded="full"
+              menuAlign="right"
+              ariaLabel="Gift Currency"
+              className="w-28"
+              options={Object.keys(CURRENCY_SYMBOLS).map((c) => ({
+                value: c,
+                label: `${CURRENCY_SYMBOLS[c]} ${c}`,
+              }))}
+            />
           </div>
 
           {/* Segmented Control */}
@@ -463,17 +466,16 @@ export default function GiftBuilderClient({
                     <label className="block text-[11px] font-bold text-gray-600 mb-1">
                       Recipient Timezone (8:00 AM)
                     </label>
-                    <select
+                    <ThemedSelect
                       value={recipientTimezone}
-                      onChange={(e) => setRecipientTimezone(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-gray-200 focus:border-brand-dark focus:outline-none text-sm font-medium text-brand-dark"
-                    >
-                      {GIFT_TIMEZONE_OPTIONS.map((tz) => (
-                        <option key={tz.value} value={tz.value}>
-                          {tz.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setRecipientTimezone(val)}
+                      variant="light"
+                      ariaLabel="Recipient Timezone"
+                      options={GIFT_TIMEZONE_OPTIONS.map((tz) => ({
+                        value: tz.value,
+                        label: tz.label,
+                      }))}
+                    />
                   </div>
                 </div>
               </div>

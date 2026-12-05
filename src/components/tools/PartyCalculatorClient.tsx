@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { sendFreeToolPlanEmailAction } from '@/app/actions/marketing';
+import ThemedSelect from '@/components/ui/ThemedSelect';
 
 type ThemeId =
   | 'christmas-nightmare'
@@ -1083,12 +1084,12 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
                 <label className="block text-[10px] font-black uppercase tracking-widest text-white/60 mb-1.5">
                   🚪 Guests Arrive At
                 </label>
-                <select
+                <ThemedSelect
                   value={startMinutes}
-                  onChange={(e) => setStartMinutes(Number(e.target.value))}
-                  className="w-full rounded-xl bg-black/50 border border-white/20 px-3 py-2.5 text-sm font-black text-white outline-none focus:border-brand-pink"
-                >
-                  {[
+                  onChange={(val) => setStartMinutes(Number(val))}
+                  variant="dark"
+                  ariaLabel="Guests Arrive At"
+                  options={[
                     17 * 60,
                     17 * 60 + 30,
                     18 * 60,
@@ -1098,12 +1099,8 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
                     20 * 60,
                     20 * 60 + 30,
                     21 * 60,
-                  ].map((m) => (
-                    <option key={m} value={m}>
-                      {formatClock(m)}
-                    </option>
-                  ))}
-                </select>
+                  ].map((m) => ({ value: m, label: formatClock(m) }))}
+                />
               </div>
 
               <label className="flex items-center gap-3 p-3 rounded-xl bg-black/40 border border-white/10 cursor-pointer mt-4 sm:mt-5">
