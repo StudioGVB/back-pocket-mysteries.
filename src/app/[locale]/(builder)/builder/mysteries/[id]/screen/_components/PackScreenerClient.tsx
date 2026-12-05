@@ -1481,7 +1481,7 @@ export function PackScreenerClient({
             onChange={(e) =>
               setClueNotes((prev) => ({ ...prev, [clue.id]: e.target.value }))
             }
-            placeholder="Your detective note on this clue (e.g. 'Matches Shelf B lights at 7:52 PM')..."
+            placeholder="Your detective note on this clue (e.g. 'Check their alibi for this time')..."
             className="w-full bg-slate-900/90 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-brand-pink"
           />
 

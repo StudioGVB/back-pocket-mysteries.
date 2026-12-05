@@ -1,17 +1,17 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { sendFreeToolPlanEmailAction } from '@/app/actions/marketing';
 
 type TemplateStyleId =
-  | 'noir-gold'
-  | 'festive-velvet'
-  | 'editorial-ivory'
-  | 'midnight-pink'
-  | 'case-dossier'
-  | 'scandi-cabin'
-  | 'modern-slate';
+  | 'bar-receipt'
+  | 'supper-club'
+  | 'butter-bistro'
+  | 'tabloid-front'
+  | 'swiss-flyer'
+  | 'film-flash'
+  | 'vip-ticket';
 
 type AspectFormat = '4:5' | '9:16' | '1:1';
 type CopyTone = 'classy' | 'funny' | 'dramatic' | 'office-sfw';
@@ -23,6 +23,7 @@ interface OccasionPreset {
   label: string;
   defaultStyle: TemplateStyleId;
   defaultTone: CopyTone;
+  defaultPhoto: string;
   kicker: string;
   title: string;
   subtitle: string;
@@ -32,104 +33,119 @@ interface OccasionPreset {
   extraNote: string;
 }
 
+const CURATED_PHOTOS = [
+  { label: '🍸 Cocktails', url: '/moodboard/christmas/christmas-cocktails.jpg' },
+  { label: '🥂 Friends Toast', url: '/moodboard/christmas/christmas-friends-toast.jpg' },
+  { label: '🎭 Masquerade', url: '/hero/05-masquerade.png' },
+  { label: '🏔️ Winter Cabin', url: '/moodboard/christmas/main-christmas-cabin.jpg' },
+  { label: '🕯️ Dinner Setting', url: '/moodboard/christmas/christmas-setting.jpg' },
+];
+
 const OCCASION_PRESETS: OccasionPreset[] = [
   {
     id: 'christmas',
     emoji: '🎄',
     label: 'Christmas / Friendsmas',
-    defaultStyle: 'festive-velvet',
+    defaultStyle: 'supper-club',
     defaultTone: 'classy',
-    kicker: '🎄 Festive Dinner Invitation',
+    defaultPhoto: '/moodboard/christmas/christmas-cocktails.jpg',
+    kicker: 'Supper Club Invitation',
     title: 'Christmas Eve Manor Dinner',
-    subtitle: 'Glazed Roast Ham, Mulled Wine & Holiday Chaos',
-    dressCode: 'Festive Velvet & Sparkle',
-    foodDrink: '3-Course Roast Provided • BYOB Wine or Fizz',
-    rsvpText: 'Reply "IN" to Gabby by 14 Dec',
-    extraNote: 'Dietary notes welcome!',
+    subtitle: 'Mulled negronis, roast ham & candlelit gossip',
+    dressCode: 'Velvet, Black Tie & Gold',
+    foodDrink: '3 courses on us • BYOB fizz',
+    rsvpText: 'Kindly reply by 14 Dec',
+    extraNote: 'Dietary notes welcome',
   },
   {
-    id: 'nye',
-    emoji: '🥂',
-    label: "New Year's Eve",
-    defaultStyle: 'noir-gold',
+    id: 'receipt',
+    emoji: '🧾',
+    label: 'Bar Tab / Drinks Night',
+    defaultStyle: 'bar-receipt',
+    defaultTone: 'funny',
+    defaultPhoto: '/moodboard/christmas/christmas-cocktails.jpg',
+    kicker: '*** ADMIT ONE ***',
+    title: "Gabby's Xmas Dinner",
+    subtitle: 'Glazed Ham + Mulled Negronis',
+    dressCode: 'Festive Black Tie',
+    foodDrink: 'Extra fizz welcome',
+    rsvpText: 'RSVP by 14 Dec',
+    extraNote: 'No refunds on bad alibis',
+  },
+  {
+    id: 'friendsmas',
+    emoji: '🧈',
+    label: 'Chic Dinner Party',
+    defaultStyle: 'butter-bistro',
     defaultTone: 'classy',
-    kicker: 'You Are Cordially Invited',
-    title: "New Year's Eve Black-Tie Gala",
-    subtitle: 'Champagne, Secrets & Midnight Toasts',
-    dressCode: 'Black Tie & Gold Accents',
-    foodDrink: 'French 75s & Canapés Provided • BYOB Fizz',
-    rsvpText: 'RSVP to Gabby by 22 Dec',
-    extraNote: 'Midnight champagne toast included',
+    defaultPhoto: '/moodboard/christmas/christmas-setting.jpg',
+    kicker: "YOU'RE INVITED",
+    title: 'Friendsmas at Ours',
+    subtitle: 'Good wine, loud tables & terrible alibis.',
+    dressCode: 'Cosy Chic / Winter Neutrals',
+    foodDrink: 'Bring your favourite bottle of wine',
+    rsvpText: 'Text Gabby "IN" by 12 Dec',
+    extraNote: 'Dinner starts promptly at 8',
   },
   {
     id: 'mystery',
-    emoji: '🔪',
+    emoji: '🗞️',
     label: 'Murder Mystery',
-    defaultStyle: 'case-dossier',
+    defaultStyle: 'tabloid-front',
     defaultTone: 'dramatic',
-    kicker: 'CONFIDENTIAL SUMMONS',
-    title: 'Case #1224: Christmas Nightmare',
-    subtitle: 'Your Alibi Is Required In Person',
-    dressCode: 'Festive Black-Tie / Suspect Chic',
-    foodDrink: 'Dinner & Drinks Provided — Bring a Charged Phone!',
-    rsvpText: 'Confirm Alibi by 14 Dec',
-    extraNote: 'Private suspect dossiers drop 48 hrs before',
+    defaultPhoto: '/moodboard/christmas/christmas-friends-toast.jpg',
+    kicker: 'THE EVENING SCANDAL',
+    title: "Murder at Gabby's!",
+    subtitle: 'Local friends summoned for dinner, drinks & questioning',
+    dressCode: 'Festive Black-Tie',
+    foodDrink: 'Dinner & Negronis Provided',
+    rsvpText: 'RSVP by 14 Dec or be cast as the victim',
+    extraNote: 'Bring a charged phone for clues',
   },
   {
-    id: 'birthday',
-    emoji: '🎂',
-    label: 'Birthday Dinner',
-    defaultStyle: 'midnight-pink',
-    defaultTone: 'funny',
-    kicker: '💖 VIP Birthday Party Invite',
-    title: "Chloe's 30th Cocktail Night",
-    subtitle: 'Passionfruit Martinis & Main Character Energy',
-    dressCode: 'Hot Pink, Sequins & Cocktail Attire',
-    foodDrink: 'Grazing Table + Welcome Cocktails',
-    rsvpText: 'Text Gabby "IN" by 8 Dec',
-    extraNote: 'No gifts — just bring your best gossip!',
-  },
-  {
-    id: 'dinner',
-    emoji: '🍷',
-    label: 'Dinner Party',
-    defaultStyle: 'editorial-ivory',
+    id: 'nye',
+    emoji: '🪩',
+    label: "New Year's Eve",
+    defaultStyle: 'swiss-flyer',
     defaultTone: 'classy',
-    kicker: 'A Dinner Party By Gabby',
-    title: 'Winter Supper Club At Ours',
-    subtitle: 'Good wine, long tables & great company',
-    dressCode: 'Cosy Chic / Winter Neutrals',
-    foodDrink: 'Dinner on us — bring your favourite bottle',
-    rsvpText: 'RSVP by 12 Dec',
-    extraNote: 'Let us know any allergies',
+    defaultPhoto: '/hero/05-masquerade.png',
+    kicker: '2026 → 2027',
+    title: 'NYE House Gala',
+    subtitle: 'CHAMPAGNE TOWER • DISCO • MIDNIGHT REVEAL',
+    dressCode: 'Silver, Black & Sequins',
+    foodDrink: 'French 75s + BYOB Fizz',
+    rsvpText: 'RSVP by 22 Dec',
+    extraNote: 'Countdown toast at midnight',
   },
   {
-    id: 'cabin',
-    emoji: '❄️',
-    label: 'Boxing Day / Cabin',
-    defaultStyle: 'scandi-cabin',
+    id: 'film',
+    emoji: '🎞️',
+    label: 'Cocktail / Birthday',
+    defaultStyle: 'film-flash',
     defaultTone: 'funny',
-    kicker: '❄️ Winter Gathering',
-    title: 'Boxing Day Fondue & Games',
-    subtitle: 'Warm cider, cosy jumpers & family laughs',
-    dressCode: 'Cosy Knits & Slippers',
-    foodDrink: 'Alpine Fondue & Spiced Cider Provided',
-    rsvpText: 'Let Gabby Know by 20 Dec',
-    extraNote: 'Family-friendly games all afternoon',
+    defaultPhoto: '/moodboard/christmas/christmas-cocktails.jpg',
+    kicker: 'A GABBY PRODUCTION',
+    title: 'Christmas Cocktails & Chaos',
+    subtitle: 'Good pours, flash photography & zero chill',
+    dressCode: 'Black Tie / Festive Glam',
+    foodDrink: 'Signature cocktails provided',
+    rsvpText: 'RSVP by 14 Dec',
+    extraNote: 'Disposable cameras on the table',
   },
   {
-    id: 'office',
-    emoji: '🏢',
-    label: 'Office / Work Social',
-    defaultStyle: 'modern-slate',
+    id: 'ticket',
+    emoji: '🏷️',
+    label: 'Boxing Day / Office',
+    defaultStyle: 'vip-ticket',
     defaultTone: 'office-sfw',
-    kicker: 'Team End-Of-Year Social',
-    title: 'Office Christmas Mystery Social',
-    subtitle: 'Drinks, platters & a 100% SFW whodunnit',
-    dressCode: 'Smart Casual / Festive Jumper',
-    foodDrink: 'Platters, Fizz & 0% Spritzes Provided',
-    rsvpText: 'Confirm Attendance by 11 Dec',
-    extraNote: 'In-person + remote Zoom link available',
+    defaultPhoto: '/moodboard/christmas/main-christmas-cabin.jpg',
+    kicker: 'VALID FOR ONE GUEST',
+    title: 'Boxing Day Fondue & Games',
+    subtitle: 'Warm cider, melted cheese & family whodunnit',
+    dressCode: 'Cosy Knits & Smart Casual',
+    foodDrink: 'Fondue & Spiced Cider Provided',
+    rsvpText: 'RSVP by 20 Dec',
+    extraNote: 'Just bring your best poker face',
   },
 ];
 
@@ -138,14 +154,15 @@ const TEMPLATE_STYLES: Array<{
   emoji: string;
   label: string;
   swatch: string;
+  hasPhoto?: boolean;
 }> = [
-  { id: 'noir-gold', emoji: '🕯️', label: 'Noir & Gold', swatch: '#14110f' },
-  { id: 'festive-velvet', emoji: '🎄', label: 'Festive Velvet', swatch: '#0e3525' },
-  { id: 'editorial-ivory', emoji: '🥂', label: 'Editorial Ivory', swatch: '#f5efe2' },
-  { id: 'midnight-pink', emoji: '💖', label: 'Plum & Pink', swatch: '#fe04c6' },
-  { id: 'case-dossier', emoji: '📰', label: 'Case Dossier', swatch: '#e5d7ba' },
-  { id: 'scandi-cabin', emoji: '❄️', label: 'Scandi Cabin', swatch: '#dbeafe' },
-  { id: 'modern-slate', emoji: '🏢', label: 'Modern Slate', swatch: '#1e293b' },
+  { id: 'bar-receipt', emoji: '🧾', label: 'Bar Receipt', swatch: '#faf8f4' },
+  { id: 'supper-club', emoji: '🍸', label: 'Soho Oxblood', swatch: '#5e1120' },
+  { id: 'butter-bistro', emoji: '🧈', label: 'Butter & Cobalt', swatch: '#f6e79c' },
+  { id: 'tabloid-front', emoji: '🗞️', label: 'Tabloid Paper', swatch: '#ece7dc', hasPhoto: true },
+  { id: 'swiss-flyer', emoji: '🪩', label: 'Swiss Club Flyer', swatch: '#0b0b0d' },
+  { id: 'film-flash', emoji: '🎞️', label: '35mm Film Poster', swatch: '#ff6a00', hasPhoto: true },
+  { id: 'vip-ticket', emoji: '🏷️', label: 'Admit-One Ticket', swatch: '#14422e' },
 ];
 
 const ASPECT_DIMS: Record<AspectFormat, { w: number; h: number; label: string; cssAspect: string }> = {
@@ -172,31 +189,41 @@ function formatPrettyDate(isoDate: string): string {
   return `${weekday}, ${d}${suffix} ${month}`;
 }
 
-function wrapCanvasLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-  maxLines = 3
-): string[] {
-  const words = text.trim().split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
+function formatShortDate(isoDate: string): { short: string; numeric: string; led: string } {
+  const [y, m, d] = (isoDate || '2026-12-19').split('-').map(Number);
+  const dt = new Date(y || 2026, (m || 12) - 1, d || 19);
+  const wd = dt.toLocaleDateString('en-GB', { weekday: 'short' }).toUpperCase();
+  const mo = dt.toLocaleDateString('en-GB', { month: 'short' }).toUpperCase();
+  const dd = String(d || 19).padStart(2, '0');
+  const mm = String(m || 12).padStart(2, '0');
+  const yy = String(y || 2026).slice(-2);
+  return {
+    short: `${wd} ${dd} ${mo}`,
+    numeric: `${dd}.${mm}`,
+    led: `${dd} ${mm} '${yy}`,
+  };
+}
+
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines = 3): string[] {
+  const words = (text || '').trim().split(/\s+/);
+  const out: string[] = [];
+  let cur = '';
   for (const w of words) {
-    const test = current ? `${current} ${w}` : w;
-    if (ctx.measureText(test).width > maxWidth && current) {
-      lines.push(current);
-      current = w;
+    const test = cur ? `${cur} ${w}` : w;
+    if (ctx.measureText(test).width > maxW && cur) {
+      out.push(cur);
+      cur = w;
     } else {
-      current = test;
+      cur = test;
     }
   }
-  if (current) lines.push(current);
-  return lines.slice(0, maxLines);
+  if (cur) out.push(cur);
+  return out.slice(0, maxLines);
 }
 
 export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?: string }) {
   const [presetId, setPresetId] = useState('christmas');
-  const [styleId, setStyleId] = useState<TemplateStyleId>('festive-velvet');
+  const [styleId, setStyleId] = useState<TemplateStyleId>('supper-club');
   const [aspect, setAspect] = useState<AspectFormat>('4:5');
   const [tone, setTone] = useState<CopyTone>('classy');
   const [wordingTab, setWordingTab] = useState<WordingTab>('message');
@@ -214,9 +241,11 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
   const [foodDrink, setFoodDrink] = useState(OCCASION_PRESETS[0].foodDrink);
   const [rsvpText, setRsvpText] = useState(OCCASION_PRESETS[0].rsvpText);
   const [extraNote, setExtraNote] = useState(OCCASION_PRESETS[0].extraNote);
+  const [photoUrl, setPhotoUrl] = useState(OCCASION_PRESETS[0].defaultPhoto);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Lead magnet state
   const [leadEmail, setLeadEmail] = useState('');
@@ -224,15 +253,31 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
   const [leadSent, setLeadSent] = useState(false);
   const [leadError, setLeadError] = useState('');
 
+  // Load curated editorial Google Fonts dynamically so both live preview & PNG export look crisp!
+  useEffect(() => {
+    const id = 'bpm-editorial-invite-fonts';
+    if (document.getElementById(id)) return;
+    const link = document.createElement('link');
+    link.id = id;
+    link.rel = 'stylesheet';
+    link.href =
+      'https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@600;700&family=Instrument+Serif:ital@0;1&family=Playfair+Display:ital,wght@0,500;0,700;0,900;1,500;1,700&family=Space+Grotesk:wght@400;600;700&family=Space+Mono:wght@400;700&family=Syne:wght@700;800&display=swap';
+    document.head.appendChild(link);
+  }, []);
+
   const prettyDate = useMemo(() => formatPrettyDate(dateIso), [dateIso]);
+  const shortDate = useMemo(() => formatShortDate(dateIso), [dateIso]);
   const displayLocation = hideAddressUntilRsvp
-    ? 'Private Address (Shared Upon RSVP)'
+    ? 'Address Sent on RSVP'
     : location.trim() || 'Location TBC';
+
+  const currentStyleMeta = TEMPLATE_STYLES.find((s) => s.id === styleId) || TEMPLATE_STYLES[0];
 
   const applyPreset = (p: OccasionPreset) => {
     setPresetId(p.id);
     setStyleId(p.defaultStyle);
     setTone(p.defaultTone);
+    setPhotoUrl(p.defaultPhoto);
     setKicker(p.kicker);
     setPartyTitle(p.title);
     setSubtitle(p.subtitle);
@@ -242,7 +287,16 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
     setExtraNote(p.extraNote);
   };
 
-  // Generate matching multi-channel copy (Message, Email, 24-Hr Reminder)
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setPhotoUrl(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
   const wording = useMemo(() => {
     const optionalLines = [
       dressCode.trim() ? `👗 Dress Code: ${dressCode.trim()}` : '',
@@ -256,7 +310,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
       return {
         message: `🚨 YOU'RE INVITED: ${partyTitle.toUpperCase()} 🚨\n${subtitle ? `${subtitle}\n` : ''}\nHosted by ${hostName}!\n\n📅 When: ${prettyDate} • ${timeText}\n📍 Where: ${displayLocation}\n${optionalLines}\n\n👉 ${rsvpText || 'Reply IN asap!'} (or we’re assigning you the worst seat at the table 😉)`,
         email: `Subject: You're Invited: ${partyTitle} (${prettyDate})\n\nHey!\n\n${hostName} is hosting ${partyTitle}${subtitle ? ` — ${subtitle}` : ''}, and we'd love to see you there!\n\nWhen: ${prettyDate} at ${timeText}\nWhere: ${displayLocation}\n${dressCode ? `Dress Code: ${dressCode}\n` : ''}${foodDrink ? `Food & Drinks: ${foodDrink}\n` : ''}${extraNote ? `Note: ${extraNote}\n` : ''}\n${rsvpText}\n\nCan't wait,\n${hostName}`,
-        reminder: `👀 TOMORROW NIGHT! Just a quick reminder that ${partyTitle} kicks off tomorrow (${prettyDate}) at ${timeText} (${displayLocation}).${dressCode ? `\n👗 Dress code: ${dressCode}` : ''}\nCan't wait to see everyone! 🥂`,
+        reminder: `👀 TOMORROW NIGHT! Quick reminder that ${partyTitle} kicks off tomorrow (${prettyDate}) at ${timeText} (${displayLocation}).${dressCode ? `\n👗 Dress code: ${dressCode}` : ''}\nCan't wait to see everyone! 🥂`,
       };
     }
 
@@ -276,7 +330,6 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
       };
     }
 
-    // Classy default
     return {
       message: `✨ You're Invited: ${partyTitle} ✨\n${subtitle ? `${subtitle}\n` : ''}\nHosted by ${hostName}\n\n📅 When: ${prettyDate} • ${timeText}\n📍 Where: ${displayLocation}\n${optionalLines}\n\n👉 ${rsvpText || 'Please RSVP when you can!'}`,
       email: `Subject: You're Invited: ${partyTitle} (${prettyDate})\n\nDear Friend,\n\nYou are warmly invited to ${partyTitle}, hosted by ${hostName} on ${prettyDate} at ${timeText}.\n\nLocation: ${displayLocation}\n${dressCode ? `Dress Code: ${dressCode}\n` : ''}${foodDrink ? `Food & Drinks: ${foodDrink}\n` : ''}${extraNote ? `Note: ${extraNote}\n` : ''}\n${rsvpText}\n\nWarmly,\n${hostName}`,
@@ -284,8 +337,11 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
     };
   }, [displayLocation, dressCode, extraNote, foodDrink, hostName, partyTitle, prettyDate, rsvpText, subtitle, timeText, tone]);
 
-  // Render exact high-res PNG matching the selected visual template & aspect ratio
+  // High-Res Pixel-Faithful Canvas Renderer for All 7 Editorial Designs
   const renderInviteToBlob = async (): Promise<Blob | null> => {
+    if (document.fonts) {
+      await document.fonts.ready;
+    }
     const dims = ASPECT_DIMS[aspect];
     const canvas = document.createElement('canvas');
     canvas.width = dims.w;
@@ -296,269 +352,782 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
     const W = dims.w;
     const H = dims.h;
     const cx = W / 2;
-    const isTall = aspect === '9:16';
-    const isSquare = aspect === '1:1';
 
-    // 1. Background & Palette per style
-    let textColor = '#ffffff';
-    let accentColor = '#d4af37';
-    let subColor = 'rgba(255,255,255,0.78)';
-    let boxBg = 'rgba(255,255,255,0.06)';
-    let boxBorder = 'rgba(212,175,55,0.35)';
-    let titleFont = '700';
-    let fontFamily = 'Georgia, "Times New Roman", serif';
-    let sansFont = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    const loadImg = (src: string) =>
+      new Promise<HTMLImageElement | null>((resolve) => {
+        const im = new window.Image();
+        im.crossOrigin = 'anonymous';
+        im.onload = () => resolve(im);
+        im.onerror = () => resolve(null);
+        im.src = src;
+      });
 
-    if (styleId === 'noir-gold') {
-      const g = ctx.createRadialGradient(cx, H * 0.16, 40, cx, H * 0.16, H * 0.78);
-      g.addColorStop(0, '#2a231c');
-      g.addColorStop(1, '#110f0d');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(212,175,55,0.7)';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(42, 42, W - 84, H - 84);
-      ctx.strokeStyle = 'rgba(212,175,55,0.28)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(60, 60, W - 120, H - 120);
-      textColor = '#f8f1e3';
-      accentColor = '#d4af37';
-      subColor = '#d8ccb8';
-      boxBg = 'rgba(0,0,0,0.22)';
-      boxBorder = 'rgba(212,175,55,0.36)';
-    } else if (styleId === 'festive-velvet') {
-      const g = ctx.createRadialGradient(cx, H * 0.12, 40, cx, H * 0.15, H * 0.8);
-      g.addColorStop(0, '#18503a');
-      g.addColorStop(1, '#0b291d');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(226,189,112,0.75)';
-      ctx.lineWidth = 5;
-      ctx.strokeRect(42, 42, W - 84, H - 84);
-      textColor = '#fdf8ee';
-      accentColor = '#e2bd70';
-      subColor = '#d1e7dd';
-      boxBg = 'rgba(0,0,0,0.24)';
-      boxBorder = 'rgba(226,189,112,0.4)';
-    } else if (styleId === 'editorial-ivory') {
-      const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, '#faf7f0');
-      g.addColorStop(1, '#f2ece0');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = '#181615';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(46, 46, W - 92, H - 92);
-      textColor = '#181615';
-      accentColor = '#57534e';
-      subColor = '#57534e';
-      boxBg = 'rgba(24,22,21,0.03)';
-      boxBorder = 'rgba(24,22,21,0.2)';
-      titleFont = '400';
-    } else if (styleId === 'midnight-pink') {
-      const g = ctx.createLinearGradient(0, 0, W, H);
-      g.addColorStop(0, '#1c0b26');
-      g.addColorStop(1, '#0e0713');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-      const glow = ctx.createRadialGradient(W * 0.8, H * 0.12, 20, W * 0.8, H * 0.12, W * 0.65);
-      glow.addColorStop(0, 'rgba(254,4,198,0.34)');
-      glow.addColorStop(1, 'rgba(254,4,198,0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#fe04c6';
-      ctx.fillRect(0, 0, W, 16);
-      textColor = '#ffffff';
-      accentColor = '#fe04c6';
-      subColor = 'rgba(255,255,255,0.8)';
-      boxBg = 'rgba(255,255,255,0.07)';
-      boxBorder = 'rgba(254,4,198,0.4)';
-      fontFamily = sansFont;
-      titleFont = '900';
-    } else if (styleId === 'case-dossier') {
-      const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, '#eee4ce');
-      g.addColorStop(1, '#e1d1b0');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
+    const drawCoverImage = (
+      img: HTMLImageElement,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      grayscale = false
+    ) => {
       ctx.save();
-      ctx.strokeStyle = 'rgba(28,25,23,0.45)';
-      ctx.lineWidth = 4;
-      ctx.setLineDash([14, 10]);
-      ctx.strokeRect(42, 42, W - 84, H - 84);
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+      if (grayscale) ctx.filter = 'grayscale(100%) contrast(1.22)';
+      const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+      const dw = img.naturalWidth * scale;
+      const dh = img.naturalHeight * scale;
+      ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
       ctx.restore();
-      textColor = '#1c1917';
-      accentColor = '#b91c1c';
-      subColor = '#57534e';
-      boxBg = 'rgba(255,255,255,0.45)';
-      boxBorder = '#292524';
-      fontFamily = '"Courier New", Courier, monospace';
-      sansFont = fontFamily;
-      titleFont = '900';
-    } else if (styleId === 'scandi-cabin') {
-      const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, '#e8f0f7');
-      g.addColorStop(1, '#f8fafc');
-      ctx.fillStyle = g;
+    };
+
+    // -----------------------------------------------------------------------
+    // 1. THERMAL BAR RECEIPT
+    // -----------------------------------------------------------------------
+    if (styleId === 'bar-receipt') {
+      ctx.fillStyle = '#e5e2dc';
       ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = '#94a3b8';
+
+      const padX = 80;
+      const padY = 64;
+      const rx = padX;
+      const ry = padY;
+      const rw = W - padX * 2;
+      const rh = H - padY * 2;
+      const tooth = 24;
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.16)';
+      ctx.shadowBlur = 40;
+      ctx.shadowOffsetY = 18;
+      ctx.fillStyle = '#faf8f4';
+      ctx.beginPath();
+      ctx.moveTo(rx, ry + tooth);
+      const steps = Math.floor(rw / 36);
+      const stepW = rw / steps;
+      for (let i = 0; i < steps; i++) {
+        ctx.lineTo(rx + i * stepW + stepW / 2, ry);
+        ctx.lineTo(rx + (i + 1) * stepW, ry + tooth);
+      }
+      ctx.lineTo(rx + rw, ry + rh - tooth);
+      for (let i = steps; i > 0; i--) {
+        ctx.lineTo(rx + i * stepW - stepW / 2, ry + rh);
+        ctx.lineTo(rx + (i - 1) * stepW, ry + rh - tooth);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      const ink = '#1c1917';
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.font = '700 26px "Space Mono", monospace';
+      ctx.fillText((kicker || '*** ADMIT ONE ***').toUpperCase().slice(0, 32), cx, ry + 95);
+
+      ctx.font = '700 54px "Space Mono", monospace';
+      const titleLines = wrapLines(ctx, partyTitle.toUpperCase(), rw - 110, 2);
+      let y = ry + 170;
+      for (const l of titleLines) {
+        ctx.fillText(l, cx, y);
+        y += 62;
+      }
+
+      ctx.font = '400 24px "Space Mono", monospace';
+      ctx.fillStyle = '#57534e';
+      ctx.fillText(`HOST: ${(hostName || 'YOUR HOST').toUpperCase()}  •  EST. 2026`, cx, y + 10);
+
+      const drawDash = (dy: number) => {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(28,25,23,0.45)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([12, 10]);
+        ctx.beginPath();
+        ctx.moveTo(rx + 60, dy);
+        ctx.lineTo(rx + rw - 60, dy);
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      let rowY = y + 65;
+      drawDash(rowY);
+      rowY += 62;
+
+      const rows: Array<[string, string]> = [
+        ['01 DATE', shortDate.short],
+        ['01 DOORS', timeText.toUpperCase()],
+        ['01 VENUE', displayLocation.toUpperCase()],
+      ];
+      if (dressCode.trim()) rows.push(['01 DRESS', dressCode.toUpperCase()]);
+      if (foodDrink.trim()) rows.push(['01 BAR/MENU', foodDrink.toUpperCase()]);
+      if (extraNote.trim()) rows.push(['01 NOTE', extraNote.toUpperCase()]);
+
+      ctx.fillStyle = ink;
+      const lineStep = aspect === '1:1' ? 56 : 68;
+      for (const [k, v] of rows) {
+        ctx.textAlign = 'left';
+        ctx.font = '700 25px "Space Mono", monospace';
+        ctx.fillText(k, rx + 64, rowY);
+        ctx.textAlign = 'right';
+        ctx.font = '400 25px "Space Mono", monospace';
+        ctx.fillText(v.length > 26 ? `${v.slice(0, 23)}...` : v, rx + rw - 64, rowY);
+        rowY += lineStep;
+      }
+
+      drawDash(rowY - 12);
+      rowY += 54;
+      ctx.textAlign = 'left';
+      ctx.font = '700 32px "Space Mono", monospace';
+      ctx.fillText('TOTAL DUE', rx + 64, rowY);
+      ctx.textAlign = 'right';
+      ctx.fillText('YOUR PRESENCE', rx + rw - 64, rowY);
+
+      if (rsvpText.trim()) {
+        rowY += 46;
+        ctx.font = '400 24px "Space Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('RSVP', rx + 64, rowY);
+        ctx.textAlign = 'right';
+        ctx.fillText(rsvpText.toUpperCase().slice(0, 26), rx + rw - 64, rowY);
+      }
+
+      const barY = ry + rh - 180;
+      drawDash(barY - 38);
+      ctx.textAlign = 'center';
+      ctx.font = '700 22px "Space Mono", monospace';
+      ctx.fillText('THANK YOU — NO REFUNDS ON ALIBIS', cx, barY);
+
+      // Authentic Barcode
+      let bx = rx + 80;
+      const bw = rw - 160;
+      const pattern = [4, 5, 2, 4, 8, 3, 2, 6, 4, 3, 7, 4, 2, 5, 3, 8, 2, 4];
+      let idx = 0;
+      while (bx < rx + 80 + bw) {
+        const wBar = pattern[idx % pattern.length] * 2;
+        if (idx % 2 === 0) ctx.fillRect(bx, barY + 22, wBar, 74);
+        bx += wBar;
+        idx++;
+      }
+      ctx.font = '400 20px "Space Mono", monospace';
+      ctx.fillText('*BACKPOCKETMYSTERIES.COM*', cx, barY + 124);
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. SOHO OXBLOOD SUPPER CLUB
+    // -----------------------------------------------------------------------
+    else if (styleId === 'supper-club') {
+      ctx.fillStyle = '#f7f1e5';
+      ctx.fillRect(0, 0, W, H);
+      const ox = '#5e1120';
+
+      ctx.strokeStyle = ox;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(34, 34, W - 68, H - 68);
+      ctx.strokeStyle = 'rgba(94,17,32,0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(48, 48, W - 96, H - 96);
+
+      // Hand-drawn Martini Coupe + Olive Pick
+      ctx.save();
+      ctx.strokeStyle = ox;
+      ctx.fillStyle = ox;
+      ctx.lineWidth = 3.5;
+      const my = aspect === '1:1' ? 92 : 120;
+      ctx.beginPath();
+      ctx.moveTo(cx - 42, my);
+      ctx.lineTo(cx + 42, my);
+      ctx.lineTo(cx, my + 48);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, my + 48);
+      ctx.lineTo(cx, my + 96);
+      ctx.moveTo(cx - 24, my + 96);
+      ctx.lineTo(cx + 24, my + 96);
+      ctx.moveTo(cx + 26, my - 18);
+      ctx.lineTo(cx - 4, my + 24);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + 8, my + 8, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = ox;
+      ctx.textAlign = 'center';
+      ctx.font = '700 22px "Space Grotesk", sans-serif';
+      ctx.fillText((kicker || 'SUPPER CLUB INVITATION').toUpperCase(), cx, my + 148);
+
+      ctx.font = `italic 400 ${aspect === '1:1' ? 104 : 124}px "Instrument Serif", Georgia, serif`;
+      const lines = wrapLines(ctx, partyTitle, W - 180, 2);
+      let y = my + 260;
+      for (const l of lines) {
+        ctx.fillText(l, cx, y);
+        y += aspect === '1:1' ? 100 : 118;
+      }
+
+      if (subtitle.trim()) {
+        ctx.font = 'italic 500 30px "Playfair Display", Georgia, serif';
+        ctx.fillText(subtitle.slice(0, 56), cx, y + 8);
+        y += 56;
+      }
+
+      const listY = Math.max(y + 26, H * 0.48);
+      ctx.strokeStyle = 'rgba(94,17,32,0.32)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(100, listY);
+      ctx.lineTo(W - 100, listY);
+      ctx.stroke();
+
+      const items: Array<[string, string]> = [
+        ['DATE', prettyDate],
+        ['TIME', timeText],
+        ['ADDRESS', displayLocation],
+      ];
+      if (dressCode.trim()) items.push(['ATTIRE', dressCode]);
+      if (foodDrink.trim()) items.push(['NOTES', foodDrink]);
+
+      let ry = listY + 58;
+      const step = aspect === '1:1' ? 58 : 74;
+      for (const [k, v] of items) {
+        ctx.textAlign = 'left';
+        ctx.font = '700 21px "Space Grotesk", sans-serif';
+        ctx.globalAlpha = 0.72;
+        ctx.fillText(k, 108, ry);
+        ctx.globalAlpha = 1;
+        ctx.textAlign = 'right';
+        ctx.font = '600 32px "Playfair Display", Georgia, serif';
+        ctx.fillText(v.length > 32 ? `${v.slice(0, 29)}...` : v, W - 108, ry);
+        ry += step;
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(100, ry - 12);
+      ctx.lineTo(W - 100, ry - 12);
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.font = '700 22px "Space Grotesk", sans-serif';
+      ctx.fillText((rsvpText || 'KINDLY REPLY SOON').toUpperCase(), cx, H - 150);
+
+      ctx.font = '700 72px "Caveat", cursive';
+      ctx.fillText(`Love, ${hostName || 'Your Host'}`, cx, H - 82);
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. BUTTER YELLOW & COBALT BISTRO
+    // -----------------------------------------------------------------------
+    else if (styleId === 'butter-bistro') {
+      ctx.fillStyle = '#f6e79c';
+      ctx.fillRect(0, 0, W, H);
+      const blue = '#1638b8';
+
+      ctx.strokeStyle = blue;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.roundRect(38, 38, W - 76, H - 76, 56);
+      ctx.stroke();
+
+      ctx.fillStyle = blue;
+      ctx.font = '700 24px "Space Grotesk", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`✦ ${(kicker || "YOU'RE INVITED").toUpperCase().slice(0, 20)}`, 84, 106);
+      ctx.textAlign = 'right';
+      ctx.fillText(`HOSTED BY ${(hostName || 'HOST').toUpperCase().slice(0, 16)}`, W - 84, 106);
+
+      // Minimalist Bow Icon
+      ctx.save();
+      ctx.strokeStyle = blue;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(cx - 26, 98, 22, 13, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(cx + 26, 98, 22, 13, -0.2, 0, Math.PI * 2);
+      ctx.moveTo(cx, 104);
+      ctx.lineTo(cx - 14, 130);
+      ctx.moveTo(cx, 104);
+      ctx.lineTo(cx + 14, 130);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.textAlign = 'left';
+      ctx.font = `italic 400 ${aspect === '1:1' ? 124 : 150}px "Instrument Serif", Georgia, serif`;
+      const tLines = wrapLines(ctx, partyTitle, W - 168, 2);
+      let y = aspect === '1:1' ? 280 : 340;
+      for (const l of tLines) {
+        ctx.fillText(l, 84, y);
+        y += aspect === '1:1' ? 116 : 138;
+      }
+
+      if (subtitle.trim()) {
+        ctx.font = '700 32px "Space Grotesk", sans-serif';
+        ctx.fillText(subtitle.slice(0, 50), 84, y + 18);
+      }
+
+      const stripY = H * 0.54;
+      ctx.strokeStyle = blue;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(84, stripY);
+      ctx.lineTo(W - 84, stripY);
+      ctx.moveTo(84, stripY + 94);
+      ctx.lineTo(W - 84, stripY + 94);
+      ctx.stroke();
+
+      ctx.font = '800 38px "Syne", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(shortDate.short, 84, stripY + 60);
+      ctx.textAlign = 'center';
+      ctx.fillText('✦', cx, stripY + 60);
+      ctx.textAlign = 'right';
+      ctx.fillText(timeText.toUpperCase().slice(0, 14), W - 84, stripY + 60);
+
+      let my = stripY + 158;
+      ctx.textAlign = 'left';
+      ctx.font = '700 30px "Space Grotesk", sans-serif';
+      ctx.fillText(`WHERE: ${displayLocation.slice(0, 38)}`, 84, my);
+      if (dressCode.trim()) {
+        my += 52;
+        ctx.fillText(`WEAR: ${dressCode.slice(0, 38)}`, 84, my);
+      }
+      if (foodDrink.trim()) {
+        my += 52;
+        ctx.fillText(`BRING: ${foodDrink.slice(0, 38)}`, 84, my);
+      }
+
+      ctx.fillStyle = blue;
+      ctx.fillRect(84, H - 156, W - 168, 76);
+      ctx.fillStyle = '#f6e79c';
+      ctx.textAlign = 'center';
+      ctx.font = '700 28px "Space Grotesk", sans-serif';
+      ctx.fillText(`${(rsvpText || 'RSVP SOON').toUpperCase().slice(0, 36)} →`, cx, H - 108);
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. TABLOID NEWSPAPER FRONT PAGE
+    // -----------------------------------------------------------------------
+    else if (styleId === 'tabloid-front') {
+      ctx.fillStyle = '#ece7dc';
+      ctx.fillRect(0, 0, W, H);
+      const ink = '#141413';
+
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(52, 54);
+      ctx.lineTo(W - 52, 54);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(52, 92);
+      ctx.lineTo(W - 52, 92);
+      ctx.stroke();
+
+      ctx.fillStyle = ink;
+      ctx.font = '700 21px "Space Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('VOL. XXVI • SPECIAL EDITION', 52, 80);
+      ctx.textAlign = 'right';
+      ctx.fillText('PRICE: 1 BOTTLE', W - 52, 80);
+
+      ctx.textAlign = 'center';
+      ctx.font = '900 66px "Playfair Display", Georgia, serif';
+      ctx.fillText((kicker || 'THE EVENING SCANDAL').toUpperCase().slice(0, 24), cx, 164);
+
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(52, 184);
+      ctx.lineTo(W - 52, 184);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(52, 193);
+      ctx.lineTo(W - 52, 193);
+      ctx.stroke();
+
+      ctx.font = `400 ${aspect === '1:1' ? 98 : 114}px "Anton", Impact, sans-serif`;
+      const hLines = wrapLines(ctx, partyTitle.toUpperCase(), W - 110, 2);
+      let hy = 296;
+      for (const l of hLines) {
+        ctx.fillText(l, cx, hy);
+        hy += aspect === '1:1' ? 98 : 110;
+      }
+
+      if (subtitle.trim()) {
+        ctx.font = 'italic 600 30px "Playfair Display", Georgia, serif';
+        ctx.fillText(subtitle.slice(0, 56), cx, hy);
+      }
+
+      const colTop = hy + 34;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(52, colTop);
+      ctx.lineTo(W - 52, colTop);
+      ctx.stroke();
+
+      const colH = H - colTop - 105;
+      const photoW = (W - 140) * 0.52;
+      const img = await loadImg(photoUrl);
+      if (img) {
+        drawCoverImage(img, 52, colTop + 26, photoW, colH - 44, true);
+      }
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(52, colTop + 26, photoW, colH - 44);
+
+      const rx = 52 + photoW + 34;
+      const rw = W - 52 - rx;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(rx - 17, colTop + 26);
+      ctx.lineTo(rx - 17, colTop + colH - 18);
+      ctx.stroke();
+
+      // Crimson Stamp
+      ctx.fillStyle = '#c81e1e';
+      ctx.fillRect(rx, colTop + 26, rw, 50);
+      ctx.fillStyle = '#ece7dc';
+      ctx.textAlign = 'center';
+      ctx.font = '700 22px "Space Mono", monospace';
+      ctx.fillText('ALIBI REQUIRED', rx + rw / 2, colTop + 59);
+
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'left';
+      let dy = colTop + 124;
+      const fields: Array<[string, string]> = [
+        ['WHEN:', `${shortDate.short} • ${timeText}`],
+        ['SCENE:', displayLocation],
+      ];
+      if (dressCode.trim()) fields.push(['DISGUISE:', dressCode]);
+      if (foodDrink.trim()) fields.push(['PROVISIONS:', foodDrink]);
+
+      for (const [fk, fv] of fields) {
+        ctx.font = '700 22px "Space Mono", monospace';
+        ctx.fillText(fk, rx, dy);
+        ctx.font = '400 24px "Space Mono", monospace';
+        const vLines = wrapLines(ctx, fv, rw, 2);
+        dy += 32;
+        for (const vl of vLines) {
+          ctx.fillText(vl, rx, dy);
+          dy += 30;
+        }
+        dy += 18;
+      }
+
+      ctx.font = '700 22px "Space Mono", monospace';
+      const rLines = wrapLines(ctx, (rsvpText || 'RSVP NOW').toUpperCase(), rw, 2);
+      let ry = colTop + colH - 58;
+      for (const rl of rLines) {
+        ctx.fillText(rl, rx, ry);
+        ry += 28;
+      }
+
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(52, H - 78);
+      ctx.lineTo(W - 52, H - 78);
+      ctx.stroke();
+      ctx.font = '700 22px "Space Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`HOSTED BY ${(hostName || 'HOST').toUpperCase()}`, 52, H - 40);
+      ctx.textAlign = 'right';
+      ctx.fillText('BACKPOCKETMYSTERIES.COM', W - 52, H - 40);
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. SWISS BRUTALIST CLUB / NYE FLYER
+    // -----------------------------------------------------------------------
+    else if (styleId === 'swiss-flyer') {
+      ctx.fillStyle = '#0b0b0d';
+      ctx.fillRect(0, 0, W, H);
+      const lime = '#e2ff3b';
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(2, 2, W - 4, H - 4);
+
+      const topH = 92;
+      const heroH = H * 0.44;
+      const footH = 148;
+      const midTop = topH + heroH;
+      const midH = H - midTop - footH;
+
+      ctx.beginPath();
+      ctx.moveTo(0, topH);
+      ctx.lineTo(W, topH);
+      ctx.moveTo(0, midTop);
+      ctx.lineTo(W, midTop);
+      ctx.moveTo(0, H - footH);
+      ctx.lineTo(W, H - footH);
+      ctx.moveTo(cx, midTop);
+      ctx.lineTo(cx, H - footH);
+      ctx.stroke();
+
+      ctx.fillStyle = '#f4f4f5';
+      ctx.font = '400 26px "Space Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText((kicker || '2026 → 2027').toUpperCase(), 42, 58);
+      ctx.textAlign = 'right';
+      ctx.fillText('INVITATION', W - 42, 58);
+
+      // Acid Lime Starburst
+      ctx.save();
+      ctx.translate(W - 115, topH + 100);
+      ctx.fillStyle = lime;
+      ctx.beginPath();
+      ctx.moveTo(0, -64);
+      ctx.lineTo(12, -12);
+      ctx.lineTo(64, 0);
+      ctx.lineTo(12, 12);
+      ctx.lineTo(0, 64);
+      ctx.lineTo(-12, 12);
+      ctx.lineTo(-64, 0);
+      ctx.lineTo(-12, -12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = '#f4f4f5';
+      ctx.textAlign = 'left';
+      ctx.font = `800 ${aspect === '1:1' ? 104 : 124}px "Syne", sans-serif`;
+      const tLines = wrapLines(ctx, partyTitle.toUpperCase(), W - 210, 3);
+      let y = topH + 140;
+      for (const l of tLines) {
+        ctx.fillText(l, 42, y);
+        y += aspect === '1:1' ? 100 : 118;
+      }
+
+      if (subtitle.trim()) {
+        ctx.fillStyle = '#a1a1aa';
+        ctx.font = '700 28px "Space Grotesk", sans-serif';
+        ctx.fillText(subtitle.toUpperCase().slice(0, 48), 42, midTop - 36);
+      }
+
+      // Left Mid Cell: Oversized Numeric Date
+      ctx.fillStyle = '#a1a1aa';
+      ctx.font = '400 22px "Space Mono", monospace';
+      ctx.fillText('DATE / DOORS', 42, midTop + 52);
+
+      ctx.fillStyle = lime;
+      ctx.font = '400 164px "Anton", Impact, sans-serif';
+      ctx.fillText(shortDate.numeric, 42, midTop + midH * 0.62);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 34px "Space Grotesk", sans-serif';
+      ctx.fillText(timeText.toUpperCase().slice(0, 18), 42, midTop + midH - 42);
+
+      // Right Mid Cell: Venue / Dress / Drinks
+      let ry = midTop + 52;
+      const rightItems: Array<[string, string]> = [['LOCATION', displayLocation]];
+      if (dressCode.trim()) rightItems.push(['DRESS', dressCode]);
+      if (foodDrink.trim()) rightItems.push(['DRINKS', foodDrink]);
+      for (const [rk, rv] of rightItems) {
+        ctx.fillStyle = '#a1a1aa';
+        ctx.font = '400 22px "Space Mono", monospace';
+        ctx.fillText(rk, cx + 42, ry);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 32px "Space Grotesk", sans-serif';
+        ctx.fillText(rv.slice(0, 24), cx + 42, ry + 40);
+        ry += Math.floor((midH - 50) / Math.max(2, rightItems.length));
+      }
+
+      // Bottom Split Footer
+      const splitX = W * 0.58;
+      ctx.fillStyle = lime;
+      ctx.fillRect(0, H - footH, splitX, footH);
+      ctx.fillStyle = '#0b0b0d';
+      ctx.textAlign = 'center';
+      ctx.font = '700 32px "Space Mono", monospace';
+      ctx.fillText(`${(rsvpText || 'RSVP SOON').toUpperCase().slice(0, 22)} ↗`, splitX / 2, H - footH / 2 + 12);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '400 28px "Space Mono", monospace';
+      ctx.fillText(`HOST: ${(hostName || 'HOST').toUpperCase().slice(0, 14)}`, splitX + (W - splitX) / 2, H - footH / 2 + 12);
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. 35MM DISPOSABLE FILM / A24 POSTER
+    // -----------------------------------------------------------------------
+    else if (styleId === 'film-flash') {
+      ctx.fillStyle = '#0d0d0e';
+      ctx.fillRect(0, 0, W, H);
+
+      // Kodak Top Strip
+      ctx.fillStyle = '#f59e0b';
+      ctx.font = '400 24px "Space Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('PORTRA 400', 48, 62);
+      ctx.textAlign = 'center';
+      ctx.fillText('◀ 26A ▶', cx, 62);
+      ctx.textAlign = 'right';
+      ctx.fillText('35MM', W - 48, 62);
+
+      const px = 48;
+      const py = 92;
+      const pw = W - 96;
+      const ph = H - 270;
+      const img = await loadImg(photoUrl);
+      if (img) {
+        drawCoverImage(img, px, py, pw, ph, false);
+      } else {
+        ctx.fillStyle = '#1f1a1c';
+        ctx.fillRect(px, py, pw, ph);
+      }
+
+      const grad = ctx.createLinearGradient(0, py, 0, py + ph);
+      grad.addColorStop(0, 'rgba(0,0,0,0.18)');
+      grad.addColorStop(0.5, 'rgba(0,0,0,0.06)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.85)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(px, py, pw, ph);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(px, py, pw, ph);
+
+      // Glowing Retro Orange LED Date Stamp
+      ctx.save();
+      ctx.fillStyle = '#ff6a00';
+      ctx.shadowColor = 'rgba(255,106,0,0.9)';
+      ctx.shadowBlur = 18;
+      ctx.textAlign = 'right';
+      ctx.font = '700 38px "Space Mono", monospace';
+      ctx.fillText(shortDate.led, px + pw - 36, py + 62);
+      ctx.restore();
+
+      // Editorial A24 Movie Title Bottom-Left of Photo
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#f59e0b';
+      ctx.font = '400 24px "Space Mono", monospace';
+      ctx.fillText((kicker || `A ${hostName} PRODUCTION`).toUpperCase(), px + 40, py + ph - 215);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '400 108px "Instrument Serif", Georgia, serif';
+      const lines = wrapLines(ctx, partyTitle, pw - 80, 2);
+      let ty = py + ph - (lines.length === 2 ? 115 : 40);
+      for (const l of lines) {
+        ctx.fillText(l, px + 40, ty);
+        ty += 98;
+      }
+
+      // Credits Strip Bottom
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.font = '400 25px "Space Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${shortDate.short} · ${timeText.toUpperCase()}`, 48, H - 108);
+      ctx.textAlign = 'right';
+      ctx.fillText(displayLocation.toUpperCase().slice(0, 26), W - 48, H - 108);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.textAlign = 'left';
+      ctx.fillText(`ATTIRE: ${(dressCode || 'DRESS TO IMPRESS').toUpperCase().slice(0, 22)}`, 48, H - 56);
+      ctx.textAlign = 'right';
+      ctx.fillText((rsvpText || 'RSVP SOON').toUpperCase().slice(0, 24), W - 48, H - 56);
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. VINTAGE ADMIT-ONE TICKET STUB
+    // -----------------------------------------------------------------------
+    else {
+      ctx.fillStyle = '#f3ead8';
+      ctx.fillRect(0, 0, W, H);
+      const green = '#14422e';
+      const red = '#c43424';
+
+      const stubY = H - 265;
+      ctx.strokeStyle = green;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(56, 56, W - 112, stubY - 96);
+
+      ctx.fillStyle = green;
+      ctx.font = '700 24px "Space Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('NO. 001926', 96, 118);
+      ctx.textAlign = 'right';
+      ctx.fillText((kicker || 'VALID FOR ONE GUEST').toUpperCase().slice(0, 24), W - 96, 118);
+
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.roundRect(44, 44, W - 88, H - 88, 28);
+      ctx.moveTo(96, 140);
+      ctx.lineTo(W - 96, 140);
       ctx.stroke();
-      textColor = '#0f172a';
-      accentColor = '#2563eb';
-      subColor = '#475569';
-      boxBg = '#ffffff';
-      boxBorder = '#cbd5e1';
-      fontFamily = sansFont;
-      titleFont = '900';
-    } else {
-      // modern-slate
-      const g = ctx.createLinearGradient(0, 0, W, H);
-      g.addColorStop(0, '#0f172a');
-      g.addColorStop(1, '#1e293b');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-      const bar = ctx.createLinearGradient(0, 0, 0, H);
-      bar.addColorStop(0, '#38bdf8');
-      bar.addColorStop(1, '#818cf8');
-      ctx.fillStyle = bar;
-      ctx.fillRect(0, 0, 22, H);
-      textColor = '#f8fafc';
-      accentColor = '#38bdf8';
-      subColor = '#94a3b8';
-      boxBg = 'rgba(255,255,255,0.06)';
-      boxBorder = 'rgba(148,163,184,0.28)';
-      fontFamily = sansFont;
-      titleFont = '900';
-    }
 
-    ctx.textAlign = 'center';
-    const topY = isTall ? 210 : isSquare ? 115 : 140;
-
-    // 2. Top Kicker / Stamp
-    if (kicker.trim()) {
-      if (styleId === 'case-dossier') {
-        ctx.save();
-        ctx.translate(cx, topY);
-        ctx.rotate(-0.045);
-        ctx.strokeStyle = '#b91c1c';
-        ctx.lineWidth = 5;
-        ctx.strokeRect(-260, -34, 520, 62);
-        ctx.fillStyle = '#b91c1c';
-        ctx.font = `900 28px ${fontFamily}`;
-        ctx.fillText(kicker.toUpperCase().slice(0, 32), 0, 7);
-        ctx.restore();
-      } else if (styleId === 'festive-velvet' || styleId === 'midnight-pink' || styleId === 'scandi-cabin') {
-        ctx.fillStyle =
-          styleId === 'festive-velvet'
-            ? 'rgba(153,27,27,0.88)'
-            : styleId === 'midnight-pink'
-            ? 'rgba(254,4,198,0.22)'
-            : '#dbeafe';
-        ctx.beginPath();
-        ctx.roundRect(cx - 290, topY - 30, 580, 56, 28);
-        ctx.fill();
-        ctx.fillStyle = styleId === 'scandi-cabin' ? '#1e3a8a' : styleId === 'midnight-pink' ? '#ff6de0' : '#fdf8ee';
-        ctx.font = `900 22px ${sansFont}`;
-        ctx.fillText(kicker.toUpperCase().slice(0, 38), cx, topY + 6);
-      } else {
-        ctx.fillStyle = accentColor;
-        ctx.font = `800 22px ${sansFont}`;
-        ctx.fillText(kicker.toUpperCase().slice(0, 42), cx, topY);
+      ctx.fillStyle = red;
+      ctx.textAlign = 'left';
+      ctx.font = `400 ${aspect === '1:1' ? 96 : 112}px "Anton", Impact, sans-serif`;
+      const tLines = wrapLines(ctx, partyTitle.toUpperCase(), W - 192, 2);
+      let y = 266;
+      for (const l of tLines) {
+        ctx.fillText(l, 96, y);
+        y += aspect === '1:1' ? 96 : 112;
       }
-    }
 
-    // 3. Party Title
-    const titleSize = isSquare ? 68 : 80;
-    ctx.fillStyle = textColor;
-    ctx.font = `${titleFont} ${titleSize}px ${fontFamily}`;
-    const displayTitle =
-      styleId === 'midnight-pink' || styleId === 'editorial-ivory' || styleId === 'case-dossier'
-        ? partyTitle.toUpperCase()
-        : partyTitle;
-    const titleLines = wrapCanvasLines(ctx, displayTitle || 'Party Invitation', W - 180, 3);
-    let cursorY = topY + (isSquare ? 95 : 120);
-    for (const line of titleLines) {
-      ctx.fillText(line, cx, cursorY);
-      cursorY += titleSize * 1.1;
-    }
+      ctx.fillStyle = green;
+      ctx.font = '700 30px "Space Grotesk", sans-serif';
+      ctx.fillText(`Hosted by ${hostName}${subtitle ? ` • ${subtitle}` : ''}`.slice(0, 56), 96, y + 10);
 
-    // 4. Subtitle
-    if (subtitle.trim()) {
-      ctx.fillStyle = subColor;
-      ctx.font = `${styleId === 'noir-gold' || styleId === 'festive-velvet' || styleId === 'editorial-ivory' ? 'italic ' : ''}600 30px ${fontFamily}`;
-      const subLines = wrapCanvasLines(ctx, subtitle, W - 200, 2);
-      cursorY += 10;
-      for (const sl of subLines) {
-        ctx.fillText(sl, cx, cursorY);
-        cursorY += 40;
+      const tblY = Math.max(y + 72, H * 0.44);
+      const tblH = 220;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(96, tblY);
+      ctx.lineTo(W - 96, tblY);
+      ctx.moveTo(96, tblY + tblH / 2);
+      ctx.lineTo(W - 96, tblY + tblH / 2);
+      ctx.moveTo(96, tblY + tblH);
+      ctx.lineTo(W - 96, tblY + tblH);
+      ctx.moveTo(cx, tblY);
+      ctx.lineTo(cx, tblY + tblH);
+      ctx.stroke();
+
+      const cells: Array<[number, number, string, string]> = [
+        [110, tblY + 38, 'DATE', shortDate.short],
+        [cx + 24, tblY + 38, 'DOORS', timeText],
+        [110, tblY + tblH / 2 + 38, 'VENUE', displayLocation],
+        [cx + 24, tblY + tblH / 2 + 38, 'DRESS', dressCode || 'Come As You Are'],
+      ];
+      for (const [x, cy, ck, cv] of cells) {
+        ctx.font = '700 20px "Space Mono", monospace';
+        ctx.globalAlpha = 0.72;
+        ctx.fillText(ck, x, cy);
+        ctx.globalAlpha = 1;
+        ctx.font = '700 30px "Space Grotesk", sans-serif';
+        ctx.fillText(cv.slice(0, 20), x, cy + 40);
       }
+
+      ctx.textAlign = 'center';
+      ctx.font = '700 26px "Space Grotesk", sans-serif';
+      ctx.fillText((foodDrink || extraNote || 'FOOD & DRINKS PROVIDED').toUpperCase().slice(0, 52), cx, stubY - 82);
+
+      // Perforated Tear Line + Side Notches
+      ctx.save();
+      ctx.strokeStyle = green;
+      ctx.lineWidth = 5;
+      ctx.setLineDash([18, 14]);
+      ctx.beginPath();
+      ctx.moveTo(40, stubY);
+      ctx.lineTo(W - 40, stubY);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#e5e2dc';
+      ctx.beginPath();
+      ctx.arc(0, stubY, 44, 0, Math.PI * 2);
+      ctx.arc(W, stubY, 44, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = green;
+      ctx.textAlign = 'left';
+      ctx.font = '400 72px "Anton", Impact, sans-serif';
+      ctx.fillText('ADMIT ONE', 72, stubY + 124);
+      ctx.font = '700 24px "Space Mono", monospace';
+      ctx.fillText((rsvpText || 'RSVP SOON').toUpperCase().slice(0, 26), 72, stubY + 174);
+
+      ctx.fillStyle = red;
+      ctx.textAlign = 'right';
+      ctx.font = '700 26px "Space Mono", monospace';
+      ctx.fillText('ROW A · SEAT 01', W - 72, stubY + 114);
+      ctx.fillText('★ VIP GUEST ★', W - 72, stubY + 158);
     }
-
-    // 5. Details Panel
-    const details: Array<[string, string]> = [
-      ['WHEN', `${prettyDate}  •  ${timeText}`],
-      ['WHERE', displayLocation],
-    ];
-    if (dressCode.trim()) details.push(['DRESS CODE', dressCode.trim()]);
-    if (foodDrink.trim()) details.push(['FOOD & DRINKS', foodDrink.trim()]);
-    if (extraNote.trim() && !isSquare) details.push(['NOTE', extraNote.trim()]);
-
-    const rowHeight = isSquare ? 92 : isTall ? 128 : 108;
-    const boxH = details.length * rowHeight + 44;
-    const boxW = W - 180;
-    const boxX = 90;
-    const boxY = Math.max(cursorY + 36, H * (isTall ? 0.38 : 0.42));
-
-    ctx.fillStyle = boxBg;
-    ctx.strokeStyle = boxBorder;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(boxX, boxY, boxW, boxH, styleId === 'editorial-ivory' || styleId === 'case-dossier' ? 0 : 28);
-    ctx.fill();
-    ctx.stroke();
-
-    let dy = boxY + 56;
-    for (const [k, v] of details) {
-      ctx.fillStyle = accentColor;
-      ctx.font = `900 20px ${sansFont}`;
-      ctx.fillText(k, cx, dy);
-      ctx.fillStyle = textColor;
-      ctx.font = `700 30px ${sansFont}`;
-      const trimmed = v.length > 44 ? `${v.slice(0, 41)}...` : v;
-      ctx.fillText(trimmed, cx, dy + 38);
-      dy += rowHeight;
-    }
-
-    // 6. RSVP Banner & Host Footer
-    const rsvpY = Math.min(H - 135, boxY + boxH + (isTall ? 110 : 78));
-    if (rsvpText.trim()) {
-      if (styleId === 'midnight-pink' || styleId === 'modern-slate' || styleId === 'case-dossier') {
-        ctx.fillStyle = styleId === 'case-dossier' ? '#1c1917' : accentColor;
-        ctx.beginPath();
-        ctx.roundRect(cx - 300, rsvpY - 34, 600, 66, styleId === 'case-dossier' ? 4 : 33);
-        ctx.fill();
-        ctx.fillStyle = styleId === 'modern-slate' ? '#0f172a' : styleId === 'case-dossier' ? '#eee4ce' : '#ffffff';
-        ctx.font = `900 25px ${sansFont}`;
-        ctx.fillText(rsvpText.toUpperCase().slice(0, 38), cx, rsvpY + 8);
-      } else {
-        ctx.fillStyle = accentColor;
-        ctx.font = `900 28px ${sansFont}`;
-        ctx.fillText(rsvpText.toUpperCase().slice(0, 42), cx, rsvpY);
-      }
-    }
-
-    ctx.fillStyle = subColor;
-    ctx.globalAlpha = 0.65;
-    ctx.font = `800 20px ${sansFont}`;
-    ctx.fillText(
-      `HOSTED BY ${(hostName || 'YOUR HOST').toUpperCase()}  •  BACKPOCKETMYSTERIES.COM`,
-      cx,
-      H - 64
-    );
-    ctx.globalAlpha = 1;
 
     return await new Promise<Blob | null>((resolve) =>
       canvas.toBlob((blob) => resolve(blob), 'image/png', 1)
@@ -574,7 +1143,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `invite-${partyTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}-${aspect.replace(':', 'x')}.png`;
+      a.download = `invite-${partyTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}-${styleId}.png`;
       a.click();
       URL.revokeObjectURL(url);
     } finally {
@@ -590,11 +1159,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
       if (blob && nav.share) {
         const file = new File([blob], 'party-invitation.png', { type: 'image/png' });
         if (nav.canShare && nav.canShare({ files: [file] })) {
-          await nav.share({
-            title: partyTitle,
-            text: wording.message,
-            files: [file],
-          });
+          await nav.share({ title: partyTitle, text: wording.message, files: [file] });
           return;
         }
         await nav.share({ title: partyTitle, text: wording.message });
@@ -604,7 +1169,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
       setCopiedKey('share');
       setTimeout(() => setCopiedKey(null), 2400);
     } catch {
-      // user cancelled share sheet
+      // cancelled
     } finally {
       setIsExporting(false);
     }
@@ -624,8 +1189,6 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
     }
     const endH = Math.min(23, hh + 3);
     const pad = (n: number) => String(n).padStart(2, '0');
-    const dtStart = `${cleanDate}T${pad(hh)}${pad(mm)}00`;
-    const dtEnd = `${cleanDate}T${pad(endH)}${pad(mm)}00`;
     const desc = [subtitle, dressCode ? `Dress Code: ${dressCode}` : '', foodDrink ? `Food & Drinks: ${foodDrink}` : '', extraNote]
       .filter(Boolean)
       .join('\\n');
@@ -635,8 +1198,8 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
       'VERSION:2.0',
       'PRODID:-//Back Pocket Mysteries//Party Invite Studio//EN',
       'BEGIN:VEVENT',
-      `DTSTART:${dtStart}`,
-      `DTEND:${dtEnd}`,
+      `DTSTART:${cleanDate}T${pad(hh)}${pad(mm)}00`,
+      `DTEND:${cleanDate}T${pad(endH)}${pad(mm)}00`,
       `SUMMARY:${partyTitle}`,
       `LOCATION:${displayLocation}`,
       `DESCRIPTION:${desc}`,
@@ -698,90 +1261,474 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
     else setLeadSent(true);
   };
 
-  // Visual Card Styling Classes per Template
-  const cardTheme = useMemo(() => {
-    switch (styleId) {
-      case 'noir-gold':
-        return {
-          wrap: 'bg-gradient-to-b from-[#26201a] to-[#110f0d] text-[#f8f1e3] font-serif',
-          frame: 'border border-[#d4af37]/65 rounded-xl',
-          kicker: 'text-[#d4af37] font-sans tracking-[0.22em]',
-          title: 'text-[#f8f1e3] font-bold',
-          sub: 'italic text-[#d8ccb8]',
-          box: 'border-y border-[#d4af37]/30 bg-black/20 font-sans',
-          key: 'text-[#d4af37]',
-          rsvp: 'text-[#f5d97b] font-sans tracking-[0.14em]',
-        };
-      case 'festive-velvet':
-        return {
-          wrap: 'bg-gradient-to-b from-[#164834] to-[#0b291d] text-[#fdf8ee] font-serif',
-          frame: 'border-2 border-[#e2bd70]/70 rounded-xl',
-          kicker: 'inline-block px-3 py-1 rounded-full bg-[#991b1b]/90 border border-[#e2bd70] text-[#fdf8ee] font-sans tracking-[0.16em]',
-          title: 'text-[#fff8e7] font-bold',
-          sub: 'italic text-[#d1e7dd]',
-          box: 'rounded-xl bg-black/25 border border-[#e2bd70]/35 font-sans',
-          key: 'text-[#e2bd70]',
-          rsvp: 'text-[#f7d78c] font-sans tracking-[0.12em]',
-        };
-      case 'editorial-ivory':
-        return {
-          wrap: 'bg-gradient-to-b from-[#faf7f0] to-[#f3ede0] text-[#181615] font-serif',
-          frame: 'border border-[#181615]',
-          kicker: 'text-[#57534e] font-sans tracking-[0.26em]',
-          title: 'text-[#181615] font-normal uppercase tracking-tight',
-          sub: 'italic text-[#57534e]',
-          box: 'border-y border-[#181615]/20 font-sans',
-          key: 'text-[#78716c]',
-          rsvp: 'inline-block px-4 py-1.5 border border-[#181615] text-[#181615] font-sans tracking-[0.16em]',
-        };
-      case 'midnight-pink':
-        return {
-          wrap: 'bg-gradient-to-br from-[#1b0b24] to-[#0f0714] text-white border-t-4 border-[#fe04c6]',
-          frame: 'border border-[#fe04c6]/25 rounded-xl',
-          kicker: 'inline-block px-3 py-1 rounded-full bg-[#fe04c6]/20 border border-[#fe04c6] text-[#ff6de0] tracking-[0.16em]',
-          title: 'text-white font-black uppercase tracking-tight',
-          sub: 'text-white/80 font-semibold',
-          box: 'rounded-2xl bg-white/[0.07] border border-[#fe04c6]/35',
-          key: 'text-[#ff6de0]',
-          rsvp: 'inline-block px-4 py-1.5 rounded-full bg-[#fe04c6] text-white tracking-[0.14em]',
-        };
-      case 'case-dossier':
-        return {
-          wrap: 'bg-gradient-to-b from-[#ede3cc] to-[#e1d2b3] text-[#1c1917] font-mono',
-          frame: 'border-2 border-dashed border-[#1c1917]/45',
-          kicker: 'inline-block px-3 py-1 border-2 border-[#b91c1c] text-[#b91c1c] -rotate-2 tracking-[0.16em]',
-          title: 'text-[#1c1917] font-black uppercase',
-          sub: 'text-[#57534e] font-bold',
-          box: 'bg-white/45 border border-[#292524] text-left',
-          key: 'text-[#b91c1c]',
-          rsvp: 'inline-block px-4 py-1.5 bg-[#1c1917] text-[#ede3cc] tracking-[0.12em]',
-        };
-      case 'scandi-cabin':
-        return {
-          wrap: 'bg-gradient-to-b from-[#e8f0f7] to-[#f8fafc] text-[#0f172a]',
-          frame: 'border border-[#94a3b8] rounded-xl',
-          kicker: 'inline-block px-3 py-1 rounded-full bg-[#dbeafe] text-[#1e3a8a] tracking-[0.16em]',
-          title: 'text-[#0f172a] font-black tracking-tight',
-          sub: 'text-[#475569] font-semibold',
-          box: 'rounded-2xl bg-white border border-[#cbd5e1]',
-          key: 'text-[#2563eb]',
-          rsvp: 'text-[#0f172a] tracking-[0.12em]',
-        };
-      default:
-        return {
-          wrap: 'bg-gradient-to-br from-[#0f172a] to-[#1e293b] text-[#f8fafc] border-l-8 border-[#38bdf8]',
-          frame: 'border border-white/10 rounded-xl',
-          kicker: 'text-[#38bdf8] tracking-[0.2em]',
-          title: 'text-white font-black tracking-tight',
-          sub: 'text-[#94a3b8] font-medium',
-          box: 'rounded-xl bg-white/[0.06] border border-[#94a3b8]/25 text-left',
-          key: 'text-[#38bdf8]',
-          rsvp: 'inline-block px-4 py-1.5 rounded-lg bg-[#38bdf8] text-[#0f172a] tracking-[0.12em]',
-        };
-    }
-  }, [styleId]);
-
   const activeWordingText = wording[wordingTab];
+
+  // Render the exact live bespoke graphic invite preview
+  const renderLiveCard = () => {
+    const sizeClasses = `${aspect === '9:16' ? 'max-w-[320px]' : 'max-w-[390px]'} w-full ${ASPECT_DIMS[aspect].cssAspect} relative overflow-hidden shadow-2xl transition-all duration-300`;
+
+    // 1. THERMAL BAR RECEIPT
+    if (styleId === 'bar-receipt') {
+      return (
+        <div
+          className={`${sizeClasses} bg-[#faf8f4] text-[#1c1917] p-6 sm:p-7 flex flex-col justify-between`}
+          style={{
+            fontFamily: '"Space Mono", monospace',
+            clipPath:
+              'polygon(0% 10px, 5% 0%, 10% 10px, 15% 0%, 20% 10px, 25% 0%, 30% 10px, 35% 0%, 40% 10px, 45% 0%, 50% 10px, 55% 0%, 60% 10px, 65% 0%, 70% 10px, 75% 0%, 80% 10px, 85% 0%, 90% 10px, 95% 0%, 100% 10px, 100% calc(100% - 10px), 95% 100%, 90% calc(100% - 10px), 85% 100%, 80% calc(100% - 10px), 75% 100%, 70% calc(100% - 10px), 65% 100%, 60% calc(100% - 10px), 55% 100%, 50% calc(100% - 10px), 45% 100%, 40% calc(100% - 10px), 35% 100%, 30% calc(100% - 10px), 25% 100%, 20% calc(100% - 10px), 15% 100%, 10% calc(100% - 10px), 5% 100%, 0% calc(100% - 10px))',
+          }}
+        >
+          <div className="text-center pt-2">
+            <div className="text-[10px] tracking-[0.2em] uppercase">{kicker || '*** ADMIT ONE ***'}</div>
+            <h2 className="text-xl font-bold tracking-[0.06em] uppercase mt-1 leading-tight">
+              {partyTitle || "GABBY'S DINNER"}
+            </h2>
+            <p className="text-[10px] text-stone-500 mt-1 uppercase">
+              HOST: {hostName || 'HOST'} • EST. 2026
+            </p>
+          </div>
+
+          <div className="my-2">
+            <div className="border-t border-dashed border-stone-800/60 my-3" />
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex justify-between gap-2"><span className="font-bold">01 DATE</span><span className="text-right">{shortDate.short}</span></div>
+              <div className="flex justify-between gap-2"><span className="font-bold">01 DOORS</span><span className="text-right uppercase">{timeText}</span></div>
+              <div className="flex justify-between gap-2"><span className="font-bold">01 VENUE</span><span className="text-right uppercase">{displayLocation}</span></div>
+              {dressCode.trim() && <div className="flex justify-between gap-2"><span className="font-bold">01 DRESS</span><span className="text-right uppercase">{dressCode}</span></div>}
+              {foodDrink.trim() && <div className="flex justify-between gap-2"><span className="font-bold">01 BAR</span><span className="text-right uppercase">{foodDrink}</span></div>}
+            </div>
+            <div className="border-t border-dashed border-stone-800/60 my-3" />
+            <div className="flex justify-between text-xs font-bold">
+              <span>TOTAL DUE</span>
+              <span>YOUR PRESENCE</span>
+            </div>
+            {rsvpText.trim() && (
+              <div className="flex justify-between text-[10px] mt-1">
+                <span>RSVP</span>
+                <span className="uppercase">{rsvpText}</span>
+              </div>
+            )}
+            <div className="border-t border-dashed border-stone-800/60 my-3" />
+          </div>
+
+          <div className="text-center pb-2">
+            <p className="text-[9.5px] font-bold uppercase">
+              {extraNote || 'THANK YOU — NO REFUNDS ON ALIBIS'}
+            </p>
+            <div
+              className="h-9 w-full my-1.5"
+              style={{
+                background:
+                  'repeating-linear-gradient(90deg, #1c1917 0 2px, transparent 2px 5px, #1c1917 5px 6px, transparent 6px 8px, #1c1917 8px 12px, transparent 12px 15px, #1c1917 15px 16px, transparent 16px 20px)',
+              }}
+            />
+            <p className="text-[8.5px] tracking-[0.22em]">*BACKPOCKETMYSTERIES.COM*</p>
+          </div>
+        </div>
+      );
+    }
+
+    // 2. SOHO OXBLOOD SUPPER CLUB
+    if (styleId === 'supper-club') {
+      return (
+        <div
+          className={`${sizeClasses} bg-[#f7f1e5] text-[#5e1120] p-7 flex flex-col justify-between text-center`}
+          style={{ fontFamily: '"Space Grotesk", sans-serif' }}
+        >
+          <div className="absolute inset-3 border border-[#5e1120] pointer-events-none" />
+          <div className="absolute inset-4 border border-[#5e1120]/40 pointer-events-none" />
+
+          <div className="relative z-10 pt-1">
+            <svg width="34" height="42" viewBox="0 0 36 44" fill="none" stroke="#5e1120" strokeWidth="1.35" className="mx-auto mb-1.5">
+              <path d="M5 7h26L18 23 5 7Z" />
+              <line x1="18" y1="23" x2="18" y2="39" />
+              <line x1="11" y1="39" x2="25" y2="39" />
+              <line x1="25" y1="2" x2="16" y2="16" />
+              <circle cx="19" cy="11.5" r="2.6" fill="#5e1120" />
+            </svg>
+            <div className="text-[9px] font-bold tracking-[0.24em] uppercase">{kicker || 'Supper Club Invitation'}</div>
+            <h2
+              className="text-[44px] leading-[0.92] mt-2 italic font-normal"
+              style={{ fontFamily: '"Instrument Serif", Georgia, serif' }}
+            >
+              {partyTitle || 'Christmas Dinner'}
+            </h2>
+            {subtitle.trim() && (
+              <p className="text-xs italic mt-2 opacity-85" style={{ fontFamily: '"Playfair Display", Georgia, serif' }}>
+                {subtitle}
+              </p>
+            )}
+          </div>
+
+          <div className="relative z-10 border-y border-[#5e1120]/30 py-3 my-2 space-y-2 text-left">
+            <div className="flex justify-between items-baseline gap-2">
+              <span className="text-[9px] font-bold tracking-[0.18em] uppercase opacity-70">Date</span>
+              <span className="text-xs font-semibold text-right" style={{ fontFamily: '"Playfair Display", Georgia, serif' }}>{prettyDate}</span>
+            </div>
+            <div className="flex justify-between items-baseline gap-2">
+              <span className="text-[9px] font-bold tracking-[0.18em] uppercase opacity-70">Time</span>
+              <span className="text-xs font-semibold text-right" style={{ fontFamily: '"Playfair Display", Georgia, serif' }}>{timeText}</span>
+            </div>
+            <div className="flex justify-between items-baseline gap-2">
+              <span className="text-[9px] font-bold tracking-[0.18em] uppercase opacity-70">Address</span>
+              <span className="text-xs font-semibold text-right" style={{ fontFamily: '"Playfair Display", Georgia, serif' }}>{displayLocation}</span>
+            </div>
+            {dressCode.trim() && (
+              <div className="flex justify-between items-baseline gap-2">
+                <span className="text-[9px] font-bold tracking-[0.18em] uppercase opacity-70">Attire</span>
+                <span className="text-xs font-semibold text-right" style={{ fontFamily: '"Playfair Display", Georgia, serif' }}>{dressCode}</span>
+              </div>
+            )}
+            {foodDrink.trim() && (
+              <div className="flex justify-between items-baseline gap-2">
+                <span className="text-[9px] font-bold tracking-[0.18em] uppercase opacity-70">Notes</span>
+                <span className="text-xs font-semibold text-right" style={{ fontFamily: '"Playfair Display", Georgia, serif' }}>{foodDrink}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="relative z-10 pb-1">
+            <div className="text-[9px] font-bold tracking-[0.22em] uppercase mb-1">
+              {rsvpText || 'Kindly Reply Soon'}
+            </div>
+            <div className="text-2xl leading-none" style={{ fontFamily: '"Caveat", cursive' }}>
+              Love, {hostName || 'Your Host'}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 3. BUTTER YELLOW & COBALT BISTRO
+    if (styleId === 'butter-bistro') {
+      return (
+        <div
+          className={`${sizeClasses} bg-[#f6e79c] text-[#1638b8] p-7 flex flex-col justify-between text-left`}
+          style={{ fontFamily: '"Space Grotesk", sans-serif' }}
+        >
+          <div className="absolute inset-3 border-2 border-[#1638b8] rounded-[22px] pointer-events-none" />
+
+          <div className="relative z-10 flex justify-between items-center text-[9.5px] font-bold tracking-[0.14em] uppercase">
+            <span>✦ {kicker || "YOU'RE INVITED"}</span>
+            <svg width="32" height="18" viewBox="0 0 34 20" fill="none" stroke="#1638b8" strokeWidth="1.8">
+              <path d="M17 10 C12 2, 3 2, 4 10 C5 17, 13 15, 17 10 Z" />
+              <path d="M17 10 C22 2, 31 2, 30 10 C29 17, 21 15, 17 10 Z" />
+              <path d="M17 11 L13 19 M17 11 L21 19" />
+            </svg>
+            <span>BY {hostName || 'HOST'}</span>
+          </div>
+
+          <div className="relative z-10">
+            <h2
+              className="text-[52px] leading-[0.88] italic font-normal"
+              style={{ fontFamily: '"Instrument Serif", Georgia, serif' }}
+            >
+              {partyTitle || 'Friendsmas at Ours'}
+            </h2>
+            {subtitle.trim() && <p className="text-xs font-bold mt-2.5">{subtitle}</p>}
+          </div>
+
+          <div className="relative z-10 space-y-3">
+            <div
+              className="flex justify-between items-center border-y-2 border-[#1638b8] py-2.5 text-sm font-extrabold uppercase"
+              style={{ fontFamily: '"Syne", sans-serif' }}
+            >
+              <span>{shortDate.short}</span>
+              <span>✦</span>
+              <span>{timeText}</span>
+            </div>
+            <div className="text-xs font-semibold space-y-1 leading-snug">
+              <div><strong>WHERE:</strong> {displayLocation}</div>
+              {dressCode.trim() && <div><strong>WEAR:</strong> {dressCode}</div>}
+              {foodDrink.trim() && <div><strong>BRING:</strong> {foodDrink}</div>}
+            </div>
+          </div>
+
+          <div className="relative z-10 bg-[#1638b8] text-[#f6e79c] py-2.5 px-3 text-center text-[11px] font-bold uppercase tracking-[0.14em]">
+            {rsvpText || 'RSVP SOON'} →
+          </div>
+        </div>
+      );
+    }
+
+    // 4. TABLOID NEWSPAPER FRONT PAGE
+    if (styleId === 'tabloid-front') {
+      return (
+        <div className={`${sizeClasses} bg-[#ece7dc] text-[#141413] p-5 flex flex-col justify-between`}>
+          <div>
+            <div
+              className="flex justify-between text-[8px] font-bold uppercase border-t-[2.5px] border-b border-[#141413] py-1"
+              style={{ fontFamily: '"Space Mono", monospace' }}
+            >
+              <span>VOL. XXVI • SPECIAL EDITION</span>
+              <span>PRICE: 1 BOTTLE</span>
+            </div>
+            <div
+              className="text-center text-2xl font-black uppercase tracking-[0.04em] py-1 border-b-[3px] border-double border-[#141413]"
+              style={{ fontFamily: '"Playfair Display", Georgia, serif' }}
+            >
+              {kicker || 'THE EVENING SCANDAL'}
+            </div>
+            <h2
+              className="text-center text-4xl leading-[0.94] uppercase mt-2 mb-1"
+              style={{ fontFamily: '"Anton", Impact, sans-serif' }}
+            >
+              {partyTitle || "MURDER AT GABBY'S!"}
+            </h2>
+            {subtitle.trim() && (
+              <p
+                className="text-center text-[11px] italic pb-2 border-b border-[#141413]"
+                style={{ fontFamily: '"Playfair Display", Georgia, serif' }}
+              >
+                {subtitle}
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-12 gap-2.5 flex-1 py-2.5 min-h-0">
+            <div className="col-span-6 h-full min-h-[160px] overflow-hidden border border-[#141413]">
+              <img
+                src={photoUrl}
+                alt={partyTitle}
+                className="w-full h-full object-cover grayscale contrast-125"
+              />
+            </div>
+            <div
+              className="col-span-6 border-l border-[#141413] pl-2.5 text-[9.5px] leading-snug flex flex-col justify-between text-left"
+              style={{ fontFamily: '"Space Mono", monospace' }}
+            >
+              <div className="space-y-1.5">
+                <div className="bg-[#c81e1e] text-[#ece7dc] py-1 px-1.5 text-center font-bold text-[9px] tracking-[0.1em]">
+                  ALIBI REQUIRED
+                </div>
+                <div><strong>WHEN:</strong><br />{shortDate.short} · {timeText}</div>
+                <div><strong>SCENE:</strong><br />{displayLocation}</div>
+                {dressCode.trim() && <div><strong>DISGUISE:</strong><br />{dressCode}</div>}
+                {foodDrink.trim() && <div><strong>BAR:</strong><br />{foodDrink}</div>}
+              </div>
+              <div className="border-t border-[#141413] pt-1 font-bold uppercase text-[8.5px]">
+                {rsvpText || 'RSVP BEFORE IT IS TOO LATE.'}
+              </div>
+            </div>
+          </div>
+
+          <div
+            className="border-t-2 border-[#141413] pt-1.5 flex justify-between text-[8.5px] font-bold uppercase"
+            style={{ fontFamily: '"Space Mono", monospace' }}
+          >
+            <span>HOSTED BY {hostName || 'HOST'}</span>
+            <span>BACKPOCKETMYSTERIES.COM</span>
+          </div>
+        </div>
+      );
+    }
+
+    // 5. SWISS BRUTALIST CLUB / NYE FLYER
+    if (styleId === 'swiss-flyer') {
+      return (
+        <div
+          className={`${sizeClasses} bg-[#0b0b0d] text-[#f4f4f5] grid border border-white/70`}
+          style={{ gridTemplateRows: '34px 1.2fr 1fr 54px' }}
+        >
+          <div
+            className="flex justify-between items-center px-3.5 border-b border-white/40 text-[9.5px] tracking-[0.14em] uppercase"
+            style={{ fontFamily: '"Space Mono", monospace' }}
+          >
+            <span>{kicker || '2026 → 2027'}</span>
+            <span>INVITATION</span>
+          </div>
+
+          <div className="p-3.5 border-b border-white/40 flex flex-col justify-between text-left">
+            <div className="flex justify-between items-start gap-2">
+              <h2
+                className="text-4xl font-extrabold uppercase leading-[0.88] tracking-tight"
+                style={{ fontFamily: '"Syne", sans-serif' }}
+              >
+                {partyTitle || 'NYE HOUSE GALA'}
+              </h2>
+              <svg width="36" height="36" viewBox="0 0 42 42" fill="#e2ff3b" className="shrink-0">
+                <path d="M21 0 L24 17 L42 21 L24 25 L21 42 L18 25 L0 21 L18 17 Z" />
+              </svg>
+            </div>
+            {subtitle.trim() && (
+              <p className="text-[10.5px] font-semibold uppercase text-zinc-400 tracking-wider">
+                {subtitle}
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 border-b border-white/40 text-left">
+            <div className="p-3 border-r border-white/40 flex flex-col justify-between">
+              <span className="text-[8.5px] uppercase tracking-[0.16em] text-zinc-400" style={{ fontFamily: '"Space Mono", monospace' }}>
+                DATE / DOORS
+              </span>
+              <div className="text-5xl leading-none text-[#e2ff3b]" style={{ fontFamily: '"Anton", Impact, sans-serif' }}>
+                {shortDate.numeric}
+              </div>
+              <div className="text-xs font-bold uppercase">{timeText}</div>
+            </div>
+            <div className="p-3 flex flex-col justify-between text-xs">
+              <div>
+                <span className="text-[8px] uppercase tracking-[0.16em] text-zinc-400 block" style={{ fontFamily: '"Space Mono", monospace' }}>LOCATION</span>
+                <span className="font-bold leading-tight block">{displayLocation}</span>
+              </div>
+              {dressCode.trim() && (
+                <div>
+                  <span className="text-[8px] uppercase tracking-[0.16em] text-zinc-400 block" style={{ fontFamily: '"Space Mono", monospace' }}>DRESS</span>
+                  <span className="font-bold leading-tight block">{dressCode}</span>
+                </div>
+              )}
+              {foodDrink.trim() && (
+                <div>
+                  <span className="text-[8px] uppercase tracking-[0.16em] text-zinc-400 block" style={{ fontFamily: '"Space Mono", monospace' }}>DRINKS</span>
+                  <span className="font-bold leading-tight block">{foodDrink}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-12" style={{ fontFamily: '"Space Mono", monospace' }}>
+            <div className="col-span-7 bg-[#e2ff3b] text-[#0b0b0d] flex items-center justify-center text-[10px] font-bold uppercase px-2 text-center">
+              {rsvpText || 'RSVP SOON'} ↗
+            </div>
+            <div className="col-span-5 flex items-center justify-center text-[9.5px] uppercase tracking-wider px-2 truncate">
+              HOST: {hostName || 'HOST'}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 6. 35MM DISPOSABLE FILM / A24 POSTER
+    if (styleId === 'film-flash') {
+      return (
+        <div className={`${sizeClasses} bg-[#0d0d0e] text-white p-4 flex flex-col justify-between`}>
+          <div
+            className="flex justify-between text-[8.5px] text-amber-400 tracking-[0.16em] pb-2"
+            style={{ fontFamily: '"Space Mono", monospace' }}
+          >
+            <span>PORTRA 400</span>
+            <span>◀ 26A ▶</span>
+            <span>35MM</span>
+          </div>
+
+          <div className="relative flex-1 overflow-hidden border border-white/20">
+            <img src={photoUrl} alt={partyTitle} className="w-full h-full object-cover contrast-105" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-transparent to-black/85" />
+            <div
+              className="absolute top-2.5 right-3 text-xs font-bold tracking-wider"
+              style={{
+                fontFamily: '"Space Mono", monospace',
+                color: '#ff6a00',
+                textShadow: '0 0 8px rgba(255,106,0,0.85)',
+              }}
+            >
+              {shortDate.led}
+            </div>
+            <div className="absolute left-3.5 right-3.5 bottom-3.5 text-left">
+              <div
+                className="text-[9px] tracking-[0.2em] text-amber-400 uppercase mb-1"
+                style={{ fontFamily: '"Space Mono", monospace' }}
+              >
+                {kicker || `A ${hostName} PRODUCTION`}
+              </div>
+              <h2
+                className="text-4xl leading-[0.94] text-white"
+                style={{ fontFamily: '"Instrument Serif", Georgia, serif' }}
+              >
+                {partyTitle || 'Cocktails & Chaos'}
+              </h2>
+            </div>
+          </div>
+
+          <div
+            className="pt-3 space-y-1.5 text-[9px] tracking-[0.12em] uppercase"
+            style={{ fontFamily: '"Space Mono", monospace' }}
+          >
+            <div className="flex justify-between gap-2 text-white/90">
+              <span>{shortDate.short} · {timeText}</span>
+              <span className="truncate">{displayLocation}</span>
+            </div>
+            <div className="flex justify-between gap-2 text-white/55">
+              <span className="truncate">ATTIRE: {dressCode || 'DRESS TO IMPRESS'}</span>
+              <span className="truncate">{rsvpText || 'RSVP SOON'}</span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // 7. VINTAGE ADMIT-ONE TICKET STUB
+    return (
+      <div
+        className={`${sizeClasses} bg-[#f3ead8] text-[#14422e] p-5 flex flex-col justify-between text-left`}
+        style={{ fontFamily: '"Space Grotesk", sans-serif' }}
+      >
+        <div className="border-2 border-[#14422e] p-4 flex-1 flex flex-col justify-between">
+          <div>
+            <div
+              className="flex justify-between text-[9px] font-bold border-b border-[#14422e] pb-1.5 uppercase"
+              style={{ fontFamily: '"Space Mono", monospace' }}
+            >
+              <span>NO. 001926</span>
+              <span>{kicker || 'VALID FOR ONE GUEST'}</span>
+            </div>
+            <h2
+              className="text-4xl leading-[0.95] uppercase text-[#c43424] mt-3 mb-1"
+              style={{ fontFamily: '"Anton", Impact, sans-serif' }}
+            >
+              {partyTitle || 'BOXING DAY FONDUE'}
+            </h2>
+            <p className="text-[11px] font-bold">
+              Hosted by {hostName}{subtitle ? ` • ${subtitle}` : ''}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 border-y border-[#14422e] my-2 text-xs">
+            <div className="p-2 border-r border-b border-[#14422e]/40">
+              <span className="text-[8px] opacity-70 block uppercase" style={{ fontFamily: '"Space Mono", monospace' }}>DATE</span>
+              <span className="font-extrabold">{shortDate.short}</span>
+            </div>
+            <div className="p-2 border-b border-[#14422e]/40">
+              <span className="text-[8px] opacity-70 block uppercase" style={{ fontFamily: '"Space Mono", monospace' }}>DOORS</span>
+              <span className="font-extrabold">{timeText}</span>
+            </div>
+            <div className="p-2 border-r border-[#14422e]/40">
+              <span className="text-[8px] opacity-70 block uppercase" style={{ fontFamily: '"Space Mono", monospace' }}>VENUE</span>
+              <span className="font-extrabold">{displayLocation}</span>
+            </div>
+            <div className="p-2">
+              <span className="text-[8px] opacity-70 block uppercase" style={{ fontFamily: '"Space Mono", monospace' }}>DRESS</span>
+              <span className="font-extrabold">{dressCode || 'Smart Casual'}</span>
+            </div>
+          </div>
+
+          <p className="text-[9.5px] font-bold text-center uppercase opacity-80">
+            {foodDrink || extraNote || 'FOOD & DRINKS PROVIDED'}
+          </p>
+        </div>
+
+        <div className="border-t-2 border-dashed border-[#14422e] my-3.5 relative">
+          <span className="w-6 h-6 rounded-full bg-slate-100 absolute -left-8 -top-3" />
+          <span className="w-6 h-6 rounded-full bg-slate-100 absolute -right-8 -top-3" />
+        </div>
+
+        <div className="flex justify-between items-center px-1">
+          <div>
+            <div className="text-2xl leading-none" style={{ fontFamily: '"Anton", Impact, sans-serif' }}>
+              ADMIT ONE
+            </div>
+            <div className="text-[9px] font-bold uppercase mt-0.5" style={{ fontFamily: '"Space Mono", monospace' }}>
+              {rsvpText || 'RSVP SOON'}
+            </div>
+          </div>
+          <div className="text-right text-[9px] font-bold text-[#c43424]" style={{ fontFamily: '"Space Mono", monospace' }}>
+            ROW A · SEAT 01<br />★ VIP GUEST ★
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-8">
@@ -819,11 +1766,10 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Top Kicker / Badge</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Top Line / Masthead</label>
                 <input
                   value={kicker}
                   onChange={(e) => setKicker(e.target.value)}
-                  placeholder="You Are Cordially Invited"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold text-slate-900 outline-none focus:border-brand-pink focus:bg-white"
                 />
               </div>
@@ -832,7 +1778,6 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
                 <input
                   value={hostName}
                   onChange={(e) => setHostName(e.target.value)}
-                  placeholder="Gabby & Luke"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold text-slate-900 outline-none focus:border-brand-pink focus:bg-white"
                 />
               </div>
@@ -843,7 +1788,6 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
               <input
                 value={partyTitle}
                 onChange={(e) => setPartyTitle(e.target.value)}
-                placeholder="Christmas Eve Manor Dinner"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-black text-slate-900 outline-none focus:border-brand-pink focus:bg-white"
               />
             </div>
@@ -853,7 +1797,6 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
               <input
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
-                placeholder="Glazed Roast Ham, Mulled Wine & Holiday Chaos"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-brand-pink focus:bg-white"
               />
             </div>
@@ -873,7 +1816,6 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
                 <input
                   value={timeText}
                   onChange={(e) => setTimeText(e.target.value)}
-                  placeholder="7:00 PM till late"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold text-slate-900 outline-none focus:border-brand-pink focus:bg-white"
                 />
               </div>
@@ -885,7 +1827,6 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 disabled={hideAddressUntilRsvp}
-                placeholder="42 Oxford St, Manchester"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-bold text-slate-900 outline-none focus:border-brand-pink focus:bg-white disabled:opacity-50"
               />
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
@@ -895,7 +1836,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
                   onChange={(e) => setHideAddressUntilRsvp(e.target.checked)}
                   className="accent-[#fe04c6]"
                 />
-                <span>Privacy mode: Show &ldquo;Private Address (Shared Upon RSVP)&rdquo;</span>
+                <span>Privacy mode: Show &ldquo;Address Sent on RSVP&rdquo;</span>
               </label>
             </div>
 
@@ -905,7 +1846,6 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
                 <input
                   value={dressCode}
                   onChange={(e) => setDressCode(e.target.value)}
-                  placeholder="Festive Black-Tie"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-brand-pink focus:bg-white"
                 />
               </div>
@@ -914,7 +1854,6 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
                 <input
                   value={rsvpText}
                   onChange={(e) => setRsvpText(e.target.value)}
-                  placeholder='Reply "IN" by 14 Dec'
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-brand-pink focus:bg-white"
                 />
               </div>
@@ -925,23 +1864,53 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
               <input
                 value={foodDrink}
                 onChange={(e) => setFoodDrink(e.target.value)}
-                placeholder="3-Course Dinner Provided • BYOB Fizz"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-brand-pink focus:bg-white"
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">Extra Note (Optional)</label>
-              <input
-                value={extraNote}
-                onChange={(e) => setExtraNote(e.target.value)}
-                placeholder="Dietary notes welcome!"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-brand-pink focus:bg-white"
-              />
-            </div>
+            {/* Photo Picker for Photo-Based Templates (Tabloid & 35mm Film Poster) */}
+            {currentStyleMeta.hasPhoto && (
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-brand-dark">
+                    📸 Photo For {currentStyleMeta.label}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-1 rounded-lg bg-brand-dark hover:bg-brand-pink text-white text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                  >
+                    Upload Your Own Photo
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {CURATED_PHOTOS.map((cp) => (
+                    <button
+                      key={cp.url}
+                      type="button"
+                      onClick={() => setPhotoUrl(cp.url)}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                        photoUrl === cp.url
+                          ? 'bg-brand-pink text-white border-brand-pink'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-brand-pink'
+                      }`}
+                    >
+                      {cp.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Matching Copy-Paste Wording (Text, Email & Reminder) */}
+          {/* Matching Copy-Paste Wording */}
           <div className="bg-white rounded-3xl border-2 border-slate-100 p-6 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -979,9 +1948,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
                   type="button"
                   onClick={() => setWordingTab(tab.id)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-black cursor-pointer transition-all ${
-                    wordingTab === tab.id
-                      ? 'bg-pink-50 text-brand-pink'
-                      : 'text-slate-500 hover:text-brand-dark'
+                    wordingTab === tab.id ? 'bg-pink-50 text-brand-pink' : 'text-slate-500 hover:text-brand-dark'
                   }`}
                 >
                   {tab.label}
@@ -1024,13 +1991,13 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
           </div>
         </div>
 
-        {/* RIGHT 6 COLUMNS (STICKY): Style Picker + Live Invite Preview + Multi-Channel Export */}
+        {/* RIGHT 6 COLUMNS (STICKY): Style Picker + Live Editorial Card + Multi-Channel Export */}
         <div className="lg:col-span-6 lg:sticky lg:top-24 space-y-5">
           {/* Style & Aspect Ratio Picker */}
           <div className="bg-white rounded-3xl border-2 border-slate-100 p-5 shadow-sm space-y-4 print:hidden">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
-                2. Pick Your Visual Style (Live Preview)
+                2. Pick Your Editorial Style (Live Preview)
               </span>
               <div className="flex gap-1 bg-slate-100 p-1 rounded-xl">
                 {(['4:5', '9:16', '1:1'] as AspectFormat[]).map((fmt) => (
@@ -1075,85 +2042,8 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
             </div>
           </div>
 
-          {/* LIVE DESIGNED INVITATION PREVIEW CARD */}
-          <div className="flex justify-center">
-            <div
-              className={`w-full ${
-                aspect === '9:16' ? 'max-w-[330px]' : 'max-w-[410px]'
-              } ${ASPECT_DIMS[aspect].cssAspect} rounded-2xl shadow-2xl relative overflow-hidden p-6 sm:p-7 flex flex-col justify-between text-center transition-all duration-300 ${cardTheme.wrap}`}
-            >
-              <div className={`absolute inset-3 pointer-events-none ${cardTheme.frame}`} />
-
-              {/* Top Section */}
-              <div className="relative z-10 pt-2">
-                {kicker.trim() && (
-                  <div className={`text-[9px] font-black uppercase ${cardTheme.kicker}`}>
-                    {kicker}
-                  </div>
-                )}
-                <h2 className={`text-2xl sm:text-3xl leading-[1.06] mt-3 ${cardTheme.title}`}>
-                  {partyTitle || 'Your Party Title'}
-                </h2>
-                {subtitle.trim() && (
-                  <p className={`text-xs mt-2 leading-snug ${cardTheme.sub}`}>{subtitle}</p>
-                )}
-              </div>
-
-              {/* Middle Details Box */}
-              <div className={`relative z-10 p-3.5 sm:p-4 space-y-2.5 my-2 ${cardTheme.box}`}>
-                <div>
-                  <p className={`text-[9px] font-black uppercase tracking-[0.18em] ${cardTheme.key}`}>
-                    When
-                  </p>
-                  <p className="text-xs sm:text-sm font-bold mt-0.5">
-                    {prettyDate} • {timeText}
-                  </p>
-                </div>
-                <div>
-                  <p className={`text-[9px] font-black uppercase tracking-[0.18em] ${cardTheme.key}`}>
-                    Where
-                  </p>
-                  <p className="text-xs sm:text-sm font-bold mt-0.5">{displayLocation}</p>
-                </div>
-                {dressCode.trim() && (
-                  <div>
-                    <p className={`text-[9px] font-black uppercase tracking-[0.18em] ${cardTheme.key}`}>
-                      Dress Code
-                    </p>
-                    <p className="text-xs sm:text-sm font-bold mt-0.5">{dressCode}</p>
-                  </div>
-                )}
-                {foodDrink.trim() && (
-                  <div>
-                    <p className={`text-[9px] font-black uppercase tracking-[0.18em] ${cardTheme.key}`}>
-                      Food &amp; Drinks
-                    </p>
-                    <p className="text-xs sm:text-sm font-bold mt-0.5">{foodDrink}</p>
-                  </div>
-                )}
-                {extraNote.trim() && aspect !== '1:1' && (
-                  <div>
-                    <p className={`text-[9px] font-black uppercase tracking-[0.18em] ${cardTheme.key}`}>
-                      Note
-                    </p>
-                    <p className="text-xs font-bold mt-0.5">{extraNote}</p>
-                  </div>
-                )}
-              </div>
-
-              {/* Bottom RSVP + Brand Footer */}
-              <div className="relative z-10 pb-1 space-y-2">
-                {rsvpText.trim() && (
-                  <div className={`text-[10px] font-black uppercase ${cardTheme.rsvp}`}>
-                    {rsvpText}
-                  </div>
-                )}
-                <p className="text-[8px] font-black uppercase tracking-[0.2em] opacity-55">
-                  Hosted by {hostName || 'Your Host'} • BackPocketMysteries.com
-                </p>
-              </div>
-            </div>
-          </div>
+          {/* LIVE EDITORIAL CARD STAGE */}
+          <div className="flex justify-center py-2">{renderLiveCard()}</div>
 
           {/* Multi-Channel Export Bar */}
           <div className="bg-brand-dark text-white rounded-3xl p-5 border-2 border-brand-pink/50 space-y-3 shadow-xl print:hidden">

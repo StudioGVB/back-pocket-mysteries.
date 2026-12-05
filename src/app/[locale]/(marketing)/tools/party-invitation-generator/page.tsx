@@ -11,7 +11,7 @@ export async function generateMetadata(props: {
   const title =
     'Free Party Invitation Maker & Visual Card Studio (Dinner, Christmas, NYE & Murder Mystery) | Back Pocket Mysteries';
   const description =
-    'Design gorgeous party invitations in 10 seconds with 7 visual templates (Noir Gold, Festive Velvet, Editorial Ivory, Case Dossier & more). Export as PNG, Print PDF, .ics Calendar Invite, Email, or Text—100% free.';
+    'Design trendy, editorial party invitations in 10 seconds—Thermal Bar Receipt, Soho Oxblood Supper Club, Butter Yellow & Cobalt, Tabloid Front Page, Swiss Club Flyer, 35mm Film Poster & Vintage Ticket. Export PNG, Print PDF, or .ics Calendar free.';
 
   const dynamicOgUrl = `/api/og?${new URLSearchParams({
     title: 'Free Party Invitation',
@@ -113,7 +113,7 @@ export default async function PartyInvitationGeneratorPage(props: {
             <span className="text-brand-pink italic">Invitation Studio</span>
           </h1>
           <p className="text-base sm:text-lg text-slate-600 font-semibold leading-relaxed max-w-3xl">
-            Enter your party details once, flip through 7 designer invitation templates live (from Candlelit Noir &amp; Festive Velvet to Editorial Ivory &amp; Classified Dossier), and export as a high-res PNG, Print PDF, Calendar `.ics` file, or copy-paste text &amp; email—100% free.
+            Enter your party details once, flip through 7 trendy editorial templates live (Thermal Bar Receipt, Soho Oxblood Supper Club, Butter Yellow &amp; Cobalt, Tabloid Front Page, Swiss Club Flyer, 35mm Film Poster &amp; Vintage Ticket), upload your own photo, and export as a high-res PNG, Print PDF, or Calendar `.ics` file—100% free.
           </p>
         </div>
 

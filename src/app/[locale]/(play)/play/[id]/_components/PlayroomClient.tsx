@@ -16,6 +16,7 @@ import {
   inferClueFormat,
   stripCustomerFacingTitle,
 } from '@/utils/clue-format';
+import { extractMentionedCharactersInClue } from '@/utils/clue-speaker-avatar';
 import { ChatClueView } from '@/components/clues/ChatClueView';
 import { ReceiptClueView } from '@/components/clues/ReceiptClueView';
 import { DocumentClueView } from '@/components/clues/DocumentClueView';
@@ -53,6 +54,7 @@ interface Mystery {
   description: string | null;
   image_url: string | null;
   current_round: number | null;
+  spice_level?: string | null;
 }
 
 interface Character {
@@ -1265,6 +1267,13 @@ export function PlayroomClient({
     return allUnlocked.filter(c => !viewedClueIds.includes(c.id)).length;
   }, [clues, unlockedClueRound, viewedClueIds, maxClueRound]);
 
+  // Auto-pause any playing audio voice note when navigating clues, rounds, tabs, or modals
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bpm-audio-pause-all'));
+    }
+  }, [clueSlideIndex, selectedClueRoundFilter, activeTab, selectedClueModalIndex]);
+
   const handlePrevClue = () => {
     setStickyClueId(null);
     if (unlockedCluesForSelectedRound.length <= 1) return;
@@ -1791,6 +1800,50 @@ export function PlayroomClient({
       default:
         return <PropClueView {...viewProps} />;
     }
+  };
+
+  // Spoiler-safe portrait strip showing cast members explicitly named inside this clue's text
+  const renderMentionedCharactersStrip = (clue: Clue) => {
+    const hydratedTitle =
+      stripCustomerFacingTitle(
+        hydrateTextWithCharacters(clue.title || '', characters, 'print')
+      ) || '';
+    const hydratedDesc = hydrateTextWithCharacters(clue.description || '', characters, 'print');
+    const mentioned = extractMentionedCharactersInClue(hydratedTitle, hydratedDesc, characters);
+    if (mentioned.length === 0) return null;
+
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/10">
+        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 mr-0.5 shrink-0">
+          Mentioned:
+        </span>
+        {mentioned.map((person) => (
+          <span
+            key={person.id}
+            className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-0.5 rounded-full bg-slate-950/90 border border-white/10 text-[11px] font-bold text-slate-200"
+          >
+            {person.photoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={person.photoUrl}
+                alt={person.displayName}
+                className="w-5 h-5 rounded-full object-cover object-top border border-white/20 shrink-0"
+              />
+            ) : (
+              <span className="w-5 h-5 rounded-full bg-slate-800 text-slate-300 text-[9px] font-black flex items-center justify-center shrink-0">
+                {person.initials}
+              </span>
+            )}
+            <span className="truncate max-w-[110px]">{person.displayName}</span>
+            {person.roleTitle && (
+              <span className="text-[10px] font-medium text-slate-400 truncate max-w-[110px]">
+                • {person.roleTitle}
+              </span>
+            )}
+          </span>
+        ))}
+      </div>
+    );
   };
 
   const suspectCharacters = useMemo(
@@ -5249,7 +5302,7 @@ export function PlayroomClient({
                   className="bg-slate-900/60 border border-white/15 rounded-3xl p-4 sm:p-5 shadow-xl space-y-3.5 relative select-none touch-pan-y transition-all"
                 >
                   {/* Clean 1-Line Card Top Bar */}
-                  <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                     <div className="flex items-center gap-1.5">
                       <span className="px-2.5 py-0.5 rounded-full bg-brand-pink/20 text-brand-pink border border-brand-pink/30 text-[10px] font-black uppercase tracking-wider">
                         Round {currentSlideClue.round_number || 1} • Clue {safeSlideIndex + 1} of{' '}
@@ -5257,24 +5310,80 @@ export function PlayroomClient({
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setSelectedClueModalIndex(safeSlideIndex)}
-                      className="min-h-[28px] text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
-                    >
-                      🔍 Expand
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (clueTagFilter !== 'all') setStickyClueId(currentSlideClue.id);
+                          setClueTags(prev => ({
+                            ...prev,
+                            [currentSlideClue.id]:
+                              prev[currentSlideClue.id] === 'key' ? undefined : 'key',
+                          }));
+                        }}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                          clueTags[currentSlideClue.id] === 'key'
+                            ? 'bg-amber-400 text-slate-950 font-black'
+                            : 'bg-white/5 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        🔑 Key
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (clueTagFilter !== 'all') setStickyClueId(currentSlideClue.id);
+                          setClueTags(prev => ({
+                            ...prev,
+                            [currentSlideClue.id]:
+                              prev[currentSlideClue.id] === 'red_herring'
+                                ? undefined
+                                : 'red_herring',
+                          }));
+                        }}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                          clueTags[currentSlideClue.id] === 'red_herring'
+                            ? 'bg-rose-500 text-white font-black'
+                            : 'bg-white/5 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        🐟 Decoy
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (clueTagFilter !== 'all') setStickyClueId(currentSlideClue.id);
+                          setClueTags(prev => ({
+                            ...prev,
+                            [currentSlideClue.id]:
+                              prev[currentSlideClue.id] === 'alibi' ? undefined : 'alibi',
+                          }));
+                        }}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                          clueTags[currentSlideClue.id] === 'alibi'
+                            ? 'bg-sky-400 text-slate-950 font-black'
+                            : 'bg-white/5 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        🛡️ Alibi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedClueModalIndex(safeSlideIndex)}
+                        className="min-h-[26px] text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0 ml-0.5"
+                      >
+                        🔍 Expand
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Clue Body */}
-                  <div
-                    onClick={() => setSelectedClueModalIndex(safeSlideIndex)}
-                    className="cursor-pointer"
-                  >
-                    {renderClueFormatView(currentSlideClue, false)}
-                  </div>
+                  {/* Clue Body (no accidental modal popups when reading, scrubbing audio, or selecting text) */}
+                  <div>{renderClueFormatView(currentSlideClue, false)}</div>
 
-                  {/* Subtle Optional 1-Line Personal Note */}
+                  {/* Spoiler-Safe "Mentioned in This Clue" Mini Portrait Strip */}
+                  {renderMentionedCharactersStrip(currentSlideClue)}
+
+                  {/* Subtle Optional 1-Line Personal Note (text-base on mobile prevents iOS Safari auto-zoom) */}
                   <div className="pt-2 border-t border-white/10">
                     <input
                       type="text"
@@ -5286,7 +5395,7 @@ export function PlayroomClient({
                         }))
                       }
                       placeholder="✍️ Personal detective note on this clue (optional)..."
-                      className="w-full min-h-[36px] bg-slate-950/90 border border-white/15 focus:border-brand-pink rounded-xl px-3 py-1 text-xs text-slate-200 placeholder:text-slate-500 outline-none"
+                      className="w-full min-h-[38px] bg-slate-950/90 border border-white/15 focus:border-brand-pink rounded-xl px-3 py-1.5 text-base sm:text-xs text-slate-200 placeholder:text-slate-500 outline-none"
                     />
                   </div>
 
@@ -5303,18 +5412,28 @@ export function PlayroomClient({
                     <div className="flex items-center gap-1.5">
                       {unlockedCluesForSelectedRound.map((c, idx) => {
                         const isUnread = !viewedClueIds.includes(c.id);
+                        const dotTag = clueTags[c.id];
+                        const dotColor =
+                          dotTag === 'key'
+                            ? 'bg-amber-400'
+                            : dotTag === 'red_herring'
+                            ? 'bg-rose-400'
+                            : dotTag === 'alibi'
+                            ? 'bg-sky-400'
+                            : idx === safeSlideIndex
+                            ? 'bg-brand-pink'
+                            : isUnread
+                            ? 'bg-brand-pink/60 ring-2 ring-brand-pink/30 animate-pulse'
+                            : 'bg-white/20 hover:bg-white/40';
                         return (
                           <button
                             key={c.id}
                             type="button"
                             onClick={() => setClueSlideIndex(idx)}
+                            aria-label={`Jump to clue ${idx + 1}`}
                             className={`h-2 rounded-full transition-all cursor-pointer ${
-                              idx === safeSlideIndex
-                                ? 'w-5 bg-brand-pink'
-                                : isUnread
-                                ? 'w-2.5 bg-brand-pink/60 ring-2 ring-brand-pink/30 animate-pulse'
-                                : 'w-2 bg-white/20 hover:bg-white/40'
-                            }`}
+                              idx === safeSlideIndex ? 'w-5' : isUnread ? 'w-2.5' : 'w-2'
+                            } ${dotColor}`}
                           />
                         );
                       })}
@@ -6863,6 +6982,7 @@ export function PlayroomClient({
 
               <div className="p-4 sm:p-5 overflow-y-auto flex-grow space-y-2.5">
                 {renderClueFormatView(modalClue, false)}
+                {renderMentionedCharactersStrip(modalClue)}
                 <input
                   type="text"
                   value={clueNotes[modalClue.id] || ''}
@@ -6872,16 +6992,16 @@ export function PlayroomClient({
                       [modalClue.id]: e.target.value,
                     }))
                   }
-                  placeholder="✍️ Your detective note on this clue (e.g. 'Matches Shelf B lights at 7:52 PM')..."
+                  placeholder="✍️ Your detective note on this clue (e.g. 'Check their alibi for this time')..."
                   className="w-full min-h-[38px] bg-slate-950/90 border border-white/15 focus:border-brand-pink rounded-xl px-3 py-1.5 text-base sm:text-xs text-slate-200 placeholder:text-slate-500 outline-none"
                 />
                 <div className="flex flex-wrap items-center gap-1">
-                  <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 mr-0.5">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 mr-0.5">
                     ⚡ 1-Tap Note:
                   </span>
                   {[
                     '⏱️ Timeline Gap',
-                    '💔 Affair Motive',
+                    mystery.spice_level === 'clean' ? '⚡ Secret Grudge' : '💔 Affair Motive',
                     '💰 Money / Blackmail',
                     '🔪 Murder Weapon',
                     '🤥 Fake Alibi',

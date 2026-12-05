@@ -200,10 +200,12 @@ export function extractMentionedCharactersInClue(
 ): MentionedClueCharacter[] {
   if (!Array.isArray(characters) || characters.length === 0) return [];
 
-  // Strip backend Context: lines just in case
+  // Strip backend Context: lines (standalone or inline) so internal notes can never match
   const cleanDesc = (hydratedDescription || '')
     .split(/\r?\n/)
     .filter((line) => !/^context(?:\s*\/\s*participants)?\s*:/i.test(line.trim()))
+    .map((line) => line.replace(/\bContext(?:\s*\/\s*Participants)?\s*:.*$/i, '').trim())
+    .filter(Boolean)
     .join('\n');
   const searchableText = `${hydratedTitle || ''}\n${cleanDesc}`.trim();
   if (!searchableText) return [];
