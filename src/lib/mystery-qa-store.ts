@@ -1515,7 +1515,7 @@ export async function generateTestPackVisualAssets(
       if (typeof ec.visualCriticScore === 'number' && ec.visualCriticNote) {
         visualCriticResults[ec.clueId] = {
           score: ec.visualCriticScore,
-          passed: Boolean(ec.visualCriticPassed ?? ec.visualCriticScore >= 82),
+          passed: Boolean(ec.visualCriticPassed && ec.visualCriticScore >= 90),
           note: ec.visualCriticNote,
         };
       }
@@ -1851,7 +1851,7 @@ Do NOT inflate scores. If ANY of the 6 points fails, set passed=false and write 
 Respond with valid JSON ONLY:
 {
   "score": <honest integer 0-100>,
-  "passed": <true ONLY if score >= 82 AND castMatch && outfitMatch && settingAndActionMatch && propsMatch && normalcyMatch>,
+  "passed": <true ONLY if score >= 90 AND castMatch && outfitMatch && settingAndActionMatch && propsMatch && normalcyMatch>,
   "castMatch": <boolean>,
   "outfitMatch": <boolean>,
   "settingAndActionMatch": <boolean>,
@@ -1876,7 +1876,7 @@ Respond with valid JSON ONLY:
       const scoreVal = Math.max(0, Math.min(100, Number(vParsed.score ?? 0)));
       const passedVal = Boolean(
         vParsed.passed &&
-          scoreVal >= 82 &&
+          scoreVal >= 90 &&
           vParsed.castMatch !== false &&
           vParsed.outfitMatch !== false &&
           vParsed.settingAndActionMatch !== false &&
@@ -2033,7 +2033,7 @@ export async function executeSingleQaRun(
       ) {
         cachedVisualCritics[ec.clueId] = {
           score: ec.visualCriticScore,
-          passed: Boolean(ec.visualCriticPassed ?? ec.visualCriticScore >= 82),
+          passed: Boolean(ec.visualCriticPassed && ec.visualCriticScore >= 90),
           note: ec.visualCriticNote,
         };
       }
@@ -2347,10 +2347,10 @@ export async function executeSingleQaRun(
       }
     }
 
-    // Check 4: Visual Critic Failure (if side-by-side AI vision flagged a discrepancy)
+    // Check 4: Visual Critic Failure (ANY clue photo that fails the 90+ 6-point audit is a critical blocker)
     if (visualCrit && !visualCrit.passed) {
       issues.push({
-        severity: visualCrit.score < 70 ? 'critical' : 'warning',
+        severity: 'critical',
         code: 'VISUAL_CRITIC_FLAG',
         targetTitle: `R${rNum} • ${hydratedTitle} (Photo)`,
         targetId: clue.id,
@@ -2686,7 +2686,7 @@ export async function executeSingleQaRun(
   const passed =
     aiVerified &&
     r3Correct &&
-    healthScore >= 90 &&
+    healthScore >= 95 &&
     criticalCount === 0 &&
     failedVisualCluesInRun === 0;
 
@@ -2928,11 +2928,11 @@ export function buildPerformanceReviewFromRuns(
   const certificationStatus: QaPerformanceReview['certificationStatus'] =
     allRunsAiVerified &&
     allRunsPassed &&
-    overallReadinessScore >= 90 &&
-    r3KillerSolveRatePct >= 90 &&
+    overallReadinessScore >= 95 &&
+    r3KillerSolveRatePct === 100 &&
     !hasCriticalUnresolved
       ? 'certified'
-      : allRunsAiVerified && overallReadinessScore >= 75 && !hasCriticalUnresolved
+      : allRunsAiVerified && overallReadinessScore >= 85 && !hasCriticalUnresolved
       ? 'needs_tuning'
       : 'blocked';
 
@@ -3669,14 +3669,14 @@ export function buildPerformanceReviewFromRuns(
   const visualsAndAudioPassed =
     (totalPhotoCluesPerPack === 0 || (visualCluesAuditedCount > 0 && failedVisualCluesCount === 0)) &&
     audioIssuesCount === 0 &&
-    visualAssetStability >= 90;
+    visualAssetStability >= 92;
 
   const preLaunchChecklist: QaChecklistItem[] = [
     {
       id: 'box-1-hydration',
       boxNumber: 1,
       title: 'Full-Pack Hydration & Token Integrity',
-      passed: totalTokenLeaksAcrossRuns === 0 && technicalHydration >= 95,
+      passed: totalTokenLeaksAcrossRuns === 0 && technicalHydration >= 98,
       scorePct: technicalHydration,
       metricBadge: `${totalTokenLeaksAcrossRuns} Token Leaks`,
       summary:
@@ -3688,7 +3688,7 @@ export function buildPerformanceReviewFromRuns(
       id: 'box-2-gender-flex',
       boxNumber: 2,
       title: 'Bidirectional Gender-Flex & Pronoun Adaptation',
-      passed: genderAffectedTitles.size === 0 && castFlexibility >= 90,
+      passed: genderAffectedTitles.size === 0 && castFlexibility >= 95,
       scorePct: genderAffectedTitles.size === 0 ? 100 : Math.max(40, 100 - genderAffectedTitles.size * 15),
       metricBadge:
         genderAffectedTitles.size === 0
@@ -3706,8 +3706,8 @@ export function buildPerformanceReviewFromRuns(
       passed:
         allRunsAiVerified &&
         r1KillerSolveRatePct <= 25 &&
-        r3KillerSolveRatePct >= 90 &&
-        pacingAndSolvability >= 90,
+        r3KillerSolveRatePct === 100 &&
+        pacingAndSolvability >= 95,
       scorePct: pacingAndSolvability,
       metricBadge: allRunsAiVerified
         ? `R1: ${r1KillerSolveRatePct}% → R2: ${r2KillerSolveRatePct}% → R3: ${r3KillerSolveRatePct}%`
