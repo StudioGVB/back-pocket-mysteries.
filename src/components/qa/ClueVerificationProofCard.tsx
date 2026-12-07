@@ -314,22 +314,60 @@ export function ClueVerificationProofCard({
         </div>
       )}
 
-      {/* Audio Voice, Gender & Accent Proof Strip */}
+      {/* Audio 8-Point Listen Audit Proof Strip */}
       {audio && (
         <div className={`rounded-xl border p-2.5 space-y-2 ${subCardBg}`}>
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className={`text-[9px] font-black uppercase tracking-widest ${mutedText}`}>
-              🎙️ Audio Voice, Gender &amp; Accent Listen Audit
+              🎙️ 8-Point Audio Script, Voice &amp; Tone Listen Audit
               {(audio.retriedCount || 0) > 0 ? ` • ⚡ Re-Synthesized ${audio.retriedCount}x` : ''}
             </span>
             <div className="flex flex-wrap items-center gap-1">
-              <CheckPill passed={audio.speakerIdentityMatch} warn={audio.unverified} label="Speaker ID" isDark={isDark} />
-              <CheckPill passed={audio.genderMatch} warn={audio.unverified} label="Gender Lock" isDark={isDark} />
-              <CheckPill passed={audio.accentMatch} warn={audio.unverified} label="Accent Lock" isDark={isDark} />
+              <CheckPill
+                passed={audio.scriptFidelityMatch ?? audio.speakerIdentityMatch}
+                warn={audio.unverified}
+                label="Exact Script"
+                isDark={isDark}
+              />
+              <CheckPill
+                passed={audio.noStageDirectionsSpoken ?? audio.speakerIdentityMatch}
+                warn={audio.unverified}
+                label="0 Stage Dir"
+                isDark={isDark}
+              />
+              <CheckPill passed={audio.genderMatch} warn={audio.unverified} label="Gender" isDark={isDark} />
+              <CheckPill passed={audio.ageMatch ?? true} warn={audio.unverified} label="Age" isDark={isDark} />
+              <CheckPill passed={audio.accentMatch} warn={audio.unverified} label="Accent" isDark={isDark} />
+              <CheckPill
+                passed={audio.toneAndEmotionMatch ?? true}
+                warn={audio.unverified}
+                label="Tone/Emotion"
+                isDark={isDark}
+              />
+              <CheckPill
+                passed={audio.pronunciationMatch ?? true}
+                warn={audio.unverified}
+                label="Pronunciation"
+                isDark={isDark}
+              />
               <CheckPill passed={audio.voicesDistinct !== false} warn={audio.unverified} label="Distinct Voices" isDark={isDark} />
               <CheckPill passed={audio.audioClear} warn={audio.unverified} label="MP3 Clarity" isDark={isDark} />
             </div>
           </div>
+
+          {audio.mispronouncedWords && audio.mispronouncedWords.length > 0 && (
+            <p className="text-[10px] font-bold text-rose-500">
+              Mispronounced words: {audio.mispronouncedWords.join(', ')}
+            </p>
+          )}
+
+          {audio.failingIssues && audio.failingIssues.length > 0 && !audio.passed && (
+            <ul className="space-y-0.5 text-[10px] font-bold text-rose-500 list-disc pl-4">
+              {audio.failingIssues.map((issue, idx) => (
+                <li key={idx}>{issue}</li>
+              ))}
+            </ul>
+          )}
 
           {audio.speakersVerified && audio.speakersVerified.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -365,7 +403,7 @@ export function ClueVerificationProofCard({
                         {sp.speaker}
                       </div>
                       <div className={`text-[9px] font-bold ${mutedText}`}>
-                        {sp.gender} • {sp.accent} • {sp.voiceName}
+                        {sp.gender}{sp.age ? ` • ${sp.age}` : ''} • {sp.accent} • {sp.voiceName}
                       </div>
                     </div>
                   </div>

@@ -27,6 +27,11 @@ import {
   resolveStampStatus,
   runDeterministicClueChecks,
 } from '@/utils/clue-verification';
+import {
+  extractCluePromptSpec,
+  hydrateCluePromptSpec,
+} from '@/utils/clue-prompt-spec';
+import { extractAgeFromAvatarUrl } from '@/utils/avatar';
 
 async function loadImageUrlAsBase64(urlOrPath?: string | null): Promise<string> {
   if (!urlOrPath) return '';
@@ -579,31 +584,59 @@ Respond with valid JSON ONLY:
 }
 
 /**
- * 3. AUDIO WIRETAP POST-SYNTHESIS MULTIMODAL LISTEN VERIFIER
- * Feeds the synthesized MP3 buffer + expected speaker manifest into Gemini 2.5 Flash
- * to verify the spoken audio matches the transcript, speaker genders, accents, and clarity.
+ * 3. AUDIO WIRETAP POST-SYNTHESIS 8-POINT MULTIMODAL LISTEN VERIFIER
+ * Feeds the synthesized MP3 buffer + expected script + speaker manifest (gender, age, accent)
+ * + emotional acting brief into Gemini 2.5 Flash to audit EVERY requirement:
+ * 1. Exact Script Fidelity (word-for-word, zero skipped lines or cut-offs)
+ * 2. Zero Spoken Stage Directions (no [brackets], (parens), *asterisks*, {{tokens}}, or "Name:" read aloud)
+ * 3. Gender Match (male vs female per cast friend)
+ * 4. Age Bracket Match (young / middle_aged / old per cast friend)
+ * 5. Accent Lock (en-AU / en-GB / en-US — strictly required to pass!)
+ * 6. Emotional Tone & Acting Delivery (matches scene mood & line emotion cues, not flat newsreader!)
+ * 7. Custom Name & Key Word Pronunciation (returns phoneticSuggestions for self-healing!)
+ * 8. Audio Clarity & Distinct Speaker Voices
  */
 export async function verifyGeneratedAudioMp3WithGemini({
   mp3Buffer,
   expectedTranscript,
   speakersManifest,
+  audioDirection,
 }: {
   mp3Buffer: Buffer;
   expectedTranscript: string;
   speakersManifest: Array<{
     speaker: string;
     gender: string;
+    age?: string;
     accent: string;
     voiceName: string;
   }>;
+  audioDirection?: {
+    shortPrompt?: string;
+    recordingType?: string;
+    overallTone?: string;
+    lineDirections?: Array<{ speaker: string; emotion: string; deliveryNote?: string }>;
+  };
 }): Promise<{
   passed: boolean;
   unverified?: boolean;
   audioClear: boolean;
   speakerIdentityMatch: boolean;
+  scriptFidelityMatch: boolean;
+  noStageDirectionsSpoken: boolean;
   genderMatch: boolean;
+  ageMatch: boolean;
   accentMatch: boolean;
+  toneAndEmotionMatch: boolean;
+  pronunciationMatch: boolean;
+  voicesAudiblyDistinct: boolean;
+  toneTooFlat: boolean;
   failedSpeakers: string[];
+  ageMismatchSpeakers: string[];
+  accentMismatchSpeakers: string[];
+  mispronouncedWords: string[];
+  phoneticSuggestions: Record<string, string>;
+  failingIssues: string[];
   summary: string;
 }> {
   const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
@@ -613,9 +646,21 @@ export async function verifyGeneratedAudioMp3WithGemini({
       unverified: true,
       audioClear: Boolean(mp3Buffer && mp3Buffer.length >= 200),
       speakerIdentityMatch: false,
+      scriptFidelityMatch: false,
+      noStageDirectionsSpoken: false,
       genderMatch: false,
+      ageMatch: false,
       accentMatch: false,
+      toneAndEmotionMatch: false,
+      pronunciationMatch: false,
+      voicesAudiblyDistinct: false,
+      toneTooFlat: false,
       failedSpeakers: [],
+      ageMismatchSpeakers: [],
+      accentMismatchSpeakers: [],
+      mispronouncedWords: [],
+      phoneticSuggestions: {},
+      failingIssues: [!mp3Buffer || mp3Buffer.length < 200 ? 'Empty/corrupted MP3 buffer' : 'Missing API key'],
       summary: !mp3Buffer || mp3Buffer.length < 200
         ? 'Failed: Synthesized MP3 buffer is empty or corrupted.'
         : 'Unverified: Audio listen check skipped (missing API key).',
@@ -630,34 +675,64 @@ export async function verifyGeneratedAudioMp3WithGemini({
     const speakerDesc = speakersManifest
       .map(
         (s, i) =>
-          `Speaker #${i + 1}: "${s.speaker}" (Expected Gender: ${s.gender}, Expected Accent Region: ${s.accent}, Assigned Voice: ${s.voiceName})`
+          `Speaker #${i + 1}: "${s.speaker}" (Expected Gender: ${s.gender}, Expected Age Bracket: ${s.age || 'young/adult'}, Expected Accent Region: ${s.accent}, Assigned Voice: ${s.voiceName})`
       )
       .join('\n');
 
-    const audioAuditPrompt = `You are a strict Audio Clue QA Auditor for Back Pocket Mysteries.
-Listen to the attached MP3 wiretap recording and compare it against the Expected Script and Speaker Manifest below.
+    const directionBlock = audioDirection
+      ? [
+          audioDirection.shortPrompt ? `SCENE BRIEF: ${audioDirection.shortPrompt}` : '',
+          audioDirection.recordingType ? `RECORDING FORMAT: ${audioDirection.recordingType}` : '',
+          audioDirection.overallTone ? `EXPECTED EMOTIONAL TONE: ${audioDirection.overallTone}` : '',
+          audioDirection.lineDirections && audioDirection.lineDirections.length > 0
+            ? `LINE-BY-LINE ACTING EXPECTATIONS:\n${audioDirection.lineDirections
+                .map((ld, idx) => `  Line ${idx + 1} (${ld.speaker}): ${ld.emotion}${ld.deliveryNote ? ` — ${ld.deliveryNote}` : ''}`)
+                .join('\n')}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : '';
+
+    const audioAuditPrompt = `You are a STRICT 8-Point Audio Clue QA Auditor for Back Pocket Mysteries.
+Listen closely to the ENTIRE attached MP3 recording from first second to last second, and compare it rigorously against the Expected Script, Speaker Manifest, and Emotional Acting Brief below.
 
 EXPECTED SPEAKER MANIFEST:
 ${speakerDesc}
 
-EXPECTED DIALOGUE TRANSCRIPT:
+${directionBlock ? `${directionBlock}\n` : ''}EXPECTED DIALOGUE TRANSCRIPT:
 ${expectedTranscript}
 
-Check these 4 rules:
-1. "audioClear": Is the spoken audio clear, intelligible speech without garbled static, weird phonetic spelling artifacts, or cut-off mid-sentence failure?
-2. "speakerIdentityMatch": Does the spoken dialogue match the expected script lines without reading bracketed stage directions out loud or fabricating unrelated words?
-3. "genderMatch": Does each speaker's audible voice gender (male vs. female) match their Expected Gender in the manifest (${speakersManifest.map((s) => `${s.speaker}=${s.gender}`).join(', ')})?
-4. "accentMatch": Is the spoken accent natural and consistent with the expected region (${speakersManifest.map((s) => `${s.speaker}=${s.accent}`).join(', ')})?
+AUDIT ALL 8 MANDATORY CRITERIA (Be strict — do NOT excuse mismatches!):
+1. "scriptFidelityMatch": Does the spoken audio match the EXACT dialogue words in the transcript in order, with ZERO skipped sentences, ZERO fabricated extra words, and ZERO abrupt mid-word cut-offs at the start/end?
+2. "noStageDirectionsSpoken": Confirm the voice actor NEVER reads aloud bracketed/parenthetical/asterisk stage directions (e.g. "[whispers]", "(slams glass)", "*sighs*"), timestamps ("[00:12]"), raw tokens ("{{...}}"), or speaker labels ("Kiri:" / "The Wife:").
+3. "genderMatch": Does every speaker's audible voice gender (male vs female) match their Expected Gender (${speakersManifest.map((s) => `${s.speaker}=${s.gender}`).join(', ')})?
+4. "ageMatch": Does every speaker's audible vocal age reasonably match their Expected Age Bracket (${speakersManifest.map((s) => `${s.speaker}=${s.age || 'young/adult'}`).join(', ')})? (e.g., fail if a "young" 20-something sounds elderly/65+, or an "old" character sounds like a teenager!)
+5. "accentMatch": Does every speaker's spoken accent match their Expected Accent Region (${speakersManifest.map((s) => `${s.speaker}=${s.accent}`).join(', ')})? (e.g., en-AU must sound Australian, en-GB British, en-US American/North American).
+6. "toneAndEmotionMatch": Does the vocal acting, energy, and pacing actually match the dramatic mood of the scene (${audioDirection?.overallTone || 'dramatic murder-mystery dialogue'})? Fail if a furious argument, panicked plea, or hushed secret sounds like a flat, bored newsreader or cheerful ad narrator!
+7. "pronunciationMatch": Are all custom friend names (${speakersManifest.map((s) => s.speaker).join(', ')}) and key clue words pronounced clearly and naturally without robotic gibberish or butchered names? If any word/name is mispronounced, list it in "mispronouncedWords" and provide a simple phonetic spelling fix in "phoneticSuggestions" (e.g. {"Kiri": "Kee-ree"}).
+8. "audioClear" & "voicesAudiblyDistinct": Is the audio clean without static/garbling/metallic glitching? And if there are 2+ speakers, can a listener easily tell their voices apart?
 
-Respond with valid JSON ONLY:
+Respond with VALID JSON ONLY:
 {
   "audioClear": <boolean>,
-  "speakerIdentityMatch": <boolean>,
+  "scriptFidelityMatch": <boolean>,
+  "noStageDirectionsSpoken": <boolean>,
   "genderMatch": <boolean>,
+  "ageMatch": <boolean>,
   "accentMatch": <boolean>,
-  "passed": <true ONLY if audioClear, speakerIdentityMatch, and genderMatch are ALL true>,
-  "failedSpeakers": [<array of speaker names whose voice gender or audio clarity failed, or empty array if passed>],
-  "summary": "<1 concise sentence confirming the spoken lines, speaker gender/accent voice lock, and audio clarity>"
+  "toneAndEmotionMatch": <boolean>,
+  "pronunciationMatch": <boolean>,
+  "voicesAudiblyDistinct": <boolean>,
+  "toneTooFlat": <boolean>,
+  "passed": <true ONLY if ALL 8 criteria above + voicesAudiblyDistinct are true>,
+  "failedSpeakers": [<speaker names that failed gender, age, accent, or voice clarity>],
+  "ageMismatchSpeakers": [<speaker names whose audible age clashed with expected age bracket>],
+  "accentMismatchSpeakers": [<speaker names whose audible accent clashed with expected region>],
+  "mispronouncedWords": [<exact mispronounced names or words, or empty array>],
+  "phoneticSuggestions": { "<originalName>": "<phoneticSpelling>" },
+  "failingIssues": [<concise actionable failure reasons, or empty array if passed>],
+  "summary": "<1 concise sentence summarizing script fidelity, gender/age/accent lock, emotional acting tone, and pronunciation>"
 }`;
 
     const res = await geminiFlash.generateContent({
@@ -677,7 +752,7 @@ Respond with valid JSON ONLY:
       ],
       generationConfig: {
         responseMimeType: 'application/json',
-        maxOutputTokens: 320,
+        maxOutputTokens: 600,
       },
     });
 
@@ -690,25 +765,77 @@ Respond with valid JSON ONLY:
     );
 
     const audioClear = parsed.audioClear !== false;
-    const speakerIdentityMatch = parsed.speakerIdentityMatch !== false;
+    const scriptFidelityMatch = parsed.scriptFidelityMatch !== false;
+    const noStageDirectionsSpoken = parsed.noStageDirectionsSpoken !== false;
     const genderMatch = parsed.genderMatch !== false;
+    const ageMatch = parsed.ageMatch !== false;
     const accentMatch = parsed.accentMatch !== false;
+    const toneAndEmotionMatch = parsed.toneAndEmotionMatch !== false;
+    const pronunciationMatch = parsed.pronunciationMatch !== false;
+    const voicesAudiblyDistinct =
+      speakersManifest.length <= 1 ? true : parsed.voicesAudiblyDistinct !== false;
+    const toneTooFlat = Boolean(parsed.toneTooFlat) || !toneAndEmotionMatch;
+
+    const speakerIdentityMatch = scriptFidelityMatch && noStageDirectionsSpoken;
+
     const passed =
-      Boolean(parsed.passed) && audioClear && speakerIdentityMatch && genderMatch;
+      Boolean(parsed.passed) &&
+      audioClear &&
+      scriptFidelityMatch &&
+      noStageDirectionsSpoken &&
+      genderMatch &&
+      ageMatch &&
+      accentMatch &&
+      toneAndEmotionMatch &&
+      pronunciationMatch &&
+      voicesAudiblyDistinct;
+
     const failedSpeakers = Array.isArray(parsed.failedSpeakers)
-      ? parsed.failedSpeakers.map((s: any) => String(s))
+      ? parsed.failedSpeakers.map((s: any) => String(s).trim()).filter(Boolean)
+      : [];
+    const ageMismatchSpeakers = Array.isArray(parsed.ageMismatchSpeakers)
+      ? parsed.ageMismatchSpeakers.map((s: any) => String(s).trim()).filter(Boolean)
+      : [];
+    const accentMismatchSpeakers = Array.isArray(parsed.accentMismatchSpeakers)
+      ? parsed.accentMismatchSpeakers.map((s: any) => String(s).trim()).filter(Boolean)
+      : [];
+    const mispronouncedWords = Array.isArray(parsed.mispronouncedWords)
+      ? parsed.mispronouncedWords.map((w: any) => String(w).trim()).filter(Boolean)
+      : [];
+    const phoneticSuggestions: Record<string, string> = {};
+    if (parsed.phoneticSuggestions && typeof parsed.phoneticSuggestions === 'object') {
+      for (const [k, v] of Object.entries(parsed.phoneticSuggestions)) {
+        if (k && typeof v === 'string' && v.trim()) {
+          phoneticSuggestions[k.trim()] = v.trim();
+        }
+      }
+    }
+    const failingIssues = Array.isArray(parsed.failingIssues)
+      ? parsed.failingIssues.map((s: any) => String(s).trim()).filter(Boolean)
       : [];
 
     return {
       passed,
       audioClear,
       speakerIdentityMatch,
+      scriptFidelityMatch,
+      noStageDirectionsSpoken,
       genderMatch,
+      ageMatch,
       accentMatch,
+      toneAndEmotionMatch,
+      pronunciationMatch,
+      voicesAudiblyDistinct,
+      toneTooFlat,
       failedSpeakers,
+      ageMismatchSpeakers,
+      accentMismatchSpeakers,
+      mispronouncedWords,
+      phoneticSuggestions,
+      failingIssues,
       summary:
         String(parsed.summary || '').trim() ||
-        `Verified spoken audio clarity, gender, and accent lock across ${speakersManifest.length} speaker(s).`,
+        `Verified 8-point audio QA (exact script, gender/age/accent, emotional tone & pronunciation) across ${speakersManifest.length} speaker(s).`,
     };
   } catch (err) {
     console.warn('[AUDIO MP3 VERIFIER] Audio listen check error (marked unverified):', err);
@@ -717,9 +844,21 @@ Respond with valid JSON ONLY:
       unverified: true,
       audioClear: true,
       speakerIdentityMatch: false,
+      scriptFidelityMatch: false,
+      noStageDirectionsSpoken: false,
       genderMatch: false,
+      ageMatch: false,
       accentMatch: false,
+      toneAndEmotionMatch: false,
+      pronunciationMatch: false,
+      voicesAudiblyDistinct: false,
+      toneTooFlat: false,
       failedSpeakers: [],
+      ageMismatchSpeakers: [],
+      accentMismatchSpeakers: [],
+      mispronouncedWords: [],
+      phoneticSuggestions: {},
+      failingIssues: ['Multimodal audio listen check transient API error'],
       summary: 'Unverified: Multimodal audio listen check failed due to a transient API error — click Re-Verify.',
     };
   }
@@ -741,6 +880,7 @@ export async function verifySingleClueCompleteAction(
   stamp?: ClueVerificationStamp;
   healedDescription?: string;
   regeneratedImageUrl?: string | null;
+  regeneratedAudioUrl?: string | null;
   error?: string;
 }> {
   try {
@@ -844,18 +984,40 @@ export async function verifySingleClueCompleteAction(
     let photoCheck = existingStamp?.photoCheck;
     let audioCheck = existingStamp?.audioCheck;
     let regeneratedImageUrl: string | null | undefined = undefined;
+    let regeneratedAudioUrl: string | null | undefined = undefined;
     let finalDescription = textVerify.finalDescription;
     let descriptionWasUpdated = textVerify.healed;
 
+    // Extract & hydrate Two-Layer CluePromptSpec if authored on this clue
+    const savedPromptSpec = extractCluePromptSpec(clue.internal_notes);
+    const hydratedPromptSpec = savedPromptSpec
+      ? hydrateCluePromptSpec(savedPromptSpec, characters)
+      : null;
+
+    // Build canonical hydrated visual prompt combining Layer 1 + Layer 2 checklist when available
+    const effectiveVisualPrompt = hydratedPromptSpec?.modality === 'photo'
+      ? [
+          hydratedPromptSpec.shortPrompt ? `SHORT BRIEF: ${hydratedPromptSpec.shortPrompt}` : '',
+          hydratedPromptSpec.fullAiPrompt || clue.generation_prompt || '',
+          hydratedPromptSpec.mustHaveProps?.length
+            ? `REQUIRED PROPS: ${hydratedPromptSpec.mustHaveProps.join(', ')}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : hydrateTextWithCharacters(clue.generation_prompt || clue.title || '', characters, 'print');
+
     // 2. If it's a Photo clue with a static_image_url, load the involved characters' actual Profile Photos
-    // and compare side-by-side! If it fails outfit or cast verification, auto-regenerate AND re-verify the retry!
+    // and compare side-by-side! If it fails ANY of the 6 checks, auto-regenerate AND re-verify until it passes!
     if ((fmt === 'cctv' || fmt === 'physical_prop') && clue.static_image_url) {
       const base64Image = await loadImageUrlAsBase64(clue.static_image_url);
 
       if (base64Image) {
         const searchSource =
-          clue.generation_prompt?.trim() ||
-          `${clue.title || ''} ${finalDescription || ''}`;
+          savedPromptSpec?.castRoles?.length
+            ? `${savedPromptSpec.castRoles.join(' ')} ${savedPromptSpec.shortPrompt} ${clue.generation_prompt || ''}`
+            : clue.generation_prompt?.trim() ||
+              `${clue.title || ''} ${finalDescription || ''}`;
         const involvedChars = findInvolvedCharactersInText(
           searchSource,
           characters
@@ -913,7 +1075,7 @@ export async function verifySingleClueCompleteAction(
         const photoAudit = await verifyCluePhotoWithProfileReferences({
           base64Image,
           referenceImages,
-          hydratedPrompt: clue.generation_prompt || clue.title || '',
+          hydratedPrompt: effectiveVisualPrompt,
           clueTitle: clue.title,
           clueDescription: finalDescription,
           explicitlyMentionsDeadBody,
@@ -977,7 +1139,7 @@ export async function verifySingleClueCompleteAction(
               const regenRes = await generateClueImageAction(
                 clueId,
                 mysteryId,
-                clue.generation_prompt || clue.title || '',
+                savedPromptSpec?.fullAiPrompt || clue.generation_prompt || clue.title || '',
                 true,
                 combinedDirective
               );
@@ -990,7 +1152,7 @@ export async function verifySingleClueCompleteAction(
               const postRetryAudit = await verifyCluePhotoWithProfileReferences({
                 base64Image: retriedBase64,
                 referenceImages,
-                hydratedPrompt: clue.generation_prompt || clue.title || '',
+                hydratedPrompt: effectiveVisualPrompt,
                 clueTitle: clue.title,
                 clueDescription: finalDescription,
                 explicitlyMentionsDeadBody,
@@ -1047,24 +1209,31 @@ export async function verifySingleClueCompleteAction(
       }
     }
 
-    // 3. If it's an Audio clue, verify speaker identity, distinct voices, gender, accent, and listen to the MP3
+    // 3. If it's an Audio clue, run the strict 8-point multimodal listen audit (exact script, zero stage directions,
+    // gender, age, accent, emotional tone, custom name pronunciation, clarity & distinct voices) + self-healing auto-regen!
     let audioVoicePairs: Array<{ speaker: string; voiceId: string }> | undefined = undefined;
     if (fmt === 'audio') {
       const region =
         (clue as any).voice_region || inferDefaultVoiceRegion(mystery as any);
-      const parsedLines = parseAudioTranscript(finalDescription, {
+      const hydratedTranscriptForAudio = hydrateTextWithCharacters(
+        finalDescription,
+        characters,
+        'print'
+      );
+      const parsedLines = parseAudioTranscript(hydratedTranscriptForAudio, {
         voiceRegion: region,
         title: clue.title,
         internalNotes: clue.internal_notes,
         characters,
       });
 
-      // Deduplicate speakers while keeping portrait thumbnails & checking for duplicate voice IDs
+      // Deduplicate speakers while keeping portrait thumbnails, age bracket & checking for duplicate voice IDs
       const seenSpeaker = new Map<
         string,
         {
           speaker: string;
           gender: string;
+          age: string;
           accent: string;
           voiceName: string;
           voiceId: string;
@@ -1081,9 +1250,16 @@ export async function verifySingleClueCompleteAction(
             return key === r || key === n || r.includes(key) || key.includes(r.replace(/^the\s+/, ''));
           });
           const pd = (matchedChar?.profile_data || {}) as Record<string, any>;
+          const inferredAge =
+            pd.age ||
+            pd.age_range ||
+            extractAgeFromAvatarUrl(pd.avatar_url || matchedChar?.image_url) ||
+            (l.voiceProfile as any).age ||
+            'young';
           seenSpeaker.set(key, {
             speaker: sp,
             gender: l.voiceProfile.gender,
+            age: String(inferredAge),
             accent: (l.voiceProfile as any).accent || String(region),
             voiceName: l.voiceProfile.name,
             voiceId: l.voiceId,
@@ -1106,12 +1282,22 @@ export async function verifySingleClueCompleteAction(
       const voicesDistinct =
         uniqueSpeakers.length <= 1 || distinctVoiceCount === uniqueSpeakers.length;
 
-      const speakersVerified = uniqueSpeakers.map(({ voiceId: _vid, ...rest }) => rest);
+      let speakersVerified = uniqueSpeakers.map(({ voiceId: _vid, ...rest }) => rest);
+
+      const audioDirectionPayload =
+        hydratedPromptSpec?.modality === 'audio'
+          ? {
+              shortPrompt: hydratedPromptSpec.shortPrompt,
+              recordingType: hydratedPromptSpec.recordingType,
+              overallTone: hydratedPromptSpec.overallTone,
+              lineDirections: hydratedPromptSpec.lineDirections,
+            }
+          : undefined;
 
       let audioSummary =
         speakersVerified.length > 0
           ? `Verified ${speakersVerified.length} speaker(s): ${speakersVerified
-              .map((s) => `${s.speaker} (${s.gender}, ${s.accent} — ${s.voiceName})`)
+              .map((s) => `${s.speaker} (${s.gender}, ${s.age}, ${s.accent} — ${s.voiceName})`)
               .join('; ')}`
           : 'Verified audio transcript and speaker voice profiles.';
 
@@ -1119,43 +1305,68 @@ export async function verifySingleClueCompleteAction(
       let audioUnverified = false;
       let audioClear = Boolean((clue as any).audio_url);
       let speakerIdentityMatch = true;
+      let scriptFidelityMatch = true;
+      let noStageDirectionsSpoken = true;
       let genderMatch = true;
+      let ageMatch = true;
       let accentMatch = true;
+      let toneAndEmotionMatch = true;
+      let pronunciationMatch = true;
+      let mispronouncedWords: string[] = [];
+      let failingIssues: string[] = [];
+      let audioRetriedCount = existingStamp?.audioCheck?.retriedCount || 0;
 
-      // If a local or remote MP3 exists, also run the multimodal audio listener
+      const loadAudioBufferFromUrl = async (urlStr: string): Promise<Buffer | null> => {
+        if (!urlStr) return null;
+        if (urlStr.startsWith('/')) {
+          const cleanRel = urlStr.split('?')[0];
+          const diskPath = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', cleanRel);
+          if (fs.existsSync(diskPath)) {
+            return fs.readFileSync(diskPath);
+          }
+        } else if (urlStr.startsWith('http')) {
+          const r = await fetch(urlStr);
+          if (r.ok) {
+            return Buffer.from(await r.arrayBuffer());
+          }
+        }
+        return null;
+      };
+
       const audioUrl = String((clue as any).audio_url || '').trim();
+      let initialFailedNeedRegen = !audioUrl;
+
       if (audioUrl) {
         try {
-          let mp3Buf: Buffer | null = null;
-          if (audioUrl.startsWith('/')) {
-            const cleanRel = audioUrl.split('?')[0];
-            const diskPath = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', cleanRel);
-            if (fs.existsSync(diskPath)) {
-              mp3Buf = fs.readFileSync(diskPath);
-            }
-          } else if (audioUrl.startsWith('http')) {
-            const r = await fetch(audioUrl);
-            if (r.ok) {
-              mp3Buf = Buffer.from(await r.arrayBuffer());
-            }
-          }
+          const mp3Buf = await loadAudioBufferFromUrl(audioUrl);
           if (mp3Buf && mp3Buf.length > 200) {
             const listenAudit = await verifyGeneratedAudioMp3WithGemini({
               mp3Buffer: mp3Buf,
-              expectedTranscript: finalDescription,
+              expectedTranscript: hydratedTranscriptForAudio,
               speakersManifest: speakersVerified,
+              audioDirection: audioDirectionPayload,
             });
-            audioPassed = listenAudit.passed && voicesDistinct;
+            audioPassed =
+              listenAudit.passed && voicesDistinct && listenAudit.voicesAudiblyDistinct;
             audioUnverified = Boolean(listenAudit.unverified);
             audioClear = listenAudit.audioClear;
             speakerIdentityMatch = listenAudit.speakerIdentityMatch;
+            scriptFidelityMatch = listenAudit.scriptFidelityMatch;
+            noStageDirectionsSpoken = listenAudit.noStageDirectionsSpoken;
             genderMatch = listenAudit.genderMatch;
+            ageMatch = listenAudit.ageMatch;
             accentMatch = listenAudit.accentMatch;
+            toneAndEmotionMatch = listenAudit.toneAndEmotionMatch;
+            pronunciationMatch = listenAudit.pronunciationMatch;
+            mispronouncedWords = listenAudit.mispronouncedWords;
+            failingIssues = listenAudit.failingIssues;
             audioSummary = listenAudit.summary;
+            initialFailedNeedRegen = !audioPassed && !audioUnverified;
           } else {
             audioPassed = false;
-            audioUnverified = true;
-            audioSummary = 'Unverified: Audio MP3 file could not be loaded for listening check.';
+            audioUnverified = false;
+            initialFailedNeedRegen = true;
+            audioSummary = 'Audio MP3 file missing on disk — auto-synthesizing fresh voice recording.';
           }
         } catch {
           audioPassed = false;
@@ -1164,7 +1375,7 @@ export async function verifySingleClueCompleteAction(
         }
       } else {
         audioPassed = false;
-        audioSummary = 'Missing MP3: Synthesize Voice Wiretap before verification can pass.';
+        audioSummary = 'Missing MP3 — auto-synthesizing voice wiretap.';
       }
 
       auditTrail.push({
@@ -1175,15 +1386,76 @@ export async function verifySingleClueCompleteAction(
         timestamp: new Date().toISOString(),
       });
 
+      // SELF-HEALING AUDIO REGENERATION LOOP:
+      // If the MP3 is missing OR failed ANY of the 8 checks (exact script, spoken stage directions,
+      // gender, age, accent, tone/emotion, custom name pronunciation, or clarity), trigger
+      // generateAudioClueAction (which itself runs targeted voice/tone/phonetic self-healing retries)!
+      if (initialFailedNeedRegen && process.env.ELEVENLABS_API_KEY) {
+        try {
+          const { generateAudioClueAction } = await import('@/app/actions/audio-generator');
+          const regenAudioRes = await generateAudioClueAction({
+            clueId,
+            mysteryId,
+            transcript: finalDescription,
+            voiceRegion: region as any,
+            title: clue.title,
+          });
+          if (regenAudioRes?.success && regenAudioRes.audioUrl) {
+            regeneratedAudioUrl = regenAudioRes.audioUrl;
+            const healedAudioCheck = regenAudioRes.verificationStamp?.audioCheck;
+            if (healedAudioCheck) {
+              audioPassed = healedAudioCheck.passed;
+              audioUnverified = Boolean(healedAudioCheck.unverified);
+              audioClear = healedAudioCheck.audioClear;
+              speakerIdentityMatch = healedAudioCheck.speakerIdentityMatch;
+              scriptFidelityMatch = healedAudioCheck.scriptFidelityMatch ?? healedAudioCheck.speakerIdentityMatch;
+              noStageDirectionsSpoken = healedAudioCheck.noStageDirectionsSpoken ?? true;
+              genderMatch = healedAudioCheck.genderMatch;
+              ageMatch = healedAudioCheck.ageMatch ?? true;
+              accentMatch = healedAudioCheck.accentMatch;
+              toneAndEmotionMatch = healedAudioCheck.toneAndEmotionMatch ?? true;
+              pronunciationMatch = healedAudioCheck.pronunciationMatch ?? true;
+              mispronouncedWords = healedAudioCheck.mispronouncedWords || [];
+              failingIssues = healedAudioCheck.failingIssues || [];
+              speakersVerified = healedAudioCheck.speakersVerified.map((s) => ({
+                ...s,
+                age: s.age || 'young',
+              }));
+              audioSummary = healedAudioCheck.summary;
+              audioRetriedCount = (audioRetriedCount || 0) + Math.max(1, healedAudioCheck.retriedCount || 1);
+            }
+            auditTrail.push({
+              attempt: 2,
+              stage: 'audio',
+              passed: audioPassed,
+              healed: audioPassed,
+              note: audioPassed
+                ? `Auto-regenerated & PASSED 8-point audio audit: ${audioSummary}`
+                : `Auto-regenerated audio still flagged: ${audioSummary}`,
+              timestamp: new Date().toISOString(),
+            });
+          }
+        } catch (audioRegenErr) {
+          console.warn('[verifySingleClueCompleteAction] Audio auto-heal regeneration warning:', audioRegenErr);
+        }
+      }
+
       audioCheck = {
         passed: audioPassed,
         unverified: audioUnverified,
         speakerIdentityMatch,
+        scriptFidelityMatch,
+        noStageDirectionsSpoken,
         genderMatch,
+        ageMatch,
         accentMatch,
+        toneAndEmotionMatch,
+        pronunciationMatch,
         voicesDistinct,
         audioClear,
-        retriedCount: existingStamp?.audioCheck?.retriedCount || 0,
+        mispronouncedWords,
+        failingIssues,
+        retriedCount: audioRetriedCount,
         speakersVerified,
         summary: audioSummary,
       };
@@ -1195,6 +1467,7 @@ export async function verifySingleClueCompleteAction(
         ...clue,
         description: finalDescription,
         ...(regeneratedImageUrl ? { static_image_url: regeneratedImageUrl } : {}),
+        ...(regeneratedAudioUrl ? { audio_url: regeneratedAudioUrl } : {}),
       },
       characters,
       plotBeats: beats,
@@ -1236,6 +1509,7 @@ export async function verifySingleClueCompleteAction(
       .update({
         ...(descriptionWasUpdated ? { description: finalDescription } : {}),
         ...(regeneratedImageUrl ? { static_image_url: regeneratedImageUrl } : {}),
+        ...(regeneratedAudioUrl ? { audio_url: regeneratedAudioUrl } : {}),
         internal_notes: updatedInternalNotes,
         updated_at: new Date().toISOString(),
       })
@@ -1252,6 +1526,7 @@ export async function verifySingleClueCompleteAction(
                 ...(regeneratedImageUrl
                   ? { static_image_url: regeneratedImageUrl }
                   : {}),
+                ...(regeneratedAudioUrl ? { audio_url: regeneratedAudioUrl } : {}),
                 internal_notes: updatedInternalNotes,
               }
             : c
@@ -1264,6 +1539,7 @@ export async function verifySingleClueCompleteAction(
       stamp,
       healedDescription: descriptionWasUpdated ? finalDescription : undefined,
       regeneratedImageUrl,
+      regeneratedAudioUrl,
     };
   } catch (err: any) {
     return {

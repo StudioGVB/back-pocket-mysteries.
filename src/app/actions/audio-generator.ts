@@ -8,7 +8,8 @@ import { updateClue } from '@/services/mysteries';
 import { logAiUsage } from '@/utils/ai-logger';
 import {
   synthesizeSpeechLine,
-  concatenateMp3Buffers,
+  concatenateMp3BuffersWithGaps,
+  extractEmotionCueAndCleanSpokenText,
   DEFAULT_ELEVENLABS_MODEL,
   ElevenLabsModelId,
 } from '@/lib/elevenlabs';
@@ -35,7 +36,15 @@ import {
   resolveStampStatus,
   runDeterministicClueChecks,
 } from '@/utils/clue-verification';
-import { getCharacterDisplayName, getCharacterRoleTitle } from '@/utils/hydration';
+import {
+  extractCluePromptSpec,
+  hydrateCluePromptSpec,
+} from '@/utils/clue-prompt-spec';
+import {
+  getCharacterDisplayName,
+  getCharacterRoleTitle,
+  hydrateTextWithCharacters,
+} from '@/utils/hydration';
 import {
   verifyAndHealClueText,
   verifyGeneratedAudioMp3WithGemini,
@@ -283,8 +292,21 @@ export async function generateAudioClueAction({
     });
     const activeTranscript = textVerification.finalDescription || transcript;
 
+    // Hydrate transcript for voice synthesis so {{Role}} tokens become real cast friend names (never read raw tokens!)
+    const hydratedAudioTranscript = hydrateTextWithCharacters(
+      activeTranscript,
+      characters,
+      'print'
+    );
+
+    // Extract & hydrate Two-Layer CluePromptSpec (for line-by-line emotion & pacing directions!)
+    const savedPromptSpec = extractCluePromptSpec(resolvedInternalNotes);
+    const hydratedPromptSpec = savedPromptSpec
+      ? hydrateCluePromptSpec(savedPromptSpec, characters)
+      : null;
+
     // 1. Parse transcript into ordered speaker lines & resolve distinct voice IDs per speaker
-    const parsedLines = parseAudioTranscript(activeTranscript, {
+    const parsedLines = parseAudioTranscript(hydratedAudioTranscript, {
       voiceRegion: resolvedRegion,
       title: resolvedTitle,
       internalNotes: resolvedInternalNotes,
@@ -299,37 +321,133 @@ export async function generateAudioClueAction({
       };
     }
 
-    // MULTI-SPEAKER VOICE CONTRAST LOCK:
-    // Ensure NO two distinct characters in the same recording share the exact same ElevenLabs voiceId
+    // Helper: normalize age bracket to 'young' | 'middle_aged' | 'old'
+    const normalizeAgeBracket = (rawAge?: any): 'young' | 'middle_aged' | 'old' => {
+      const s = String(rawAge || '').toLowerCase().trim();
+      if (/\b(old|elder|senior|retir|6[0-9]|7[0-9]|8[0-9])\b/.test(s)) return 'old';
+      if (/\b(middle|mid|4[0-9]|5[0-9]|mature)\b/.test(s)) return 'middle_aged';
+      return 'young';
+    };
+
     const allVoiceProfiles = Object.values(VOICE_PROFILES);
+
+    // CROSS-CLUE MYSTERY-WIDE VOICE CONSISTENCY LOCK:
+    // Deterministically assign EVERY character in this mystery a stable, unique ElevenLabs voice profile
+    // matching their exact gender + age bracket + accent so the same friend keeps the EXACT SAME voice
+    // across Round 1, Round 2, and Round 3 audio clues, while co-speakers remain audibly distinct!
+    const mysteryCharacterVoiceMap = new Map<
+      string,
+      { profile: (typeof allVoiceProfiles)[number]; ageBracket: 'young' | 'middle_aged' | 'old' }
+    >();
+    const mysteryClaimedVoiceIds = new Set<string>();
+
+    const pickBestVoiceProfile = (
+      targetGender: string,
+      targetAge: 'young' | 'middle_aged' | 'old',
+      targetAccent: string,
+      excludeIds: Set<string>,
+      preferredId?: string
+    ): (typeof allVoiceProfiles)[number] => {
+      const g = targetGender === 'male' ? 'male' : 'female';
+      if (preferredId && !excludeIds.has(preferredId)) {
+        const pref = VOICE_PROFILES[preferredId];
+        if (
+          pref &&
+          pref.gender === g &&
+          pref.accent === targetAccent &&
+          normalizeAgeBracket((pref as any).age) === targetAge
+        ) {
+          return pref;
+        }
+      }
+      return (
+        allVoiceProfiles.find(
+          (vp) =>
+            !excludeIds.has(vp.id) &&
+            vp.gender === g &&
+            vp.accent === targetAccent &&
+            normalizeAgeBracket((vp as any).age) === targetAge
+        ) ||
+        allVoiceProfiles.find(
+          (vp) =>
+            !excludeIds.has(vp.id) &&
+            vp.gender === g &&
+            vp.accent === targetAccent
+        ) ||
+        allVoiceProfiles.find(
+          (vp) =>
+            !excludeIds.has(vp.id) &&
+            vp.gender === g &&
+            normalizeAgeBracket((vp as any).age) === targetAge
+        ) ||
+        allVoiceProfiles.find((vp) => !excludeIds.has(vp.id) && vp.gender === g) ||
+        allVoiceProfiles[0]
+      );
+    };
+
+    for (const c of characters) {
+      const pd = (c.profile_data || {}) as Record<string, any>;
+      const charGender =
+        String(pd.selected_gender || pd.gender || c.gender || 'female').toLowerCase().includes('male') &&
+        !String(pd.selected_gender || pd.gender || c.gender || 'female').toLowerCase().includes('female')
+          ? 'male'
+          : 'female';
+      const charAge = normalizeAgeBracket(
+        pd.age || pd.age_range || extractAgeFromAvatarUrl(pd.avatar_url || c.image_url)
+      );
+      const charAccent =
+        pd.accent ||
+        extractAccentFromAvatarUrl(pd.avatar_url || c.image_url) ||
+        resolvedRegion;
+      const chosen = pickBestVoiceProfile(
+        charGender,
+        charAge,
+        String(charAccent),
+        mysteryClaimedVoiceIds,
+        pd.locked_voice_id
+      );
+      mysteryClaimedVoiceIds.add(chosen.id);
+      const roleKey = getCharacterRoleTitle(c).toLowerCase().trim();
+      const nameKey = getCharacterDisplayName(c).toLowerCase().trim();
+      const firstKey = nameKey.split(/\s+/)[0];
+      const entry = { profile: chosen, ageBracket: charAge };
+      if (roleKey) mysteryCharacterVoiceMap.set(roleKey, entry);
+      if (roleKey.startsWith('the ')) mysteryCharacterVoiceMap.set(roleKey.slice(4), entry);
+      if (nameKey) mysteryCharacterVoiceMap.set(nameKey, entry);
+      if (firstKey) mysteryCharacterVoiceMap.set(firstKey, entry);
+    }
+
+    // Bind each speaker in this clue to their mystery-wide locked voice (or a unique age/gender/accent profile)
     const speakerToVoiceProfile = new Map<string, (typeof allVoiceProfiles)[number]>();
-    const claimedVoiceIds = new Set<string>();
+    const speakerToAgeBracket = new Map<string, 'young' | 'middle_aged' | 'old'>();
+    const speakerTriedVoiceIds = new Map<string, Set<string>>();
+    const clueClaimedVoiceIds = new Set<string>();
 
     for (const line of parsedLines) {
       const speakerLabel = line.speaker || line.displaySpeaker || line.rawSpeaker || 'Speaker';
       const key = speakerLabel.trim().toLowerCase();
 
       if (!speakerToVoiceProfile.has(key)) {
-        let chosen = line.voiceProfile;
-        if (claimedVoiceIds.has(chosen.id)) {
-          const targetGender = chosen.gender;
-          const targetAccent = (chosen as any).accent || resolvedRegion;
-          const contrasting =
-            allVoiceProfiles.find(
-              (vp) =>
-                !claimedVoiceIds.has(vp.id) &&
-                vp.gender === targetGender &&
-                vp.accent === targetAccent
-            ) ||
-            allVoiceProfiles.find(
-              (vp) => !claimedVoiceIds.has(vp.id) && vp.gender === targetGender
-            );
-          if (contrasting) {
-            chosen = contrasting;
-          }
+        const mysteryLock =
+          mysteryCharacterVoiceMap.get(key) ||
+          mysteryCharacterVoiceMap.get(key.replace(/^the\s+/, '')) ||
+          mysteryCharacterVoiceMap.get(key.split(/\s+/)[0]);
+
+        let chosen = mysteryLock ? mysteryLock.profile : line.voiceProfile;
+        const targetAge = mysteryLock
+          ? mysteryLock.ageBracket
+          : normalizeAgeBracket((line.voiceProfile as any).age);
+        const targetGender = chosen.gender;
+        const targetAccent = (chosen as any).accent || resolvedRegion;
+
+        if (clueClaimedVoiceIds.has(chosen.id)) {
+          chosen = pickBestVoiceProfile(targetGender, targetAge, targetAccent, clueClaimedVoiceIds);
         }
-        claimedVoiceIds.add(chosen.id);
+
+        clueClaimedVoiceIds.add(chosen.id);
         speakerToVoiceProfile.set(key, chosen);
+        speakerToAgeBracket.set(key, targetAge);
+        speakerTriedVoiceIds.set(key, new Set([chosen.id]));
       }
 
       const lockedProfile = speakerToVoiceProfile.get(key)!;
@@ -337,47 +455,63 @@ export async function generateAudioClueAction({
       line.voiceId = lockedProfile.id;
     }
 
-    // Collect distinct speakers and verify their gender, accent & portrait thumbnails against the cast roster
-    const speakerMap = new Map<string, { speaker: string; voiceName: string; tone: string }>();
-    const speakersVerified: Array<{
-      speaker: string;
-      gender: string;
-      accent: string;
-      voiceName: string;
-      portraitUrl?: string | null;
-    }> = [];
-    const audioVoicePairs: Array<{ speaker: string; voiceId: string }> = [];
+    const buildSpeakersManifest = () => {
+      const sMap = new Map<string, { speaker: string; voiceName: string; tone: string }>();
+      const sVerified: Array<{
+        speaker: string;
+        gender: string;
+        age: string;
+        accent: string;
+        voiceName: string;
+        portraitUrl?: string | null;
+      }> = [];
+      const voicePairs: Array<{ speaker: string; voiceId: string }> = [];
 
-    for (const line of parsedLines) {
-      const speakerLabel = line.speaker || line.displaySpeaker || line.rawSpeaker || 'Speaker';
-      const key = speakerLabel.trim().toLowerCase();
-      if (!speakerMap.has(key)) {
-        const matchedChar = characters.find((c: any) => {
-          const r = getCharacterRoleTitle(c).toLowerCase();
-          const n = getCharacterDisplayName(c).toLowerCase();
-          return key === r || key === n || r.includes(key) || key.includes(r.replace(/^the\s+/, ''));
-        });
-        const pd = (matchedChar?.profile_data || {}) as Record<string, any>;
-        speakerMap.set(key, {
-          speaker: speakerLabel,
-          voiceName: line.voiceProfile.name,
-          tone: line.voiceProfile.tone,
-        });
-        speakersVerified.push({
-          speaker: speakerLabel,
-          gender: line.voiceProfile.gender,
-          accent: (line.voiceProfile as any).accent || resolvedRegion,
-          voiceName: line.voiceProfile.name,
-          portraitUrl:
-            pd.standard_character_photo_url ||
-            pd.outfit_image_url ||
-            matchedChar?.image_url ||
-            pd.avatar_url ||
-            null,
-        });
-        audioVoicePairs.push({ speaker: speakerLabel, voiceId: line.voiceId });
+      for (const line of parsedLines) {
+        const speakerLabel = line.speaker || line.displaySpeaker || line.rawSpeaker || 'Speaker';
+        const key = speakerLabel.trim().toLowerCase();
+        if (!sMap.has(key)) {
+          const vp = speakerToVoiceProfile.get(key) || line.voiceProfile;
+          const ageBracket = speakerToAgeBracket.get(key) || normalizeAgeBracket((vp as any).age);
+          const matchedChar = characters.find((c: any) => {
+            const r = getCharacterRoleTitle(c).toLowerCase();
+            const n = getCharacterDisplayName(c).toLowerCase();
+            return key === r || key === n || r.includes(key) || key.includes(r.replace(/^the\s+/, ''));
+          });
+          const pd = (matchedChar?.profile_data || {}) as Record<string, any>;
+          sMap.set(key, {
+            speaker: speakerLabel,
+            voiceName: vp.name,
+            tone: vp.tone,
+          });
+          sVerified.push({
+            speaker: speakerLabel,
+            gender: vp.gender,
+            age: ageBracket,
+            accent: (vp as any).accent || resolvedRegion,
+            voiceName: vp.name,
+            portraitUrl:
+              pd.standard_character_photo_url ||
+              pd.outfit_image_url ||
+              matchedChar?.image_url ||
+              pd.avatar_url ||
+              null,
+          });
+          voicePairs.push({ speaker: speakerLabel, voiceId: vp.id });
+        }
       }
-    }
+      return { sMap, sVerified, voicePairs };
+    };
+
+    const audioDirectionPayload =
+      hydratedPromptSpec?.modality === 'audio'
+        ? {
+            shortPrompt: hydratedPromptSpec.shortPrompt,
+            recordingType: hydratedPromptSpec.recordingType,
+            overallTone: hydratedPromptSpec.overallTone,
+            lineDirections: hydratedPromptSpec.lineDirections,
+          }
+        : undefined;
 
     const auditTrail: AuditTrailEntry[] = [
       {
@@ -392,29 +526,73 @@ export async function generateAudioClueAction({
       },
     ];
 
-    // 2. Sequential line generation via ElevenLabs TTS (with emotional acting guidance & conversational context)
-    const lineBuffers: ArrayBuffer[] = [];
     let totalCharactersSynthesized = 0;
 
-    for (let i = 0; i < parsedLines.length; i++) {
-      const line = parsedLines[i];
-      const textToSynthesize = line.spokenDialogue || line.dialogue;
-      const prevLine = i > 0 ? parsedLines[i - 1]?.dialogue : undefined;
-      const nextLine = i < parsedLines.length - 1 ? parsedLines[i + 1]?.dialogue : undefined;
+    // Helper: synthesize all lines sequentially with emotion cues, phonetic overrides & dynamic inter-line pacing
+    const renderFullAudioTake = async (opts: {
+      activeModelId: ElevenLabsModelId;
+      phoneticOverrides: Record<string, string>;
+      expressiveBoost: boolean;
+    }): Promise<Buffer> => {
+      const segments: Array<{ buffer: ArrayBuffer; gapAfterMs: number }> = [];
 
-      totalCharactersSynthesized += textToSynthesize.length;
-      const lineAudio = await synthesizeSpeechLine({
-        voiceId: line.voiceId,
-        text: textToSynthesize,
-        modelId,
-        previousText: prevLine,
-        nextText: nextLine,
-      });
-      lineBuffers.push(lineAudio);
-    }
+      for (let i = 0; i < parsedLines.length; i++) {
+        const line = parsedLines[i];
+        const speakerLabel = line.speaker || line.displaySpeaker || line.rawSpeaker || 'Speaker';
+        const key = speakerLabel.trim().toLowerCase();
+        const activeVoice = speakerToVoiceProfile.get(key) || line.voiceProfile;
+        const textToSynthesize = line.spokenDialogue || line.dialogue;
+        const prevLine = i > 0 ? parsedLines[i - 1]?.dialogue : undefined;
+        const nextLine = i < parsedLines.length - 1 ? parsedLines[i + 1]?.dialogue : undefined;
 
-    // 3. Concatenate MP3 byte buffers sequentially with a 350ms silent gap between speaker turns
-    let mergedMp3Buffer = concatenateMp3Buffers(lineBuffers, 350);
+        const dirForLine = audioDirectionPayload?.lineDirections?.[i];
+        const combinedEmotionHint = [
+          dirForLine?.emotion,
+          dirForLine?.deliveryNote,
+          audioDirectionPayload?.overallTone,
+        ]
+          .filter(Boolean)
+          .join(', ');
+
+        const extracted = extractEmotionCueAndCleanSpokenText(textToSynthesize, {
+          emotionHint: combinedEmotionHint,
+          phoneticOverrides: opts.phoneticOverrides,
+        });
+
+        totalCharactersSynthesized += extracted.cleanSpokenText.length;
+
+        const lineAudio = await synthesizeSpeechLine({
+          voiceId: activeVoice.id,
+          text: textToSynthesize,
+          modelId: opts.activeModelId,
+          previousText: prevLine,
+          nextText: nextLine,
+          emotionHint: combinedEmotionHint,
+          phoneticOverrides: opts.phoneticOverrides,
+          expressiveBoost: opts.expressiveBoost,
+        });
+
+        const pauseMs =
+          typeof dirForLine?.pauseAfterMs === 'number'
+            ? dirForLine.pauseAfterMs
+            : extracted.gapAfterMs;
+        segments.push({ buffer: lineAudio, gapAfterMs: pauseMs });
+      }
+
+      return concatenateMp3BuffersWithGaps(segments);
+    };
+
+    // 2. Attempt #1 Synthesis + 8-Point Multimodal Audio Listener Audit + Targeted Self-Healing Loop (up to 3 total shots)
+    const MAX_AUDIO_ATTEMPTS = 3;
+    const accumulatedPhoneticOverrides: Record<string, string> = {};
+    let expressiveBoost = false;
+    let activeModel: ElevenLabsModelId = modelId;
+
+    let mergedMp3Buffer = await renderFullAudioTake({
+      activeModelId: activeModel,
+      phoneticOverrides: accumulatedPhoneticOverrides,
+      expressiveBoost,
+    });
 
     if (mergedMp3Buffer.length === 0) {
       return {
@@ -423,13 +601,12 @@ export async function generateAudioClueAction({
       };
     }
 
-    // 3b. POST-SYNTHESIS MULTIMODAL AUDIO LISTEN CHECK & AUTO-RETRY LOOP:
-    // Feed the generated MP3 buffer into Gemini 2.5 Flash to confirm the spoken dialogue matches the expected
-    // speakers, gender voices, accents, and script lines with zero garbled/cut-off audio.
+    let manifest = buildSpeakersManifest();
     let audioListenVerification = await verifyGeneratedAudioMp3WithGemini({
       mp3Buffer: mergedMp3Buffer,
-      expectedTranscript: activeTranscript,
-      speakersManifest: speakersVerified,
+      expectedTranscript: hydratedAudioTranscript,
+      speakersManifest: manifest.sVerified,
+      audioDirection: audioDirectionPayload,
     });
     let audioRetriedCount = 0;
 
@@ -441,74 +618,116 @@ export async function generateAudioClueAction({
       timestamp: new Date().toISOString(),
     });
 
-    if (!audioListenVerification.passed && !audioListenVerification.unverified) {
+    for (let attempt = 2; attempt <= MAX_AUDIO_ATTEMPTS; attempt++) {
+      if (audioListenVerification.passed || audioListenVerification.unverified) {
+        break;
+      }
+
       console.warn(
-        `[POST-GEN AUDIO VERIFIER] Audio clue ${clueId} flagged by listener ("${audioListenVerification.summary}"). Auto-retrying with alternate gender/accent-locked voice profiles...`
+        `[POST-GEN AUDIO VERIFIER] Clue ${clueId} failed attempt ${attempt - 1}/${MAX_AUDIO_ATTEMPTS}: "${audioListenVerification.summary}" (issues: ${audioListenVerification.failingIssues.join('; ')})`
       );
-      try {
-        const retryClaimedIds = new Set<string>();
-        const retrySpeakerMap = new Map<string, (typeof allVoiceProfiles)[number]>();
-        const retryBuffers: ArrayBuffer[] = [];
 
-        for (let i = 0; i < parsedLines.length; i++) {
-          const line = parsedLines[i];
-          const spKey = (line.speaker || line.displaySpeaker || line.rawSpeaker || 'Speaker')
-            .trim()
-            .toLowerCase();
-          if (!retrySpeakerMap.has(spKey)) {
-            const targetGender = line.voiceProfile.gender;
-            const targetAccent = (line.voiceProfile as any).accent || resolvedRegion;
-            const altVoice =
-              allVoiceProfiles.find(
-                (vp) =>
-                  vp.id !== line.voiceId &&
-                  !retryClaimedIds.has(vp.id) &&
-                  vp.gender === targetGender &&
-                  vp.accent === targetAccent
-              ) || line.voiceProfile;
-            retryClaimedIds.add(altVoice.id);
-            retrySpeakerMap.set(spKey, altVoice);
-          }
-
-          const altVoice = retrySpeakerMap.get(spKey)!;
-          const cleanSpoken = String(line.spokenDialogue || line.dialogue || '')
-            .replace(/\[[^\]]*\]/g, '')
-            .replace(/\([^)]*\)/g, '')
-            .replace(/\s+/g, ' ')
-            .trim();
-
-          const retryLineAudio = await synthesizeSpeechLine({
-            voiceId: altVoice.id,
-            text: cleanSpoken || line.dialogue,
-            modelId,
-          });
-          retryBuffers.push(retryLineAudio);
+      // 1. Absorb any phonetic spelling fixes for mispronounced friend names
+      for (const [orig, phon] of Object.entries(audioListenVerification.phoneticSuggestions || {})) {
+        if (orig && phon) {
+          accumulatedPhoneticOverrides[orig] = phon;
         }
+      }
 
-        const retriedMerged = concatenateMp3Buffers(retryBuffers, 350);
-        if (retriedMerged.length > 200) {
-          mergedMp3Buffer = retriedMerged;
-          audioRetriedCount = 1;
+      // 2. If tone/emotion sounded flat, boost expressiveness (and upgrade to eleven_v3 on attempt 3!)
+      if (audioListenVerification.toneTooFlat || !audioListenVerification.toneAndEmotionMatch) {
+        expressiveBoost = true;
+        if (attempt === MAX_AUDIO_ATTEMPTS && activeModel !== 'eleven_v3') {
+          activeModel = 'eleven_v3';
+        }
+      }
+
+      // 3. Surgically swap voices ONLY for speakers flagged for gender/age/accent/clarity or if voices weren't distinct
+      const flaggedLower = new Set(
+        [
+          ...audioListenVerification.failedSpeakers,
+          ...audioListenVerification.ageMismatchSpeakers,
+          ...audioListenVerification.accentMismatchSpeakers,
+        ].map((s) => s.toLowerCase())
+      );
+      const swapAll =
+        !audioListenVerification.voicesAudiblyDistinct ||
+        (flaggedLower.size === 0 &&
+          (!audioListenVerification.genderMatch ||
+            !audioListenVerification.ageMatch ||
+            !audioListenVerification.accentMatch));
+
+      const currentlyUsed = new Set(
+        Array.from(speakerToVoiceProfile.values()).map((vp) => vp.id)
+      );
+
+      for (const [spKey, currentVp] of speakerToVoiceProfile.entries()) {
+        const isFlagged =
+          swapAll ||
+          Array.from(flaggedLower).some(
+            (fl) => fl === spKey || fl.includes(spKey) || spKey.includes(fl)
+          );
+        if (!isFlagged) continue;
+
+        const triedSet = speakerTriedVoiceIds.get(spKey) || new Set([currentVp.id]);
+        const excludeSet = new Set<string>([...triedSet, ...currentlyUsed]);
+        const targetAge = speakerToAgeBracket.get(spKey) || 'young';
+        const targetAccent = (currentVp as any).accent || resolvedRegion;
+
+        const altVoice = pickBestVoiceProfile(
+          currentVp.gender,
+          targetAge,
+          targetAccent,
+          excludeSet
+        );
+        if (altVoice && altVoice.id !== currentVp.id) {
+          currentlyUsed.delete(currentVp.id);
+          currentlyUsed.add(altVoice.id);
+          triedSet.add(altVoice.id);
+          speakerTriedVoiceIds.set(spKey, triedSet);
+          speakerToVoiceProfile.set(spKey, altVoice);
+        }
+      }
+
+      try {
+        const retriedBuffer = await renderFullAudioTake({
+          activeModelId: activeModel,
+          phoneticOverrides: accumulatedPhoneticOverrides,
+          expressiveBoost,
+        });
+
+        if (retriedBuffer.length > 200) {
+          mergedMp3Buffer = retriedBuffer;
+          audioRetriedCount = attempt - 1;
+          manifest = buildSpeakersManifest();
           audioListenVerification = await verifyGeneratedAudioMp3WithGemini({
             mp3Buffer: mergedMp3Buffer,
-            expectedTranscript: activeTranscript,
-            speakersManifest: speakersVerified,
+            expectedTranscript: hydratedAudioTranscript,
+            speakersManifest: manifest.sVerified,
+            audioDirection: audioDirectionPayload,
           });
           auditTrail.push({
-            attempt: 2,
+            attempt,
             stage: 'audio',
             passed: audioListenVerification.passed,
             healed: audioListenVerification.passed,
             note: audioListenVerification.passed
-              ? `Post-retry audio listen PASSED: ${audioListenVerification.summary}`
-              : `Post-retry audio listen still flagged: ${audioListenVerification.summary}`,
+              ? `Retry #${attempt - 1} PASSED 8-point audio audit: ${audioListenVerification.summary}`
+              : `Retry #${attempt - 1} still flagged: ${audioListenVerification.summary}`,
             timestamp: new Date().toISOString(),
           });
+        } else {
+          break;
         }
       } catch (retryAudioErr) {
-        console.warn('[POST-GEN AUDIO VERIFIER] Audio retry fallback warning:', retryAudioErr);
+        console.warn(`[POST-GEN AUDIO VERIFIER] Audio retry #${attempt - 1} warning:`, retryAudioErr);
+        break;
       }
     }
+
+    const speakerMap = manifest.sMap;
+    const speakersVerified = manifest.sVerified;
+    const audioVoicePairs = manifest.voicePairs;
 
     const detCheck = runDeterministicClueChecks({
       clue: {
@@ -529,7 +748,8 @@ export async function generateAudioClueAction({
       passed:
         detCheck.passed &&
         textVerification.passed &&
-        audioListenVerification.passed,
+        audioListenVerification.passed &&
+        audioListenVerification.voicesAudiblyDistinct,
       deterministicCheck: detCheck,
       auditTrail,
       textCheck: {
@@ -544,13 +764,24 @@ export async function generateAudioClueAction({
       },
       photoCheck: existingStamp?.photoCheck,
       audioCheck: {
-        passed: audioListenVerification.passed && detCheck.audioVoicesDistinct,
+        passed:
+          audioListenVerification.passed &&
+          detCheck.audioVoicesDistinct &&
+          audioListenVerification.voicesAudiblyDistinct,
         unverified: audioListenVerification.unverified,
         speakerIdentityMatch: audioListenVerification.speakerIdentityMatch,
+        scriptFidelityMatch: audioListenVerification.scriptFidelityMatch,
+        noStageDirectionsSpoken: audioListenVerification.noStageDirectionsSpoken,
         genderMatch: audioListenVerification.genderMatch,
+        ageMatch: audioListenVerification.ageMatch,
         accentMatch: audioListenVerification.accentMatch,
-        voicesDistinct: detCheck.audioVoicesDistinct,
+        toneAndEmotionMatch: audioListenVerification.toneAndEmotionMatch,
+        pronunciationMatch: audioListenVerification.pronunciationMatch,
+        voicesDistinct:
+          detCheck.audioVoicesDistinct && audioListenVerification.voicesAudiblyDistinct,
         audioClear: audioListenVerification.audioClear,
+        mispronouncedWords: audioListenVerification.mispronouncedWords,
+        failingIssues: audioListenVerification.failingIssues,
         retriedCount: audioRetriedCount,
         speakersVerified,
         summary: audioListenVerification.summary,

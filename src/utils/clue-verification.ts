@@ -101,14 +101,22 @@ export interface ClueVerificationStamp {
     passed: boolean;
     unverified?: boolean;
     speakerIdentityMatch: boolean;
+    scriptFidelityMatch?: boolean;
+    noStageDirectionsSpoken?: boolean;
     genderMatch: boolean;
+    ageMatch?: boolean;
     accentMatch: boolean;
+    toneAndEmotionMatch?: boolean;
+    pronunciationMatch?: boolean;
     voicesDistinct?: boolean;
     audioClear: boolean;
+    mispronouncedWords?: string[];
+    failingIssues?: string[];
     retriedCount?: number;
     speakersVerified: Array<{
       speaker: string;
       gender: string;
+      age?: string;
       accent: string;
       voiceName: string;
       portraitUrl?: string | null;

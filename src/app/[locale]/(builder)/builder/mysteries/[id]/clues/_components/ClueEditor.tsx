@@ -22,7 +22,23 @@ import {
   findInvolvedCharactersInText,
   getGuestPhysicalDescription,
 } from '@/utils/hydration';
-import { CLUE_FORMAT_OPTIONS, inferClueFormat } from '@/utils/clue-format';
+import {
+  CLUE_FORMAT_OPTIONS,
+  inferClueFormat,
+  stripAllInternalMetadataTags,
+} from '@/utils/clue-format';
+import {
+  CluePromptSpec,
+  compileCluePromptSpecDeterministically,
+  embedCluePromptSpec,
+  inferClueModality,
+  resolveCluePromptSpec,
+} from '@/utils/clue-prompt-spec';
+import {
+  embedClueVerificationStamp,
+  extractClueVerificationStamp,
+} from '@/utils/clue-verification';
+import { compileCluePromptWithAiAction } from '@/app/actions/clue-prompt-compiler';
 import { ClueRenderer } from '@/components/clues/ClueRenderer';
 import { CustomSelect } from '@/components/ui/CustomSelect';
 
@@ -41,10 +57,17 @@ interface ClueEditorProps {
 
 export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], onClose }: ClueEditorProps) {
   const router = useRouter();
+  const initialPromptSpec = resolveCluePromptSpec(clue);
   const [isSaving, setIsSaving] = useState(false);
   const [title, setTitle] = useState(clue.title || '');
   const [description, setDescription] = useState(clue.description || '');
-  const [generationPrompt, setGenerationPrompt] = useState(clue.generation_prompt || '');
+  const [shortPrompt, setShortPrompt] = useState(initialPromptSpec.shortPrompt || '');
+  const [generationPrompt, setGenerationPrompt] = useState(
+    clue.generation_prompt || initialPromptSpec.fullAiPrompt || ''
+  );
+  const [promptSpec, setPromptSpec] = useState<CluePromptSpec>(initialPromptSpec);
+  const [showFullAiPrompt, setShowFullAiPrompt] = useState(false);
+  const [isCompilingPrompt, setIsCompilingPrompt] = useState(false);
   const [templateText, setTemplateText] = useState(clue.template_text || '');
   const [format, setFormat] = useState<ClueFormat>(
     (clue.format as ClueFormat) || inferClueFormat(clue)
@@ -406,14 +429,47 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
               }
 
               const rawInternalNotes = (formData.get('internal_notes') as string) || '';
+              const tokenizedShort = tokenizeTextWithCharacterRoles(shortPrompt, characters) || shortPrompt;
+              const tokenizedFull = tokenizeTextWithCharacterRoles(generationPrompt, characters) || generationPrompt;
+              const tokenizedDesc = tokenizeTextWithCharacterRoles(description, characters) || description;
+              const tokenizedTitle = tokenizeTextWithCharacterRoles(title, characters) || title;
+
+              const finalSpec: CluePromptSpec = {
+                ...compileCluePromptSpecDeterministically({
+                  modality: inferClueModality(format, clue),
+                  clueFormat: format,
+                  clueTitle: tokenizedTitle,
+                  clueDescription: tokenizedDesc,
+                  shortPrompt: tokenizedShort,
+                  setting: promptSpec.setting,
+                  actionEmotion: promptSpec.actionEmotion,
+                  mustHaveProps: promptSpec.mustHaveProps,
+                  cameraStyle: promptSpec.cameraStyle,
+                  recordingType: promptSpec.recordingType,
+                  overallTone: promptSpec.overallTone,
+                  lineDirections: promptSpec.lineDirections,
+                }),
+                fullAiPrompt: tokenizedFull || promptSpec.fullAiPrompt,
+                syncedAt: new Date().toISOString(),
+              };
+
+              let mergedNotes = rawInternalNotes
+                ? tokenizeTextWithCharacterRoles(rawInternalNotes, characters)
+                : '';
+              const existingQaStamp = extractClueVerificationStamp(clue.internal_notes);
+              if (existingQaStamp) {
+                mergedNotes = embedClueVerificationStamp(mergedNotes, existingQaStamp);
+              }
+              mergedNotes = embedCluePromptSpec(mergedNotes, finalSpec);
+
               const updates = {
-                title: tokenizeTextWithCharacterRoles(title, characters) || title,
-                description: tokenizeTextWithCharacterRoles(description, characters) || description,
+                title: tokenizedTitle,
+                description: tokenizedDesc,
                 format,
                 round_number: Number(formData.get('round_number')) || clue.round_number || 1,
                 audio_url: audioUrl,
                 voice_region: voiceRegion,
-                generation_prompt: tokenizeTextWithCharacterRoles(generationPrompt, characters) || generationPrompt,
+                generation_prompt: finalSpec.fullAiPrompt,
                 template_text: tokenizeTextWithCharacterRoles(templateText, characters) || templateText,
                 linked_plot_beat_id,
                 linked_subplot_beat_id,
@@ -421,7 +477,7 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                 clue_type: (formData.get('clue_type') as ClueType) || clue.clue_type,
                 implication_type: (formData.get('implication_type') as ImplicationType) || clue.implication_type,
                 is_essential: formData.get('is_essential') === 'on',
-                internal_notes: rawInternalNotes ? tokenizeTextWithCharacterRoles(rawInternalNotes, characters) : rawInternalNotes,
+                internal_notes: mergedNotes,
                 asset_mode: (formData.get('asset_mode') as any) || clue.asset_mode,
               };
 
@@ -924,10 +980,17 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
               </div>
             )}
 
-            {/* 4. AI Image Description */}
+            {/* 4. Admin-Only Two-Layer Clue Prompt (Short Scene Brief + `?` Full AI Prompt) */}
             <div className="space-y-6 bg-brand-pink/5 p-8 rounded-[2rem] border border-brand-pink/10">
               <div className="flex justify-between items-center border-b border-brand-pink/10 pb-4">
-                <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">AI Image Description</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
+                    {format === 'audio' ? 'Audio Direction & AI Prompt' : 'Clue Scene Prompt'}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full bg-white text-[8px] font-black uppercase tracking-wider text-slate-500 border border-slate-200">
+                    Admin Only
+                  </span>
+                </div>
                 <CustomSelect 
                   name="asset_mode" 
                   defaultValue={clue.asset_mode || 'static'} 
@@ -940,16 +1003,71 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
 
               <div className="space-y-4">
                 <div>
-                  <div className="flex justify-between items-end mb-2">
-                    <label className="block text-xs font-bold text-brand-pink/60">Generation Prompt</label>
-                    <button
-                      type="button"
-                      onClick={handleSuggestPrompts}
-                      disabled={isSuggesting}
-                      className="text-[10px] font-bold text-brand-pink hover:text-brand-pink/80 flex items-center gap-1 disabled:opacity-50"
-                    >
-                      {isSuggesting ? 'Thinking...' : '✨ Suggest Visual Ideas'}
-                    </button>
+                  <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
+                    <div className="flex items-center gap-2">
+                      <label className="block text-xs font-bold text-slate-700">
+                        Short Prompt (What you see at a glance)
+                      </label>
+                      {/* Little `?` icon button to inspect/edit the Full Compiled AI Prompt */}
+                      <button
+                        type="button"
+                        onClick={() => setShowFullAiPrompt((prev) => !prev)}
+                        aria-expanded={showFullAiPrompt}
+                        aria-label="Inspect full AI prompt"
+                        title={
+                          showFullAiPrompt
+                            ? 'Hide Full AI Prompt'
+                            : 'Click to inspect & verify the Full Compiled AI Prompt'
+                        }
+                        className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-black border transition-all cursor-pointer ${
+                          showFullAiPrompt
+                            ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm'
+                            : 'bg-white hover:bg-indigo-50 text-indigo-600 border-indigo-300'
+                        }`}
+                      >
+                        ?
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setIsCompilingPrompt(true);
+                          try {
+                            const res = await compileCluePromptWithAiAction({
+                              mysteryId,
+                              clueId: clue.id,
+                              clueTitle: title,
+                              clueFormat: format,
+                              clueDescription: description,
+                              shortPrompt,
+                              existingGenerationPrompt: generationPrompt,
+                              persistToDb: false,
+                            });
+                            if (res.success && res.spec) {
+                              setPromptSpec(res.spec);
+                              setShortPrompt(res.spec.shortPrompt);
+                              setGenerationPrompt(res.spec.fullAiPrompt);
+                              setShowFullAiPrompt(true);
+                            }
+                          } finally {
+                            setIsCompilingPrompt(false);
+                          }
+                        }}
+                        disabled={isCompilingPrompt}
+                        className="text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 transition-all cursor-pointer"
+                      >
+                        {isCompilingPrompt ? '⏳ Compiling...' : '✨ Compile AI Prompt'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSuggestPrompts}
+                        disabled={isSuggesting}
+                        className="text-[10px] font-bold text-brand-pink hover:text-brand-pink/80 flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                      >
+                        {isSuggesting ? 'Thinking...' : '💡 Suggest Ideas'}
+                      </button>
+                    </div>
                   </div>
 
                   {suggestions.length > 0 && (
@@ -958,26 +1076,81 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                         <button
                           key={idx}
                           type="button"
-                          onClick={() => setGenerationPrompt(suggestion)}
+                          onClick={() => {
+                            setShortPrompt(suggestion);
+                            const compiled = compileCluePromptSpecDeterministically({
+                              modality: inferClueModality(format, clue),
+                              clueFormat: format,
+                              clueTitle: title,
+                              clueDescription: description,
+                              shortPrompt: suggestion,
+                            });
+                            setPromptSpec(compiled);
+                            setGenerationPrompt(compiled.fullAiPrompt);
+                          }}
                           className="w-full text-left p-3 rounded-xl bg-white border border-brand-pink/20 hover:border-brand-pink hover:bg-brand-pink/5 transition-all group"
                         >
                           <span className="text-xs text-slate-600 font-medium group-hover:text-slate-900 leading-snug block">{suggestion}</span>
-                          <span className="text-[9px] font-bold text-brand-pink mt-1 block uppercase tracking-widest">Use This Idea</span>
+                          <span className="text-[9px] font-bold text-brand-pink mt-1 block uppercase tracking-widest">Use This Short Prompt</span>
                         </button>
                       ))}
                     </div>
                   )}
 
-                  <textarea 
-                    id="clue-generation-prompt"
-                    name="generation_prompt"
-                    value={generationPrompt}
-                    onChange={e => setGenerationPrompt(e.target.value)}
-                    onFocus={() => setFocusedInput('generation_prompt')}
-                    rows={4}
-                    placeholder="Specific details for the illustration (e.g. {{The Ex}}'s muddy fingerprint on a champagne bottle)..."
-                    className="w-full px-6 py-4 bg-white border border-brand-pink/10 rounded-2xl font-bold text-xs outline-none focus:ring-2 focus:ring-brand-pink/20 resize-none"
+                  {/* Layer 1: Clean, Legible Short Prompt */}
+                  <textarea
+                    id="clue-short-prompt"
+                    value={shortPrompt}
+                    onChange={(e) => {
+                      const nextShort = e.target.value;
+                      setShortPrompt(nextShort);
+                      const compiled = compileCluePromptSpecDeterministically({
+                        modality: inferClueModality(format, clue),
+                        clueFormat: format,
+                        clueTitle: title,
+                        clueDescription: description,
+                        shortPrompt: nextShort,
+                        setting: promptSpec.setting,
+                        actionEmotion: promptSpec.actionEmotion,
+                        mustHaveProps: promptSpec.mustHaveProps,
+                        cameraStyle: promptSpec.cameraStyle,
+                        recordingType: promptSpec.recordingType,
+                        overallTone: promptSpec.overallTone,
+                        lineDirections: promptSpec.lineDirections,
+                      });
+                      setPromptSpec(compiled);
+                      setGenerationPrompt(compiled.fullAiPrompt);
+                    }}
+                    rows={2}
+                    placeholder="Plain English brief (e.g. {{The Wife}} and {{The Best Friend}} arguing in the kitchen with a bottle of red wine on the table)..."
+                    className="w-full px-5 py-3.5 bg-white border border-brand-pink/15 rounded-2xl font-bold text-xs text-slate-800 outline-none focus:ring-2 focus:ring-brand-pink/20 resize-none"
                   />
+
+                  {/* Layer 2: Collapsible `?` Full Compiled AI Prompt */}
+                  {showFullAiPrompt && (
+                    <div className="mt-3 p-4 rounded-2xl bg-slate-900 text-slate-100 border border-slate-800 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[9px] font-black uppercase tracking-widest text-indigo-300">
+                          🤖 Full Compiled AI Prompt (Sent to Generator &amp; Verifier)
+                        </span>
+                        <span className="text-[9px] font-bold text-slate-400">
+                          Auto-adapts {`{{Role}}`} tokens per friend group
+                        </span>
+                      </div>
+                      <textarea
+                        id="clue-generation-prompt"
+                        name="generation_prompt"
+                        value={generationPrompt}
+                        onChange={(e) => setGenerationPrompt(e.target.value)}
+                        onFocus={() => setFocusedInput('generation_prompt')}
+                        rows={7}
+                        className="w-full px-4 py-3 bg-slate-950 border border-slate-700 rounded-xl font-mono text-[11px] leading-relaxed text-slate-100 outline-none focus:ring-2 focus:ring-indigo-500/40 resize-y"
+                      />
+                    </div>
+                  )}
+                  {!showFullAiPrompt && (
+                    <input type="hidden" name="generation_prompt" value={generationPrompt} />
+                  )}
 
                   {/* Character Visual Consistency Lock Panel */}
                   <div className="mt-3 p-4 rounded-2xl bg-white/90 border border-brand-pink/15 space-y-3">
@@ -1186,7 +1359,7 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                     <label className="block text-xs font-bold text-slate-500 mb-2">Designer Notes</label>
                     <textarea 
                       name="internal_notes"
-                      defaultValue={hydrateTextWithCharacters(clue.internal_notes || '', characters, 'role')}
+                      defaultValue={hydrateTextWithCharacters(stripAllInternalMetadataTags(clue.internal_notes || ''), characters, 'role')}
                       rows={3}
                       placeholder="Internal clues, logic trails, or hidden details..."
                       className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl font-medium text-xs outline-none focus:ring-2 focus:ring-brand-blue/20 resize-none italic"

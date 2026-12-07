@@ -39,6 +39,7 @@ import {
   runDeterministicClueChecks,
   runDeterministicPackAudit,
 } from '@/utils/clue-verification';
+import { extractCluePromptSpec } from '@/utils/clue-prompt-spec';
 import {
   verifyAndHealClueText,
   verifyCluePhotoWithProfileReferences,
@@ -1615,8 +1616,28 @@ export async function generateClueImageAction(
       };
     }
 
-    // Determine the base prompt to use (preferring the live promptText from editor if provided)
-    let basePrompt = promptText?.trim() || clue.generation_prompt?.trim() || clue.title || '';
+    // Extract Two-Layer CluePromptSpec if authored on this clue so generation & verification share one exact checklist
+    const savedPromptSpec = extractCluePromptSpec(clue.internal_notes);
+
+    // Determine the base prompt to use (preferring live promptText, then Two-Layer fullAiPrompt, then generation_prompt)
+    const specBoostPrompt =
+      savedPromptSpec?.modality === 'photo'
+        ? [
+            savedPromptSpec.fullAiPrompt || savedPromptSpec.shortPrompt,
+            savedPromptSpec.mustHaveProps?.length
+              ? `MUST-HAVE PROPS CLEARLY VISIBLE: ${savedPromptSpec.mustHaveProps.join(', ')}.`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
+        : '';
+
+    let basePrompt =
+      promptText?.trim() ||
+      specBoostPrompt ||
+      clue.generation_prompt?.trim() ||
+      clue.title ||
+      '';
     // Clean up any quotes or parenthetical "(No text)" notes inside the base prompt while preserving physical prop nouns (smartphone, papers, folder, note)
     basePrompt = basePrompt
       .replace(/\(\s*no\s+text[^)]*\)/gi, '')
@@ -1648,8 +1669,12 @@ export async function generateClueImageAction(
       }
     }
 
-    // Find involved characters in the clue (strictly using the visual generation_prompt when characters are specified there)
-    const involvedCharacters = getInvolvedCharacters(clue, hydratedCharacters, promptText).slice(0, 6);
+    // Find involved characters in the clue (strictly using CluePromptSpec.castRoles or the visual generation_prompt)
+    const castDetectionPrompt =
+      savedPromptSpec?.castRoles?.length
+        ? `${savedPromptSpec.castRoles.join(' ')} ${basePrompt}`
+        : promptText || basePrompt;
+    const involvedCharacters = getInvolvedCharacters(clue, hydratedCharacters, castDetectionPrompt).slice(0, 6);
 
     // STAGE 1 -> STAGE 2 BRIDGE:
     // For every character in this scene, ensure their canonical Standard Character Photo exists first,

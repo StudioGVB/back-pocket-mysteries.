@@ -12,6 +12,7 @@ export interface ElevenLabsVoiceSettings {
   similarity_boost?: number;
   style?: number;
   use_speaker_boost?: boolean;
+  speed?: number;
 }
 
 export interface SynthesizeSpeechOptions {
@@ -21,6 +22,163 @@ export interface SynthesizeSpeechOptions {
   voiceSettings?: ElevenLabsVoiceSettings;
   previousText?: string;
   nextText?: string;
+  emotionHint?: string;
+  phoneticOverrides?: Record<string, string>;
+  expressiveBoost?: boolean;
+}
+
+export interface ExtractedSpeechLine {
+  cleanSpokenText: string;
+  extractedEmotion: string;
+  gapAfterMs: number;
+}
+
+/**
+ * Extracts inline acting cues from [brackets], (parentheses), and *asterisks*
+ * and strips ALL non-spoken stage directions so ElevenLabs NEVER reads them aloud.
+ * Applies optional phoneticOverrides ONLY to TTS input (never altering the visible transcript).
+ */
+export function extractEmotionCueAndCleanSpokenText(
+  rawText: string,
+  options?: {
+    emotionHint?: string;
+    phoneticOverrides?: Record<string, string>;
+  }
+): ExtractedSpeechLine {
+  const cues: string[] = [];
+  if (options?.emotionHint?.trim()) {
+    cues.push(options.emotionHint.trim());
+  }
+
+  let working = String(rawText || '').trim();
+
+  // Strip leading timestamp like [00:14]
+  working = working.replace(/^\[\d{1,2}:\d{2}(?::\d{2})?\]\s*/g, '');
+
+  // Capture & strip [square bracket] stage directions
+  working = working.replace(/\[([^\]]+)\]/g, (_m, inner) => {
+    const val = String(inner || '').trim();
+    if (val && !/^\d{1,2}:\d{2}/.test(val)) cues.push(val);
+    return ' ';
+  });
+
+  // Capture & strip (parenthetical) stage directions like (whispers), (slams glass)
+  working = working.replace(/\(([^)]+)\)/g, (_m, inner) => {
+    const val = String(inner || '').trim();
+    if (val) cues.push(val);
+    return ' ';
+  });
+
+  // Capture & strip *asterisk* stage directions like *sighs*, *nervous laugh*
+  working = working.replace(/\*([^*]+)\*/g, (_m, inner) => {
+    const val = String(inner || '').trim();
+    if (val) cues.push(val);
+    return ' ';
+  });
+
+  // Strip stray curly braces if any raw token accidentally remained
+  working = working.replace(/\{\{([^}]+)\}\}/g, '$1');
+
+  // Collapse whitespace
+  working = working.replace(/\s+/g, ' ').trim();
+
+  // Apply phonetic pronunciation overrides (word-boundary, case-insensitive) ONLY for TTS synthesis
+  if (options?.phoneticOverrides) {
+    for (const [original, phonetic] of Object.entries(options.phoneticOverrides)) {
+      const origClean = original.trim();
+      const phonClean = phonetic.trim();
+      if (!origClean || !phonClean || origClean.toLowerCase() === phonClean.toLowerCase()) continue;
+      const escaped = origClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      working = working.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), phonClean);
+    }
+  }
+
+  const combinedCue = cues.join(', ');
+  const profile = getVoiceSettingsForEmotion(combinedCue, working);
+
+  return {
+    cleanSpokenText: working,
+    extractedEmotion: combinedCue,
+    gapAfterMs: profile.gapAfterMs,
+  };
+}
+
+/**
+ * Maps an acting/emotion cue + dialogue punctuation into tuned ElevenLabs voice settings & pacing.
+ */
+export function getVoiceSettingsForEmotion(
+  emotionHint?: string,
+  spokenText?: string,
+  expressiveBoost = false
+): {
+  voiceSettings: ElevenLabsVoiceSettings;
+  gapAfterMs: number;
+} {
+  const cue = `${emotionHint || ''} ${spokenText || ''}`.toLowerCase();
+
+  let stability = 0.44;
+  let similarity_boost = 0.88;
+  let style = 0.38;
+  let speed = 1.0;
+  let gapAfterMs = 300;
+
+  if (/\b(furious|angry|shout|yell|scream|heated|argu|rage|snaps?|explod|livid|fight|shut up)\b|!{2,}/.test(cue)) {
+    stability = 0.30;
+    style = 0.70;
+    speed = 1.06;
+    gapAfterMs = 160;
+  } else if (/\b(panic|frantic|scared|terrified|breathless|hurry|desperate|trembl|shaking|freaking)\b/.test(cue)) {
+    stability = 0.28;
+    style = 0.65;
+    speed = 1.10;
+    gapAfterMs = 175;
+  } else if (/\b(whisper|hushed|quiet|shh|secret|low voice|under .* breath|mutter)\b/.test(cue)) {
+    stability = 0.42;
+    style = 0.48;
+    speed = 0.94;
+    gapAfterMs = 420;
+  } else if (/\b(cry|sob|tear|chok|heartbroken|devastat|grief|plead)\b/.test(cue)) {
+    stability = 0.26;
+    style = 0.68;
+    speed = 0.92;
+    gapAfterMs = 480;
+  } else if (/\b(sarcas|snark|smug|mock|flirt|teas|scoff|cocky|gossip|bitchy|catty)\b/.test(cue)) {
+    stability = 0.36;
+    style = 0.62;
+    speed = 1.01;
+    gapAfterMs = 260;
+  } else if (/\b(cold|threat|menac|icy|warning|ominous|calculat|deadpan|sinister|stern)\b/.test(cue)) {
+    stability = 0.50;
+    style = 0.50;
+    speed = 0.95;
+    gapAfterMs = 460;
+  } else if (/\b(drunk|tipsy|slur|champagne|wasted)\b/.test(cue)) {
+    stability = 0.28;
+    style = 0.58;
+    speed = 0.90;
+    gapAfterMs = 380;
+  } else if (/\b(nervous|hesitant|awkward|guilty|stammer|defensive|caught)\b|\.\.\./.test(cue)) {
+    stability = 0.34;
+    style = 0.52;
+    speed = 0.98;
+    gapAfterMs = 360;
+  }
+
+  if (expressiveBoost) {
+    stability = Math.max(0.24, Number((stability - 0.08).toFixed(2)));
+    style = Math.min(0.85, Number((style + 0.18).toFixed(2)));
+  }
+
+  return {
+    voiceSettings: {
+      stability,
+      similarity_boost,
+      style,
+      use_speaker_boost: true,
+      speed,
+    },
+    gapAfterMs,
+  };
 }
 
 /**
@@ -38,8 +196,8 @@ export function getElevenLabsApiKey(): string {
 
 /**
  * Calls the ElevenLabs Text-to-Speech API for a single dialogue line and returns the MP3 ArrayBuffer.
- * Uses `eleven_multilingual_v2` with high `similarity_boost` (0.90) by default so regional accents
- * (Australian, British, American) and speaker gender/age characteristics are strictly preserved.
+ * Strips ALL stage directions ([brackets], (parentheses), *asterisks*) so they are NEVER spoken aloud,
+ * translates emotional acting cues into dynamic stability/style/speed settings, and preserves regional accents.
  */
 export async function synthesizeSpeechLine({
   voiceId,
@@ -48,6 +206,9 @@ export async function synthesizeSpeechLine({
   voiceSettings,
   previousText,
   nextText,
+  emotionHint,
+  phoneticOverrides,
+  expressiveBoost = false,
 }: SynthesizeSpeechOptions): Promise<ArrayBuffer> {
   const apiKey = getElevenLabsApiKey();
   const rawText = text.trim();
@@ -56,32 +217,70 @@ export async function synthesizeSpeechLine({
     throw new Error('Cannot synthesize empty dialogue line.');
   }
 
-  // If a v2 model is selected instead of eleven_v3, strip inline [acting tags] from spoken text
-  // so v2 doesn't read them aloud, and move them into previous_text as prosody context.
   const isV3 = modelId === 'eleven_v3';
-  const cleanText = isV3
-    ? rawText
-    : rawText.replace(/\[[^\]]+\]\s*/g, '').trim() || rawText;
+  const extracted = extractEmotionCueAndCleanSpokenText(rawText, {
+    emotionHint,
+    phoneticOverrides,
+  });
+  const cleanText = extracted.cleanSpokenText;
+
+  if (!cleanText) {
+    throw new Error('Dialogue line contained only stage directions with no spoken words.');
+  }
+
+  // For eleven_v3, optionally prepend a single concise vocal cue tag (never physical sound effects)
+  const v3VocalCue =
+    isV3 && extracted.extractedEmotion
+      ? extracted.extractedEmotion
+          .split(',')[0]
+          .trim()
+          .replace(/[^a-zA-Z\s-]/g, '')
+          .trim()
+      : '';
+  const isPureVocalCue =
+    Boolean(v3VocalCue) &&
+    /\b(whisper|whispers|whispering|panicked|frantic|angry|furious|sighs|crying|sobbing|sarcastic|nervous|cold|hushed|tense|laughing|scoffing|shouting)\b/i.test(
+      v3VocalCue
+    );
+  const finalTtsText = isV3 && isPureVocalCue ? `[${v3VocalCue.toLowerCase()}] ${cleanText}` : cleanText;
+
+  const emotionPreset = getVoiceSettingsForEmotion(
+    extracted.extractedEmotion,
+    cleanText,
+    expressiveBoost
+  ).voiceSettings;
 
   const url = `${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`;
 
+  const resolvedSettings: Record<string, any> = {
+    stability: voiceSettings?.stability ?? emotionPreset.stability ?? 0.44,
+    similarity_boost: voiceSettings?.similarity_boost ?? emotionPreset.similarity_boost ?? 0.88,
+    style: voiceSettings?.style ?? emotionPreset.style ?? 0.38,
+    use_speaker_boost: voiceSettings?.use_speaker_boost ?? true,
+  };
+  if (typeof (voiceSettings?.speed ?? emotionPreset.speed) === 'number' && !isV3) {
+    const spd = voiceSettings?.speed ?? emotionPreset.speed ?? 1.0;
+    if (spd >= 0.7 && spd <= 1.2 && spd !== 1.0) {
+      resolvedSettings.speed = spd;
+    }
+  }
+
   const payload: Record<string, any> = {
-    text: cleanText,
+    text: finalTtsText,
     model_id: modelId,
-    voice_settings: {
-      // High similarity_boost (0.90) + balanced stability (0.50) locks in the voice's true Australian/British accent
-      stability: voiceSettings?.stability ?? 0.50,
-      similarity_boost: voiceSettings?.similarity_boost ?? 0.90,
-      style: voiceSettings?.style ?? 0.20,
-      use_speaker_boost: voiceSettings?.use_speaker_boost ?? true,
-    },
+    voice_settings: resolvedSettings,
   };
 
-  if (!isV3 && previousText) {
-    payload.previous_text = previousText;
-  }
-  if (!isV3 && nextText) {
-    payload.next_text = nextText;
+  // Feed clean prose context (with emotion cue in previous_text for v2 prosody continuity!)
+  if (!isV3) {
+    const cleanPrev = previousText
+      ? extractEmotionCueAndCleanSpokenText(previousText).cleanSpokenText
+      : '';
+    const cleanNext = nextText
+      ? extractEmotionCueAndCleanSpokenText(nextText).cleanSpokenText
+      : '';
+    if (cleanPrev) payload.previous_text = cleanPrev;
+    if (cleanNext) payload.next_text = cleanNext;
   }
 
   let lastError: Error | null = null;
@@ -171,6 +370,9 @@ export async function synthesizeSpeechLine({
           voiceSettings,
           previousText,
           nextText,
+          emotionHint,
+          phoneticOverrides,
+          expressiveBoost,
         });
       }
     }
@@ -261,27 +463,39 @@ export function createSilentMp3Buffer(durationMs = 350): Buffer {
 }
 
 /**
- * Concatenates an array of raw MP3 ArrayBuffers sequentially, inserting a silent MP3 gap between turns.
+ * Concatenates an array of raw MP3 ArrayBuffers sequentially, inserting a fixed silent gap between turns.
  */
 export function concatenateMp3Buffers(
   lineBuffers: ArrayBuffer[],
   gapDurationMs = 350
 ): Buffer {
-  if (lineBuffers.length === 0) {
+  return concatenateMp3BuffersWithGaps(
+    lineBuffers.map((buffer) => ({ buffer, gapAfterMs: gapDurationMs }))
+  );
+}
+
+/**
+ * Concatenates MP3 segments with dynamic per-line silent pauses (e.g. 160ms for heated interruptions, 480ms for tense beats).
+ */
+export function concatenateMp3BuffersWithGaps(
+  segments: Array<{ buffer: ArrayBuffer; gapAfterMs?: number }>
+): Buffer {
+  if (segments.length === 0) {
     return Buffer.alloc(0);
   }
 
-  const silentGap = gapDurationMs > 0 ? createSilentMp3Buffer(gapDurationMs) : null;
   const chunks: Buffer[] = [];
 
-  lineBuffers.forEach((ab, idx) => {
-    const raw = Buffer.from(ab);
+  segments.forEach((seg, idx) => {
+    const raw = Buffer.from(seg.buffer);
     const cleaned = stripMp3MetadataFrames(raw);
     if (cleaned.length > 0) {
-      if (chunks.length > 0 && silentGap) {
-        chunks.push(silentGap);
-      }
       chunks.push(cleaned);
+      const isLast = idx === segments.length - 1;
+      const gapMs = seg.gapAfterMs ?? 320;
+      if (!isLast && gapMs > 0) {
+        chunks.push(createSilentMp3Buffer(gapMs));
+      }
     } else if (raw.length > 0 && idx === 0) {
       chunks.push(raw);
     }

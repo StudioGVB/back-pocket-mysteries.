@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { ClueRenderer } from '@/components/clues/ClueRenderer';
 import {
   inferClueFormat,
+  stripAllInternalMetadataTags,
   stripCustomerFacingTitle,
   stripFormatTagFromNotes,
   stripRedundantClueTimestamp,
@@ -30,6 +31,7 @@ import {
   runDeterministicPackAudit,
 } from '@/utils/clue-verification';
 import { ClueVerificationProofCard } from '@/components/qa/ClueVerificationProofCard';
+import { CluePromptBriefPopover } from '@/components/qa/CluePromptBriefPopover';
 import { PackVerificationSummaryBar } from '@/components/qa/PackVerificationSummaryBar';
 import { GuestModal } from '@/components/account/GuestModal';
 import { saveGuestAction } from '@/app/actions/guests';
@@ -545,6 +547,7 @@ export function PackScreenerClient({
                     ...item,
                     description: res.healedDescription || item.description,
                     static_image_url: res.regeneratedImageUrl || item.static_image_url,
+                    audio_url: res.regeneratedAudioUrl || item.audio_url,
                     internal_notes: embedClueVerificationStamp(
                       item.internal_notes,
                       res.stamp!
@@ -1165,6 +1168,7 @@ export function PackScreenerClient({
                       ...item,
                       ...(vRes.healedDescription ? { description: vRes.healedDescription } : {}),
                       ...(vRes.regeneratedImageUrl ? { static_image_url: vRes.regeneratedImageUrl } : {}),
+                      ...(vRes.regeneratedAudioUrl ? { audio_url: vRes.regeneratedAudioUrl } : {}),
                       internal_notes: embedClueVerificationStamp(item.internal_notes, vRes.stamp!),
                     }
                   : item
@@ -1383,7 +1387,7 @@ export function PackScreenerClient({
     const tag = clueTags[clue.id];
     const isFake = clue.evidence_status === 'fake' || clue.implication_type === 'red_herring';
     const linkedBeat = plotBeats.find((b: any) => b.id === clue.linked_plot_beat_id);
-    const cleanInternalNotes = stripFormatTagFromNotes(clue.internal_notes);
+    const cleanInternalNotes = stripAllInternalMetadataTags(clue.internal_notes);
     const isRegeneratingThisClue = regeneratingClueIds.has(clue.id);
     const resolvedClueFormat = clue.format || inferClueFormat(clue);
     const hasVisualPhotoOrPrompt =
@@ -1530,7 +1534,15 @@ export function PackScreenerClient({
             showImage={true}
           />
           {showClueProofCards && (
-            <div className="mt-3">
+            <div className="mt-3 space-y-2.5">
+              {(hasVisualPhotoOrPrompt || resolvedClueFormat === 'audio' || Boolean(clue.generation_prompt)) && (
+                <CluePromptBriefPopover
+                  clue={clue}
+                  characters={activeCharacters}
+                  mode={useFriendNames ? 'hydrated' : 'blueprint'}
+                  theme="dark"
+                />
+              )}
               <ClueVerificationProofCard
                 stamp={extractClueVerificationStamp(clue.internal_notes)}
                 clueFormat={resolvedClueFormat}

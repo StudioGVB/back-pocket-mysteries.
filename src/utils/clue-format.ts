@@ -146,6 +146,15 @@ export function stripFormatTagFromNotes(notes?: string | null): string {
     .trim();
 }
 
+export function stripAllInternalMetadataTags(notes?: string | null): string {
+  if (!notes) return '';
+  return stripFormatTagFromNotes(notes)
+    .replace(/\[QA_VERIFIED:\{[\s\S]*?\}\]/gi, '')
+    .replace(/\[PROMPT_SPEC:\{[\s\S]*?\}\]/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function embedFormatTagInNotes(
   notes: string | null | undefined,
   format: ClueFormat | null | undefined,

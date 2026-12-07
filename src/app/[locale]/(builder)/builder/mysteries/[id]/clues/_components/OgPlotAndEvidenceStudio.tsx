@@ -31,7 +31,13 @@ import {
   verifyPackBookletsAndBlindDetectiveSolvabilityAction,
 } from '@/app/actions/clue-verifier';
 import { ClueVerificationProofCard } from '@/components/qa/ClueVerificationProofCard';
+import { CluePromptBriefPopover } from '@/components/qa/CluePromptBriefPopover';
 import { PackVerificationSummaryBar } from '@/components/qa/PackVerificationSummaryBar';
+import {
+  compileCluePromptWithAiAction,
+  upgradeMysteryCluePromptsAction,
+} from '@/app/actions/clue-prompt-compiler';
+import { embedCluePromptSpec } from '@/utils/clue-prompt-spec';
 
 type Mystery = Database['public']['Tables']['mysteries']['Row'];
 type Clue = Database['public']['Tables']['clues']['Row'];
@@ -69,6 +75,8 @@ export function OgPlotAndEvidenceStudio({
   >('all');
   const [generatingClueId, setGeneratingClueId] = useState<string | null>(null);
   const [verifyingClueId, setVerifyingClueId] = useState<string | null>(null);
+  const [recompilingClueId, setRecompilingClueId] = useState<string | null>(null);
+  const [isUpgradingAllPrompts, setIsUpgradingAllPrompts] = useState(false);
   const [isBatchVerifying, setIsBatchVerifying] = useState(false);
   const [generatingStatus, setGeneratingStatus] = useState<string>('');
   const [isBatchGeneratingMedia, setIsBatchGeneratingMedia] = useState(false);
@@ -173,6 +181,7 @@ export function OgPlotAndEvidenceStudio({
                     ...c,
                     ...(res.healedDescription ? { description: res.healedDescription } : {}),
                     ...(res.regeneratedImageUrl ? { static_image_url: res.regeneratedImageUrl } : {}),
+                    ...(res.regeneratedAudioUrl ? { audio_url: res.regeneratedAudioUrl } : {}),
                     internal_notes: embedClueVerificationStamp(c.internal_notes, res.stamp!),
                   }
                 : c
@@ -203,6 +212,66 @@ export function OgPlotAndEvidenceStudio({
       setVerifyingClueId(null);
       setGeneratingStatus('');
       setIsBatchVerifying(false);
+    }
+  };
+
+  const handleRecompileCluePrompt = async (clue: Clue) => {
+    if (recompilingClueId || isUpgradingAllPrompts) return;
+    setErrorMsg(null);
+    setRecompilingClueId(clue.id);
+    try {
+      const res = await compileCluePromptWithAiAction({
+        mysteryId,
+        clueId: clue.id,
+        clueTitle: clue.title || 'Clue',
+        clueFormat: clue.format,
+        clueDescription: clue.description,
+        existingGenerationPrompt: clue.generation_prompt,
+        persistToDb: true,
+      });
+      if (res.success && res.spec) {
+        setClues((prev) =>
+          prev.map((c) =>
+            c.id === clue.id
+              ? {
+                  ...c,
+                  generation_prompt: res.spec!.fullAiPrompt,
+                  internal_notes: embedCluePromptSpec(c.internal_notes, res.spec!),
+                }
+              : c
+          )
+        );
+        router.refresh();
+      } else if (res.error) {
+        setErrorMsg(res.error);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to compile 2-layer clue prompt.');
+    } finally {
+      setRecompilingClueId(null);
+    }
+  };
+
+  const handleUpgradeAllPrompts = async () => {
+    if (isUpgradingAllPrompts || isBatchVerifying || isBatchGeneratingMedia) return;
+    setErrorMsg(null);
+    setIsUpgradingAllPrompts(true);
+    setGeneratingStatus(`✨ Upgrading all ${clues.length} clues to 2-Layer Prompts (Short Brief + Full AI Prompt)...`);
+    try {
+      const res = await upgradeMysteryCluePromptsAction(mysteryId);
+      if (res.success) {
+        setGeneratingStatus(`✅ Upgraded ${res.upgradedCount}/${res.totalClues} clues to 2-Layer Prompts!`);
+        router.refresh();
+        setTimeout(() => setGeneratingStatus(''), 3500);
+      } else {
+        setErrorMsg(res.error || 'Failed to upgrade clue prompts.');
+        setGeneratingStatus('');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error upgrading clue prompts.');
+      setGeneratingStatus('');
+    } finally {
+      setIsUpgradingAllPrompts(false);
     }
   };
 
@@ -512,19 +581,16 @@ export function OgPlotAndEvidenceStudio({
             </div>
           )}
 
-          {/* Visual / Audio Prompt if present */}
-          {clue.generation_prompt && (isPhotoClue || isAudioClue) && (
-            <div className="p-3 rounded-2xl bg-indigo-50/50 border border-indigo-100 space-y-1">
-              <div className="text-[9px] font-black uppercase tracking-widest text-indigo-500">
-                {isPhotoClue ? '📸 AI Visual Prompt' : '🎙️ Voice Synthesis Prompt'}
-              </div>
-              <div className="text-[11px] text-slate-700 font-medium leading-relaxed">
-                <HighlightedMysteryText
-                  text={clue.generation_prompt}
-                  characters={characters}
-                />
-              </div>
-            </div>
+          {/* Admin-Only Two-Layer Prompt: Short Legible Brief + `?` Full Compiled AI Prompt */}
+          {(isPhotoClue || isAudioClue || Boolean(clue.generation_prompt)) && (
+            <CluePromptBriefPopover
+              clue={clue}
+              characters={characters}
+              mode="blueprint"
+              theme="light"
+              onRecompile={() => void handleRecompileCluePrompt(clue)}
+              isRecompiling={recompilingClueId === clue.id}
+            />
           )}
         </div>
 
@@ -640,7 +706,17 @@ export function OgPlotAndEvidenceStudio({
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
-              disabled={isBatchVerifying || isBatchGeneratingMedia || Boolean(generatingClueId) || Boolean(verifyingClueId)}
+              disabled={isUpgradingAllPrompts || isBatchVerifying || isBatchGeneratingMedia || Boolean(generatingClueId) || Boolean(verifyingClueId)}
+              onClick={handleUpgradeAllPrompts}
+              className="px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[10px] font-black uppercase tracking-widest transition-all shadow-xs cursor-pointer"
+            >
+              {isUpgradingAllPrompts
+                ? '⏳ Upgrading Prompts...'
+                : `✨ Upgrade All Prompts (${clues.length})`}
+            </button>
+            <button
+              type="button"
+              disabled={isBatchVerifying || isBatchGeneratingMedia || isUpgradingAllPrompts || Boolean(generatingClueId) || Boolean(verifyingClueId)}
               onClick={handleBatchVerifyAllClues}
               className="px-4 py-2.5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-[10px] font-black uppercase tracking-widest transition-all shadow-xs cursor-pointer"
             >
