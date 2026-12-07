@@ -39,7 +39,10 @@ import {
   runDeterministicClueChecks,
   runDeterministicPackAudit,
 } from '@/utils/clue-verification';
-import { extractCluePromptSpec } from '@/utils/clue-prompt-spec';
+import {
+  extractCluePromptSpec,
+  getCanonicalTextFormatBlueprint,
+} from '@/utils/clue-prompt-spec';
 import {
   verifyAndHealClueText,
   verifyCluePhotoWithProfileReferences,
@@ -301,54 +304,27 @@ export async function generateClueDescriptionAction(
       generation_prompt: generationPrompt,
     });
 
-  let formatInstructions = `Write a concise, atmospheric 2 to 4 sentence forensic evidence description suitable for a physical crime scene prop.`;
-
-  if (resolvedFormat === 'chat') {
-    formatInstructions = `Format the output as an authentic 3 to 5 message SMS / DM thread using this exact line format:
-[10:42 PM] {{The Ex}}: Message text here
-[10:44 PM] {{The Sister}}: Reply text here
-[Status: SEEN]
-Keep the messages punchy, dramatic, and in-character.`;
-  } else if (resolvedFormat === 'receipt') {
-    formatInstructions = `Format the output as an itemized store/bar receipt using this exact line format:
-Venue: THE VELVET LOUNGE
-Date: 11:18 PM
-1x Vintage Champagne $140.00
-2x Midnight Espresso Martini $44.00
-1x VIP Room Service Charge $35.00
-Note: A brief 1-sentence forensic observation about which {{Role Title}} signed or left the receipt.`;
-  } else if (resolvedFormat === 'document') {
-    formatInstructions = `Format the output as an official forensic dossier, medical record, or recovered note using structured metadata lines followed by a short body:
-SUBJECT: ${title}
-DATE: 11:15 PM
-STATUS: CONFIDENTIAL EXHIBIT
-Write 2 to 3 sentences of damning investigative findings or recovered text.`;
-  } else if (resolvedFormat === 'cctv') {
-    formatInstructions = `Format the output as a security camera log using this exact structure:
-Header: SECURITY CAM STILL • BACKSTAGE
-Timestamp: 11:42 PM
-Visual: Write 1 to 2 sentences describing the suspicious movement or confrontation captured on the grainy surveillance frame.`;
-  } else if (resolvedFormat === 'audio') {
-    formatInstructions = `Format the output as an intercepted multi-speaker voice recording transcript (2 to 4 spoken lines) so it can be synthesized into audio:
-Recording Duration: 24.5 Seconds
-{{The Ex}}: "First spoken dialogue line with tension..."
-{{The Sister}}: "Sharp spoken response revealing a secret..."
-{{The Ex}}: "Final damning line before the recording cuts."`;
-  }
+  const formatInstructions = getCanonicalTextFormatBlueprint(resolvedFormat, title);
 
   const prompt = `You are a mystery game designer writing the structured content for a clue/evidence exhibit.
 Clue Title: "${title}"
 Clue Format: "${resolvedFormat}"
 Story Beat: "${beatTitle}"
-Context / Prompt: "${generationPrompt}"
+Context / Two-Layer Prompt Spec:
+"""
+${generationPrompt}
+"""
 
+MANDATORY UI FORMAT BLUEPRINT (FOLLOW THIS EXACT STRUCTURE SO THE APP RENDERS IT CLEANLY):
 ${formatInstructions}
 
 CRITICAL NAMING & GENDER-FLEX TOKEN RULE:
 - NEVER invent fake person names or nicknames. Always preserve and use the exact bracketed character tokens (e.g., {{The Sister}}, {{The Ex}}, {{The Reality TV Queen}}) present in the title, beat, or prompt.
 - Whenever referring to ANY character in the third person (pronouns or family nouns), ALWAYS use dynamic gender-flex tokens instead of hardcoding "he/she/him/her/his/brother/sister/husband/wife":
   • {{Role_he}}, {{Role_him}}, {{Role_his}}, {{Role_himself}}, {{Role_sibling}}, {{Role_spouse}}, {{Role_inlaw}}
-CRITICAL PUNCTUATION RULE: NEVER use em dashes or spaced en dashes. Use standard commas, periods, or colons instead.
+CRITICAL VOICE & PUNCTUATION RULE:
+- Write 100% in-world (ZERO robotic narrator phrases like "Interestingly,", "It appears that...", or "As the evidence shows").
+- NEVER use em dashes (—) or spaced en dashes. Use standard commas, periods, or colons instead.
 CRITICAL: Output ONLY the raw clue content itself following the format above. No markdown code fences, no introduction, no conversational filler.`;
 
   try {

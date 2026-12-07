@@ -181,10 +181,12 @@ export function CluePromptBriefPopover({
           )}
         </div>
 
-        {/* Compact At-a-Glance Chips (Props / Setting / Tone) */}
+        {/* Compact At-a-Glance Chips (Props / Key Facts / Tone / Spice) */}
         {(displaySpec.mustHaveProps?.length ||
+          displaySpec.keyFactsToInclude?.length ||
           displaySpec.overallTone ||
-          displaySpec.cameraStyle) && (
+          displaySpec.voiceTone ||
+          displaySpec.spiceCeiling) && (
           <div className="flex flex-wrap items-center gap-1 pt-0.5">
             {displaySpec.mustHaveProps?.slice(0, 4).map((prop, i) => (
               <span
@@ -198,7 +200,19 @@ export function CluePromptBriefPopover({
                 🎯 {prop}
               </span>
             ))}
-            {displaySpec.overallTone && (
+            {displaySpec.keyFactsToInclude?.slice(0, 4).map((fact, i) => (
+              <span
+                key={`fact-${i}`}
+                className={`px-2 py-0.5 rounded-md text-[9px] font-bold border ${
+                  isDark
+                    ? 'bg-amber-950/50 border-amber-500/30 text-amber-200'
+                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                }`}
+              >
+                📌 {fact}
+              </span>
+            ))}
+            {(displaySpec.overallTone || displaySpec.voiceTone) && (
               <span
                 className={`px-2 py-0.5 rounded-md text-[9px] font-bold border ${
                   isDark
@@ -206,7 +220,18 @@ export function CluePromptBriefPopover({
                     : 'bg-purple-50 border-purple-200 text-purple-700'
                 }`}
               >
-                🎭 {displaySpec.overallTone}
+                🎭 {displaySpec.overallTone || displaySpec.voiceTone}
+              </span>
+            )}
+            {displaySpec.spiceCeiling && (
+              <span
+                className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider border ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-700 text-slate-300'
+                    : 'bg-white border-slate-200 text-slate-600'
+                }`}
+              >
+                🌶️ {displaySpec.spiceCeiling}
               </span>
             )}
           </div>
@@ -306,6 +331,42 @@ export function CluePromptBriefPopover({
                   Tone & Pacing
                 </span>
                 <span className="font-bold">{displaySpec.overallTone}</span>
+              </div>
+            )}
+
+            {!isPhoto && !isAudio && displaySpec.textFormat && (
+              <div>
+                <span className="font-black uppercase tracking-wider text-[8px] opacity-60 block">
+                  UI Renderer Format
+                </span>
+                <span className="font-bold uppercase">{displaySpec.textFormat.replace(/_/g, ' ')}</span>
+              </div>
+            )}
+
+            {!isPhoto && !isAudio && displaySpec.voiceTone && (
+              <div>
+                <span className="font-black uppercase tracking-wider text-[8px] opacity-60 block">
+                  In-World Voice & Tone
+                </span>
+                <span className="font-bold">{displaySpec.voiceTone}</span>
+              </div>
+            )}
+
+            {!isPhoto && !isAudio && displaySpec.spiceCeiling && (
+              <div>
+                <span className="font-black uppercase tracking-wider text-[8px] opacity-60 block">
+                  Spice Ceiling
+                </span>
+                <span className="font-bold uppercase">{displaySpec.spiceCeiling}</span>
+              </div>
+            )}
+
+            {!isPhoto && !isAudio && displaySpec.mustAvoidSpoilers && displaySpec.mustAvoidSpoilers.length > 0 && (
+              <div className="sm:col-span-2">
+                <span className="font-black uppercase tracking-wider text-[8px] opacity-60 block">
+                  Spoiler & Timeline Guardrails
+                </span>
+                <span className="font-bold">{displaySpec.mustAvoidSpoilers.join(' • ')}</span>
               </div>
             )}
           </div>

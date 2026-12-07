@@ -47,7 +47,7 @@ export async function compileCluePromptWithAiAction(
     const [{ data: mystery }, { data: charsData }, { data: clueRow }] = await Promise.all([
       supabase
         .from('mysteries')
-        .select('id, title, theme, description')
+        .select('id, title, theme, description, spice_level')
         .eq('id', input.mysteryId)
         .maybeSingle(),
       supabase
@@ -57,7 +57,7 @@ export async function compileCluePromptWithAiAction(
       input.clueId
         ? supabase
             .from('clues')
-            .select('id, title, description, format, generation_prompt, internal_notes')
+            .select('id, title, description, format, round_number, generation_prompt, internal_notes')
             .eq('id', input.clueId)
             .maybeSingle()
         : Promise.resolve({ data: null }),
@@ -81,6 +81,8 @@ export async function compileCluePromptWithAiAction(
     const sourceShort = (input.shortPrompt || '').trim();
     const sourceLegacy = (input.existingGenerationPrompt || clueRow?.generation_prompt || '').trim();
     const sourceDesc = (input.clueDescription || clueRow?.description || '').trim();
+    const spiceCeiling = (mystery?.spice_level || 'mild') as 'clean' | 'mild' | 'spicy' | 'filthy';
+    const roundNumber = clueRow?.round_number ?? null;
 
     let compiledSpec: CluePromptSpec;
     let usedAi = false;
@@ -105,6 +107,8 @@ Your job is to produce a CRYSTAL-CLEAR Two-Layer Clue Prompt Specification for a
 
 MYSTERY: "${mystery?.title || 'Murder Mystery'}"
 THEME / SETTING: "${mystery?.theme || 'Upscale party venue'}"
+SPICE CEILING: "${spiceCeiling}"
+CLUE ROUND: ${roundNumber ? `Round ${roundNumber}` : 'General'}
 OFFICIAL CAST ROLE TOKENS (USE ONLY THESE EXACT TOKENS — NEVER INVENT NAMES OR GENERIC DESCRIPTIONS LIKE "a man in a suit" OR "a dark-haired woman"):
 ${castRosterSummary || '(No characters defined yet)'}
 
@@ -124,11 +128,15 @@ ${input.recordingType ? `ADMIN RECORDING TYPE: "${input.recordingType}"` : ''}
 ${input.overallTone ? `ADMIN OVERALL TONE: "${input.overallTone}"` : ''}
 
 STRICT RULES:
-1. "shortPrompt" MUST be 1 crisp, plain-English sentence (max 28 words) that a human admin can read in 3 seconds to see EXACTLY what the photo/audio/clue shows (using exact {{Role}} tokens like "{{The Wife}} and {{The Best Friend}} arguing in the kitchen with a bottle of red wine on the table."). ZERO AI camera jargon in shortPrompt!
-2. "castRoles" MUST list ONLY the exact {{Role}} tokens from the Official Cast list who physically appear in frame (for photo) or speak (for audio). Use [] if it's a pure prop/environment shot with no people.
-3. NEVER hardcode hair color, skin tone, ethnicity, gender nouns ("man"/"woman"), or specific clothing in the prompt! Reference {{Role}} tokens so the system adapts seamlessly to any friend group (including all-female or all-male gender-flexed parties).
-4. For PHOTO modality: populate "setting", "actionEmotion", "mustHaveProps" (array of every required visible object/clue detail — e.g. ["open bottle of red wine on kitchen table", "two half-full wine glasses"]), and "cameraStyle".
-5. For AUDIO modality: populate "recordingType" (e.g. "Hidden Wiretap", "Voicemail", "Voice Note"), "overallTone" (e.g. "Hushed, furious, fast interruptions"), and "lineDirections" (one entry per spoken dialogue line in the script with { "speaker": "{{Role}}", "emotion": "<specific acting direction like 'hushed, furious' or 'panicked, defensive'>", "deliveryNote": "<brief vocal cue>", "pauseAfterMs": <150-650> }).
+1. "shortPrompt" MUST be 1 crisp, plain-English sentence (max 28 words) that a human admin can read in 3 seconds to see EXACTLY what the photo/audio/text clue shows or proves (using exact {{Role}} tokens like "{{The Wife}} and {{The Best Friend}} arguing in the kitchen with a bottle of red wine on the table." or "Late-night SMS thread between {{The Husband}} and {{The Mistress}} proving they planned to meet at 10:15 PM."). ZERO AI jargon in shortPrompt!
+2. "castRoles" MUST list ONLY the exact {{Role}} tokens from the Official Cast list who physically appear in frame (photo), speak (audio), or are explicitly referenced/involved (text). Use [] if prop/environment only.
+3. NEVER hardcode hair color, skin tone, ethnicity, gender nouns ("man"/"woman"), or specific clothing! Reference {{Role}} tokens so the mystery adapts seamlessly to any friend group.
+4. For PHOTO modality: populate "setting", "actionEmotion", "mustHaveProps" (array of every required visible object/clue detail), and "cameraStyle".
+5. For AUDIO modality: populate "recordingType", "overallTone", and "lineDirections" ({ "speaker": "{{Role}}", "emotion": "<emotion>", "deliveryNote": "<cue>", "pauseAfterMs": <150-650> }).
+6. For TEXT modality (chat, receipt, document, search_log, social_post, handwritten_note, medical_rx, call_sheet): populate:
+   - "keyFactsToInclude": array of every concrete fact, clock timestamp (e.g. "10:15 PM"), dollar amount, room, or evidence detail that MUST appear in the clue text.
+   - "voiceTone": concise in-world voice/tone (e.g. "Panicked late-night texts", "Cold toxicology slip", "Petty reality-TV draft").
+   - "mustAvoidSpoilers": array of guardrails (e.g. "Do not reveal the killer in Round 1/2", "Victim cannot send texts after Time of Death").
 
 Respond with VALID JSON ONLY:
 {
@@ -142,7 +150,10 @@ Respond with VALID JSON ONLY:
   "overallTone": "<overall audio emotional vibe & pacing, or null>",
   "lineDirections": [
     { "speaker": "{{Role}}", "emotion": "<emotion>", "deliveryNote": "<cue>", "pauseAfterMs": 260 }
-  ]
+  ],
+  "keyFactsToInclude": ["<concrete timestamp, amount, room, or fact that MUST appear in text clue>"],
+  "voiceTone": "<in-world writing tone for text clue, or null>",
+  "mustAvoidSpoilers": ["<spoiler or timeline guardrail>"]
 }`;
 
         const res = await model.generateContent({
@@ -200,6 +211,15 @@ Respond with VALID JSON ONLY:
           recordingType: parsed.recordingType || input.recordingType || undefined,
           overallTone: parsed.overallTone || input.overallTone || undefined,
           lineDirections: cleanLineDirections,
+          keyFactsToInclude: Array.isArray(parsed.keyFactsToInclude)
+            ? parsed.keyFactsToInclude.map((f: any) => String(f).trim()).filter(Boolean)
+            : undefined,
+          voiceTone: parsed.voiceTone ? String(parsed.voiceTone).trim() : undefined,
+          mustAvoidSpoilers: Array.isArray(parsed.mustAvoidSpoilers)
+            ? parsed.mustAvoidSpoilers.map((s: any) => String(s).trim()).filter(Boolean)
+            : undefined,
+          spiceCeiling,
+          roundNumber,
           mysterySetting: mystery?.theme || undefined,
         });
         usedAi = true;
@@ -217,6 +237,8 @@ Respond with VALID JSON ONLY:
           cameraStyle: input.cameraStyle,
           recordingType: input.recordingType,
           overallTone: input.overallTone,
+          spiceCeiling,
+          roundNumber,
           mysterySetting: mystery?.theme || undefined,
         });
       }
@@ -233,6 +255,8 @@ Respond with VALID JSON ONLY:
         cameraStyle: input.cameraStyle,
         recordingType: input.recordingType,
         overallTone: input.overallTone,
+        spiceCeiling,
+        roundNumber,
         mysterySetting: mystery?.theme || undefined,
       });
     }

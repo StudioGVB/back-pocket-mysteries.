@@ -425,16 +425,34 @@ export function ClueVerificationProofCard({
         <div className={`rounded-xl border p-2.5 space-y-1.5 ${subCardBg}`}>
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className={`text-[9px] font-black uppercase tracking-widest ${mutedText}`}>
-              📝 Text, Names, Pronouns &amp; Master Timeline Fact-Check
-              {text.healed ? ' • ⚡ Auto-Healed' : ''}
+              📝 Text Continuity, UI Format &amp; Fact-Check
+              {text.healed ? ` • ⚡ Auto-Healed${text.retriedCount ? ` (${text.retriedCount}x)` : ''}` : ''}
             </span>
             <div className="flex flex-wrap items-center gap-1">
               <CheckPill passed={text.namesValid} warn={text.unverified} label="Names" isDark={isDark} />
               <CheckPill passed={text.pronounsValid} warn={text.unverified} label="Pronouns" isDark={isDark} />
               <CheckPill passed={text.physicalTraitsValid !== false} warn={text.unverified} label="Traits" isDark={isDark} />
               <CheckPill passed={text.plotAligned} warn={text.unverified} label="Timeline" isDark={isDark} />
+              <CheckPill passed={text.formatStructureValid !== false} warn={text.unverified} label="UI Format" isDark={isDark} />
+              <CheckPill passed={text.keyFactsCovered !== false} warn={text.unverified} label="Key Facts" isDark={isDark} />
+              <CheckPill passed={text.spiceLevelValid !== false} warn={text.unverified} label="Spice Lock" isDark={isDark} />
+              <CheckPill passed={text.noPrematureSpoilers !== false} warn={text.unverified} label="0 Spoilers" isDark={isDark} />
             </div>
           </div>
+
+          {text.missingKeyFacts && text.missingKeyFacts.length > 0 && (
+            <p className="text-[10px] font-bold text-rose-500">
+              Missing required facts: {text.missingKeyFacts.join(', ')}
+            </p>
+          )}
+
+          {text.textIssues && text.textIssues.length > 0 && !text.passed && (
+            <ul className="space-y-0.5 text-[10px] font-bold text-rose-500 list-disc pl-4">
+              {text.textIssues.map((iss, idx) => (
+                <li key={idx}>{iss}</li>
+              ))}
+            </ul>
+          )}
 
           {text.involvedCharacters && text.involvedCharacters.length > 0 && !compact && (
             <div className="flex flex-wrap items-center gap-1.5">

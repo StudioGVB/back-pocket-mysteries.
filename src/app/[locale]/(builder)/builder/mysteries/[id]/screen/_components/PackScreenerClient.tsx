@@ -1535,14 +1535,12 @@ export function PackScreenerClient({
           />
           {showClueProofCards && (
             <div className="mt-3 space-y-2.5">
-              {(hasVisualPhotoOrPrompt || resolvedClueFormat === 'audio' || Boolean(clue.generation_prompt)) && (
-                <CluePromptBriefPopover
-                  clue={clue}
-                  characters={activeCharacters}
-                  mode={useFriendNames ? 'hydrated' : 'blueprint'}
-                  theme="dark"
-                />
-              )}
+              <CluePromptBriefPopover
+                clue={clue}
+                characters={activeCharacters}
+                mode={useFriendNames ? 'hydrated' : 'blueprint'}
+                theme="dark"
+              />
               <ClueVerificationProofCard
                 stamp={extractClueVerificationStamp(clue.internal_notes)}
                 clueFormat={resolvedClueFormat}

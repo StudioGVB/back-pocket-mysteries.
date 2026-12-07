@@ -20,7 +20,7 @@ export interface CluePromptSpec {
   modality: CluePromptModality;
   /** Layer 1: Short, plain-English human-readable brief (uses {{Role}} tokens in Base Packs) */
   shortPrompt: string;
-  /** Layer 2: Compiled strict AI production prompt (exact machine language for Gemini Image / ElevenLabs / Verifier) */
+  /** Layer 2: Compiled strict AI production prompt (exact machine language for Gemini Image / ElevenLabs / Text Generator & Verifier) */
   fullAiPrompt: string;
   /** Explicit canonical {{Role}} tokens expected in this clue (or empty if Prop/Environment Only) */
   castRoles: string[];
@@ -33,6 +33,12 @@ export interface CluePromptSpec {
   recordingType?: string;
   overallTone?: string;
   lineDirections?: AudioLineDirection[];
+  // Text-specific structured checklist (used by both Text Generator and 7-Point Text Verifier)
+  textFormat?: string;
+  keyFactsToInclude?: string[];
+  mustAvoidSpoilers?: string[];
+  voiceTone?: string;
+  spiceCeiling?: 'clean' | 'mild' | 'spicy' | 'filthy';
   // Sync metadata
   syncedAt: string;
   isCustomAiPrompt?: boolean;
@@ -43,8 +49,102 @@ const PROMPT_SPEC_TAG_REGEX = /\[PROMPT_SPEC:(\{[\s\S]*?\})\]/i;
 export function inferClueModality(clueFormat?: ClueFormat | string | null, clue?: any): CluePromptModality {
   const fmt = String(clueFormat || (clue ? inferClueFormat(clue) : '') || '').toLowerCase();
   if (fmt === 'audio') return 'audio';
-  if (fmt === 'cctv' || fmt === 'physical_prop' || fmt === 'social_post') return 'photo';
+  if (fmt === 'cctv' || fmt === 'physical_prop') return 'photo';
   return 'text';
+}
+
+/**
+ * Canonical UI-parser-verified formatting blueprint for EVERY text clue format in Back Pocket Mysteries.
+ * Shared by Layer-2 Prompt Compilation, Text Generation (`generateClueDescriptionAction`), and Text Verification!
+ */
+export function getCanonicalTextFormatBlueprint(
+  format: string,
+  clueTitle?: string
+): string {
+  const fmt = String(format || 'document').toLowerCase().trim();
+  const safeTitle = clueTitle?.trim() || 'Exhibit';
+
+  switch (fmt) {
+    case 'chat':
+      return `Format as an authentic 3 to 5 message SMS/DM thread so ChatClueView renders crisp bubbles:
+[10:42 PM] {{Role A}}: Short, punchy in-character message
+[10:43 PM] {{Role B}}: Defensive or damning reply
+[10:44 PM] {{Role A}}: Sharp follow-up with key clue fact
+[Status: SEEN]`;
+
+    case 'receipt':
+      return `Format as an itemized store/bar/hotel thermal receipt so ReceiptClueView renders itemized rows:
+Venue: THE VELVET LOUNGE
+Date: 10:15 PM
+1x Item Description $140.00
+2x Second Item $44.00
+Total: $184.00
+Note: 1-sentence forensic observation linking {{Role}} to this transaction.`;
+
+    case 'search_log':
+      return `Format as a recovered browser history or security system audit log so SearchLogClueView renders query/log entries:
+Device: {{Role}}'s Smartphone
+10:08 PM - "exact incriminating search query or system event"
+10:12 PM - "second timestamped query or deleted file entry"
+10:14 PM - "third query showing intent or panic"
+Note: 1-sentence note explaining why this log contradicts {{Role}}'s alibi.`;
+
+    case 'social_post':
+      return `Format as a social media post or unposted draft so SocialClueView renders handle, metadata, and caption:
+Handle: @character_handle
+Draft Saved: 10:22 PM
+Location: Venue / Room Name
+Caption: Punchy, in-character caption revealing drama or timeline evidence involving {{Role}}.
+Tags: #tag1 #tag2`;
+
+    case 'handwritten_note':
+      return `Format as a personal diary entry, torn note, or phone checklist so NoteClueView renders authentic lines:
+Date: 9:50 PM
+Recovered From: {{Role}}'s clutch / nightstand
+- Bullet or handwritten line 1 with concrete detail
+- Bullet or handwritten line 2 revealing secret motive or plan
+Signed: {{Role}}`;
+
+    case 'medical_rx':
+      return `Format as a pharmacy prescription label or toxicology slip so MedicalClueView renders prescription fields:
+Medication: Exact Drug / Compound Name (Dosage)
+Prescribed To: {{Role}}
+Issue Date: Date / Time
+Ref: RX-4821
+Warning: Critical dosage/interaction warning tying directly to the crime method.
+Note: 1-sentence lab/forensic note linking this slip to the scene.`;
+
+    case 'call_sheet':
+      return `Format as a backstage/venue clipboard schedule with a pinned sticky note so CallSheetClueView renders directives:
+Header: VENUE SCHEDULE & CALL SHEET
+- 9:30 PM: Scheduled event or staff directive
+- 10:00 PM: Key location/access directive involving {{Role}}
+- 10:15 PM: Timeline checkpoint
+Sticky Note: Urgent handwritten sticky note warning or secret reminder. — {{Role}}`;
+
+    case 'cctv':
+      return `Format as a security camera log entry:
+Header: SECURITY CAM STILL • ROOM NAME
+Timestamp: 10:15 PM
+Visual: 1 to 2 sentences describing the exact movement or confrontation captured on camera involving {{Role}}.`;
+
+    case 'audio':
+      return `Format as a multi-speaker intercepted voice recording transcript (2 to 5 spoken lines):
+Recording Duration: 26 Seconds
+{{Role A}}: [hushed, tense] First spoken line addressing {{Role B}} naturally...
+{{Role B}}: [panicked, defensive] Sharp spoken reply revealing a secret...`;
+
+    case 'physical_prop':
+      return `Write a concise, atmospheric 2 to 3 sentence forensic crime-scene observation describing the physical item, where it was found, and what concrete detail ties it to {{Role}}.`;
+
+    case 'document':
+    default:
+      return `Format as an official forensic dossier, financial ledger, email, or formal memo so DocumentClueView renders structured metadata + body:
+SUBJECT: ${safeTitle}
+DATE: 10:15 PM
+STATUS: CONFIDENTIAL EXHIBIT
+Write 2 to 4 crisp sentences of concrete in-world evidence linking {{Role}} to the facts/timestamps.`;
+  }
 }
 
 export function extractCluePromptSpec(
@@ -129,6 +229,11 @@ export function compileCluePromptSpecDeterministically(input: {
   recordingType?: string;
   overallTone?: string;
   lineDirections?: AudioLineDirection[];
+  keyFactsToInclude?: string[];
+  mustAvoidSpoilers?: string[];
+  voiceTone?: string;
+  spiceCeiling?: 'clean' | 'mild' | 'spicy' | 'filthy';
+  roundNumber?: number | null;
   mysterySetting?: string;
 }): CluePromptSpec {
   const shortPrompt = input.shortPrompt.trim();
@@ -296,20 +401,91 @@ export function compileCluePromptSpecDeterministically(input: {
     };
   }
 
-  // Text / Document / Chat / Receipt / Note / Search Log
+  // Text / Chat / Receipt / Document / Search Log / Social Post / Handwritten Note / Medical Rx / Call Sheet
+  const textFormat = fmt || 'document';
+  const formatBlueprint = getCanonicalTextFormatBlueprint(textFormat, input.clueTitle);
+
+  // Auto-extract explicit clock timestamps & dollar amounts from description/brief if keyFactsToInclude wasn't passed
+  const extractedFacts: string[] = [];
+  if (!input.keyFactsToInclude || input.keyFactsToInclude.length === 0) {
+    const sourceText = `${shortPrompt} ${input.clueDescription || ''}`;
+    const times = sourceText.match(/\b\d{1,2}:\d{2}\s*(?:AM|PM)\b/gi) || [];
+    const money = sourceText.match(/\$\d[\d,]*(?:\.\d{2})?/g) || [];
+    for (const item of [...times, ...money]) {
+      const clean = item.trim();
+      if (clean && !extractedFacts.some((f) => f.toLowerCase() === clean.toLowerCase())) {
+        extractedFacts.push(clean);
+      }
+    }
+  }
+  const keyFactsToInclude = (
+    input.keyFactsToInclude && input.keyFactsToInclude.length > 0
+      ? input.keyFactsToInclude
+      : extractedFacts
+  )
+    .map((f) => f.trim())
+    .filter(Boolean);
+
+  const spiceCeiling = input.spiceCeiling || 'mild';
+  const spiceRuleText =
+    spiceCeiling === 'clean'
+      ? 'CLEAN (SFW & Family): 0 swearing/cussing AND 0 romantic love-affair/cheating subplots between players. Murder, blackmail, sabotage, and greed are allowed.'
+      : spiceCeiling === 'mild'
+      ? 'MILD (PG-13 Dialogue): Romantic affairs/betrayal allowed, but STRICTLY 0 swearing/cussing, 0 catfights/bitch slaps, 0 sex tapes.'
+      : spiceCeiling === 'spicy'
+      ? 'SPICY: Edgy drama & mild cussing allowed, but STRICTLY 0 heavy F-bombs and 0 hard drugs.'
+      : 'FILTHY (18+ Unfiltered): Adults-only unfiltered dialogue permitted.';
+
+  const mustAvoidSpoilers =
+    input.mustAvoidSpoilers && input.mustAvoidSpoilers.length > 0
+      ? input.mustAvoidSpoilers.map((s) => s.trim()).filter(Boolean)
+      : [
+          ...(input.roundNumber && input.roundNumber < 3
+            ? [`Round ${input.roundNumber} Spoiler Lock: NEVER confess to the murder or uniquely name the killer early.`]
+            : []),
+          'Timeline Lock: NEVER have the Victim send texts, post online, or sign anything AFTER Time of Death.',
+        ];
+
+  const voiceTone =
+    input.voiceTone?.trim() ||
+    (textFormat === 'chat'
+      ? 'Punchy, urgent, authentic SMS/DM texting voice'
+      : textFormat === 'social_post'
+      ? 'Dramatic, gossipy social media voice'
+      : textFormat === 'handwritten_note'
+      ? 'Personal, hurried, emotional in-character handwriting'
+      : textFormat === 'receipt' || textFormat === 'search_log' || textFormat === 'medical_rx'
+      ? 'Crisp, authentic real-world system/forensic record'
+      : 'Authentic in-world document voice (zero AI narrator filler)');
+
   const fullAiPrompt = [
-    `TEXT EVIDENCE SPEC (${(fmt || 'document').toUpperCase()}):`,
-    `BRIEF: ${shortPrompt || input.clueTitle || 'In-world text evidence'}`,
-    `CAST ROLES REFERENCED: ${castRoles.length > 0 ? castRoles.join(', ') : 'Context / environment only'}`,
-    `STRICT RULES: Use only canonical {{Role}} and {{Role_he}}/{{Role_him}}/{{Role_his}} tokens (zero hardcoded pronouns or fake names). Stay 100% consistent with the mystery timeline and Victim Time of Death.`,
+    `TEXT EVIDENCE PRODUCTION SPEC (${textFormat.toUpperCase()}):`,
+    `SHORT BRIEF: ${shortPrompt || input.clueTitle || 'In-world text evidence'}`,
+    `CAST ROLES LOCKED: ${castRoles.length > 0 ? castRoles.join(', ') : 'Context / environment only'}`,
+    `IN-WORLD VOICE & TONE: ${voiceTone}.`,
+    keyFactsToInclude.length > 0
+      ? `REQUIRED FACTS & TIMESTAMPS (MUST ALL APPEAR VERBATIM IN THE TEXT):\n${keyFactsToInclude.map((f) => `- ${f}`).join('\n')}`
+      : `REQUIRED FACTS & TIMESTAMPS: Include every concrete time, location, item, and motive detail from the short brief.`,
+    `MANDATORY UI FORMAT BLUEPRINT (SO THE APP RENDERS THIS CLUE CLEANLY):\n${formatBlueprint}`,
+    `SPICE CEILING: ${spiceRuleText}`,
+    `SPOILER & TIMELINE GUARDRAILS:\n${mustAvoidSpoilers.map((s) => `- ${s}`).join('\n')}`,
+    `STRICT WRITING & GENDER-FLEX TOKEN RULES:`,
+    `- NEVER invent fake names or uncast characters. Use ONLY canonical {{Role}} tokens from the cast.`,
+    `- NEVER hardcode third-person pronouns (he/she/him/her/his) or gendered family nouns (husband/wife/brother/sister) when referring to a {{Role}} — ALWAYS use {{Role_he}}, {{Role_him}}, {{Role_his}}, {{Role_himself}}, {{Role_spouse}}, {{Role_sibling}}, {{Role_inlaw}} so every mystery adapts cleanly to all-female or all-male parties.`,
+    `- ZERO em-dashes (—) and ZERO robotic narrator phrases ("Interestingly,", "It appears that...", "As noted,").`,
   ].join('\n');
 
   return {
     version: 1,
     modality: 'text',
+    textFormat,
     shortPrompt: shortPrompt || input.clueTitle || 'Text evidence clue',
     fullAiPrompt,
     castRoles,
+    keyFactsToInclude,
+    mustAvoidSpoilers,
+    voiceTone,
+    spiceCeiling,
     syncedAt: new Date().toISOString(),
   };
 }
@@ -324,6 +500,7 @@ export function resolveCluePromptSpec(clue: {
   format?: ClueFormat | string | null;
   generation_prompt?: string | null;
   internal_notes?: string | null;
+  round_number?: number | null;
 }): CluePromptSpec & { isLegacyDerived?: boolean } {
   const saved = extractCluePromptSpec(clue.internal_notes);
   if (saved) {
@@ -347,6 +524,12 @@ export function resolveCluePromptSpec(clue: {
       derivedShort = speakers.length > 0
         ? `Audio recording featuring ${speakers.join(' and ')} — ${(clue.title || 'Voice clue').trim()}`
         : `Audio recording: ${(clue.title || 'Voice clue').trim()}`;
+    } else if (modality === 'text') {
+      const roles = extractRoleTokensFromText(rawDesc);
+      const fmtLabel = String(clue.format || inferClueFormat(clue) || 'document').replace(/_/g, ' ');
+      derivedShort = roles.length > 0
+        ? `${fmtLabel.charAt(0).toUpperCase() + fmtLabel.slice(1)} evidence involving ${roles.join(' and ')} — ${(clue.title || '').trim()}`
+        : `${fmtLabel.charAt(0).toUpperCase() + fmtLabel.slice(1)}: ${(clue.title || rawDesc.slice(0, 120)).trim()}`;
     } else {
       const firstSentence = rawDesc.split(/(?<=[.!?])\s+/)[0] || clue.title || '';
       derivedShort = firstSentence.slice(0, 180);
@@ -358,10 +541,11 @@ export function resolveCluePromptSpec(clue: {
 
   const compiled = compileCluePromptSpecDeterministically({
     modality,
-    clueFormat: clue.format,
+    clueFormat: clue.format || inferClueFormat(clue),
     clueTitle: clue.title || undefined,
     clueDescription: rawDesc,
     shortPrompt: derivedShort,
+    roundNumber: clue.round_number,
   });
 
   return {
@@ -409,6 +593,9 @@ export function hydrateCluePromptSpec(
     setting: h(spec.setting),
     actionEmotion: h(spec.actionEmotion),
     mustHaveProps: spec.mustHaveProps?.map((p) => h(p) || p),
+    keyFactsToInclude: spec.keyFactsToInclude?.map((f) => h(f) || f),
+    mustAvoidSpoilers: spec.mustAvoidSpoilers?.map((s) => h(s) || s),
+    voiceTone: h(spec.voiceTone),
     lineDirections: spec.lineDirections?.map((ld) => ({
       ...ld,
       speaker: h(ld.speaker) || ld.speaker,

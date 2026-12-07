@@ -4,7 +4,17 @@ import {
   getCharacterRoleTitle,
   hydrateTextWithCharacters,
 } from '@/utils/hydration';
-import { inferClueFormat } from '@/utils/clue-format';
+import {
+  inferClueFormat,
+  parseCallSheetClue,
+  parseChatClue,
+  parseDocumentClue,
+  parseMedicalClue,
+  parseNoteClue,
+  parseReceiptClue,
+  parseSearchLogClue,
+  parseSocialClue,
+} from '@/utils/clue-format';
 
 export type VerificationStatus = 'passed' | 'healed' | 'needs_review' | 'failed' | 'unverified';
 
@@ -73,6 +83,14 @@ export interface ClueVerificationStamp {
     pronounsValid: boolean;
     physicalTraitsValid?: boolean;
     plotAligned: boolean;
+    formatStructureValid?: boolean;
+    keyFactsCovered?: boolean;
+    spiceLevelValid?: boolean;
+    noPrematureSpoilers?: boolean;
+    genderFlexValid?: boolean;
+    missingKeyFacts?: string[];
+    textIssues?: string[];
+    retriedCount?: number;
     healed: boolean;
     involvedCharacters?: Array<{
       id: string;
@@ -542,6 +560,249 @@ export function runDeterministicPackAudit({
     duplicateAudioVoiceCount,
     hostSpoilerLeakCount: hostSpoilerWarnings.length,
     hostSpoilerWarnings,
+    issues,
+  };
+}
+
+export interface DeterministicTextClueAudit {
+  passed: boolean;
+  formatStructureValid: boolean;
+  keyFactsCovered: boolean;
+  spiceLevelValid: boolean;
+  noPrematureSpoilers: boolean;
+  genderFlexValid: boolean;
+  cleanProseValid: boolean;
+  missingKeyFacts: string[];
+  issues: string[];
+}
+
+/**
+ * DETERMINISTIC $0 HARD-VALIDATOR FOR TEXT CLUES (runs BOTH before AND after any AI heal!).
+ * Guarantees Gemini can NEVER rubber-stamp a broken heal:
+ * 1. Real UI Parser Check (ChatClueView bubbles, Receipt items, SearchLog queries, Social handle/caption, Medical Rx, CallSheet, Note, Document)
+ * 2. Key Facts Coverage (verifies every required timestamp, dollar amount, or fact in CluePromptSpec.keyFactsToInclude appears)
+ * 3. 4-Tier Spice Ceiling Guardrail (clean / mild / spicy / filthy)
+ * 4. Round 1/2 Premature Spoiler Shield
+ * 5. Base Pack Gender-Flex Token Hygiene (warns/fails if raw {{Role}} blueprint hardcodes he/she/his/her right next to a token)
+ * 6. Clean Prose & Punctuation (zero em-dashes, zero robot narrator filler, zero unknown {{tokens}})
+ */
+export function validateTextClueDeterministically(input: {
+  clueTitle: string;
+  clueDescription: string;
+  clueFormat: string;
+  characters: any[];
+  roundNumber?: number | null;
+  spiceLevel?: 'clean' | 'mild' | 'spicy' | 'filthy' | string | null;
+  keyFactsToInclude?: string[];
+  preserveTokens?: boolean;
+}): DeterministicTextClueAudit {
+  const issues: string[] = [];
+  const rawDesc = String(input.clueDescription || '').trim();
+  const hydratedTitle = hydrateTextWithCharacters(input.clueTitle || '', input.characters || [], 'print');
+  const hydratedDesc = hydrateTextWithCharacters(rawDesc, input.characters || [], 'print');
+  const fmt = String(input.clueFormat || 'document').toLowerCase().trim();
+
+  // 1. REAL UI PARSER VALIDATION
+  let formatStructureValid = true;
+  if (rawDesc.length < 12) {
+    formatStructureValid = false;
+    issues.push('Text clue body is too short or empty.');
+  } else if (fmt === 'chat') {
+    const parsed = parseChatClue(hydratedTitle, hydratedDesc);
+    if (!parsed.bubbles || parsed.bubbles.length < 2) {
+      formatStructureValid = false;
+      issues.push(
+        `Chat UI parser found only ${parsed.bubbles?.length || 0} bubble(s); needs >= 2 lines formatted as "[10:42 PM] {{Role}}: message" so ChatClueView renders bubbles cleanly.`
+      );
+    }
+  } else if (fmt === 'receipt') {
+    const parsed = parseReceiptClue(hydratedTitle, hydratedDesc);
+    if ((!parsed.items || parsed.items.length === 0) && !parsed.total) {
+      formatStructureValid = false;
+      issues.push(
+        'Receipt UI parser found 0 itemized rows and no Total; format items as "1x Item Name $25.00" so ReceiptClueView renders a thermal receipt.'
+      );
+    }
+  } else if (fmt === 'search_log') {
+    const parsed = parseSearchLogClue(hydratedTitle, hydratedDesc);
+    if (
+      (!parsed.queries || parsed.queries.length === 0) &&
+      (!parsed.metaRows || parsed.metaRows.length === 0) &&
+      !parsed.errorBanner
+    ) {
+      formatStructureValid = false;
+      issues.push(
+        'SearchLog UI parser found 0 timestamped queries or system log entries; format lines as `10:12 PM - "search query"`.'
+      );
+    }
+  } else if (fmt === 'social_post') {
+    const parsed = parseSocialClue(hydratedTitle, hydratedDesc);
+    if (!parsed.mainCaption && (!parsed.captions || parsed.captions.length === 0) && !parsed.bio) {
+      formatStructureValid = false;
+      issues.push(
+        'SocialClueView parser found no caption or post text; include "Handle: @..." and "Caption: ...".'
+      );
+    }
+  } else if (fmt === 'medical_rx') {
+    const parsed = parseMedicalClue(hydratedTitle, hydratedDesc);
+    if (!parsed.medication && !parsed.prescribedTo && !parsed.warning) {
+      formatStructureValid = false;
+      issues.push(
+        'MedicalClueView parser found no Medication/Prescribed To/Warning fields; structure as a real Rx label.'
+      );
+    }
+  } else if (fmt === 'call_sheet') {
+    const parsed = parseCallSheetClue(hydratedTitle, hydratedDesc);
+    if ((!parsed.directives || parsed.directives.length === 0) && !parsed.stickyNote) {
+      formatStructureValid = false;
+      issues.push(
+        'CallSheetClueView parser found 0 directives and no sticky note; include bulleted schedule directives or a "Sticky Note:" line.'
+      );
+    }
+  } else if (fmt === 'handwritten_note') {
+    const parsed = parseNoteClue(hydratedTitle, hydratedDesc);
+    if ((!parsed.items || parsed.items.length === 0) && (!parsed.paragraphs || parsed.paragraphs.length === 0)) {
+      formatStructureValid = false;
+      issues.push('NoteClueView parser found no note lines or checklist items.');
+    }
+  } else if (fmt === 'document') {
+    const parsed = parseDocumentClue(hydratedTitle, hydratedDesc);
+    if (!parsed.body && (!parsed.sections || parsed.sections.length === 0)) {
+      formatStructureValid = false;
+      issues.push('DocumentClueView parser found no document body or sections.');
+    }
+  }
+
+  // 2. KEY FACTS COVERAGE CHECK (against CluePromptSpec.keyFactsToInclude)
+  const missingKeyFacts: string[] = [];
+  const normSearch = `${hydratedTitle} ${hydratedDesc} ${rawDesc}`.toLowerCase().replace(/\s+/g, ' ');
+  for (const fact of input.keyFactsToInclude || []) {
+    const cleanFact = String(fact || '').trim();
+    if (cleanFact.length < 2) continue;
+    const normFact = cleanFact.toLowerCase().replace(/\s+/g, ' ');
+    // Exact substring OR strong keyword match for multi-word facts
+    if (normSearch.includes(normFact)) continue;
+    const keyTokens = normFact
+      .replace(/[^a-z0-9:$'\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 || /\d/.test(w));
+    const hits = keyTokens.filter((tok) => normSearch.includes(tok));
+    const covered = keyTokens.length > 0 && hits.length / keyTokens.length >= 0.7;
+    if (!covered) {
+      missingKeyFacts.push(cleanFact);
+    }
+  }
+  const keyFactsCovered = missingKeyFacts.length === 0;
+  if (!keyFactsCovered) {
+    issues.push(`Missing required key fact(s) from prompt brief: ${missingKeyFacts.join(', ')}`);
+  }
+
+  // 3. 4-TIER SPICE LEVEL GUARDRAIL (AGENTS.md rubric)
+  const spice = String(input.spiceLevel || 'mild').toLowerCase().trim();
+  let spiceLevelValid = true;
+  const fBombRegex = /\b(fuck(?:ing|ed|er|s)?|motherfuck(?:er|ing)?|cocaine|snorting\s+lines)\b/i;
+  const spicySwearOrCatfightRegex =
+    /\b(bitch(?:es|y)?|bullshit|shit(?:ty|ting)?|asshole|slut|whore|wtf|stfu|sex\s+tape|leaked\s+nudes|onlyfans|bitch\s+slap)\b/i;
+  const cleanAffairRegex =
+    /\b(secret\s+(?:affair|lover|fling)|cheating\s+on\s+(?:him|her|their|my|your)|sleeping\s+with|slept\s+with|mistress|one-night\s+stand)\b/i;
+
+  if (spice === 'clean') {
+    if (fBombRegex.test(hydratedDesc) || spicySwearOrCatfightRegex.test(hydratedDesc)) {
+      spiceLevelValid = false;
+      issues.push('Spice violation (Clean): contains swearing/explicit language not allowed in Clean/Family packs.');
+    }
+    if (cleanAffairRegex.test(hydratedDesc)) {
+      spiceLevelValid = false;
+      issues.push('Spice violation (Clean): contains romantic affair/cheating language forbidden in Clean/SFW packs.');
+    }
+  } else if (spice === 'mild') {
+    if (fBombRegex.test(hydratedDesc) || spicySwearOrCatfightRegex.test(hydratedDesc)) {
+      spiceLevelValid = false;
+      issues.push('Spice violation (Mild): contains swearing/cussing or explicit phrasing (Mild dialogue must stay PG-13 with 0 cussing).');
+    }
+  } else if (spice === 'spicy') {
+    if (fBombRegex.test(hydratedDesc)) {
+      spiceLevelValid = false;
+      issues.push('Spice violation (Spicy): contains heavy F-bombs or hard drugs reserved for Filthy (18+) packs.');
+    }
+  }
+
+  // 4. ROUND 1 / ROUND 2 PREMATURE SPOILER SHIELD
+  let noPrematureSpoilers = true;
+  if (input.roundNumber && input.roundNumber < 3) {
+    const prematureConfessionRegex =
+      /\b(i\s+(?:killed|murdered|poisoned|strangled|stabbed|shot)\s+|confess(?:ed|ing)?\s+to\s+(?:the\s+)?murder|i\s+am\s+the\s+(?:killer|murderer)|yes,?\s+i\s+did\s+it\b.*\b(?:kill|murder|poison))\b/i;
+    if (prematureConfessionRegex.test(hydratedDesc)) {
+      noPrematureSpoilers = false;
+      issues.push(
+        `Round ${input.roundNumber} Spoiler Leak: clue appears to contain a direct murder confession before Round 3.`
+      );
+    }
+  }
+
+  // 5. BASE PACK GENDER-FLEX TOKEN HYGIENE (only when authoring tokenized Base Packs)
+  let genderFlexValid = true;
+  if (input.preserveTokens && rawDesc.includes('{{')) {
+    // Detect obvious third-person hardcoded pronouns right after a {{Role}} token on the same clause
+    const hardcodedPronounAfterRole =
+      /\{\{[^}_]+\}\}(?:[^.!?\n]{0,45})\b(?:he|she|him|her|his|hers|himself|herself|husband|wife|brother|sister|brother-in-law|sister-in-law)\b/i;
+    if (hardcodedPronounAfterRole.test(rawDesc)) {
+      genderFlexValid = false;
+      issues.push(
+        'Base Pack Gender-Flex warning: found a hardcoded pronoun/family noun (he/she/his/her/husband/wife/brother/sister) next to a {{Role}} token instead of {{Role_he}}/{{Role_his}}/{{Role_spouse}}/{{Role_sibling}}.'
+      );
+    }
+  }
+
+  // 6. CLEAN PROSE, ZERO EM-DASHES & ZERO ROBOT NARRATOR FILLER
+  let cleanProseValid = true;
+  if (rawDesc.includes('—')) {
+    cleanProseValid = false;
+    issues.push('Contains em-dash (—) punctuation; replace with commas, periods, or colons.');
+  }
+  if (/\b(interestingly,|it appears that|as the evidence clearly shows|notably,)\b/i.test(hydratedDesc)) {
+    cleanProseValid = false;
+    issues.push('Contains robotic AI narrator phrasing instead of authentic in-world evidence text.');
+  }
+
+  // Unknown {{token}} leak check
+  const knownRoots = new Set(
+    (input.characters || []).flatMap((c: any) => {
+      const r = getCharacterRoleTitle(c).toLowerCase().trim();
+      const n = getCharacterDisplayName(c).toLowerCase().trim();
+      return [r, r.replace(/^the\s+/, ''), n].filter(Boolean);
+    })
+  );
+  const rawTokens = rawDesc.match(/\{\{([^}]+)\}\}/g) || [];
+  const unknownTokens = rawTokens.filter((tok) => {
+    const inner = tok.slice(2, -2).trim().toLowerCase();
+    const root = inner.replace(
+      /_(he|him|his|himself|she|her|hers|herself|sibling|spouse|inlaw|possessive|role|name|first|outfit)$/i,
+      ''
+    );
+    return knownRoots.size > 0 && !knownRoots.has(root) && !knownRoots.has(root.replace(/^the\s+/, ''));
+  });
+  if (unknownTokens.length > 0) {
+    cleanProseValid = false;
+    issues.push(`Unknown/typo'd character token(s): ${unknownTokens.join(', ')}`);
+  }
+
+  const passed =
+    formatStructureValid &&
+    keyFactsCovered &&
+    spiceLevelValid &&
+    noPrematureSpoilers &&
+    cleanProseValid;
+
+  return {
+    passed,
+    formatStructureValid,
+    keyFactsCovered,
+    spiceLevelValid,
+    noPrematureSpoilers,
+    genderFlexValid,
+    cleanProseValid,
+    missingKeyFacts,
     issues,
   };
 }

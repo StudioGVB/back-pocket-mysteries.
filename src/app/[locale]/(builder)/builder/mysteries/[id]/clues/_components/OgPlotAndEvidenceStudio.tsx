@@ -581,17 +581,15 @@ export function OgPlotAndEvidenceStudio({
             </div>
           )}
 
-          {/* Admin-Only Two-Layer Prompt: Short Legible Brief + `?` Full Compiled AI Prompt */}
-          {(isPhotoClue || isAudioClue || Boolean(clue.generation_prompt)) && (
-            <CluePromptBriefPopover
-              clue={clue}
-              characters={characters}
-              mode="blueprint"
-              theme="light"
-              onRecompile={() => void handleRecompileCluePrompt(clue)}
-              isRecompiling={recompilingClueId === clue.id}
-            />
-          )}
+          {/* Admin-Only Two-Layer Prompt: Short Legible Brief + `?` Full Compiled AI Prompt (Photo, Audio & Text Clues) */}
+          <CluePromptBriefPopover
+            clue={clue}
+            characters={characters}
+            mode="blueprint"
+            theme="light"
+            onRecompile={() => void handleRecompileCluePrompt(clue)}
+            isRecompiling={recompilingClueId === clue.id}
+          />
         </div>
 
         {/* Bottom Action Bar: Media Regeneration + Per-Clue Verifier + OG Builder Link */}

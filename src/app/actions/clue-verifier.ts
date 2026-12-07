@@ -15,6 +15,7 @@ import {
   getCharacterRoleTitle,
   getGuestPhysicalDescription,
   hydrateTextWithCharacters,
+  stripEmDashes,
   tokenizeTextWithCharacterRoles,
 } from '@/utils/hydration';
 import {
@@ -26,9 +27,11 @@ import {
   extractClueVerificationStamp,
   resolveStampStatus,
   runDeterministicClueChecks,
+  validateTextClueDeterministically,
 } from '@/utils/clue-verification';
 import {
   extractCluePromptSpec,
+  getCanonicalTextFormatBlueprint,
   hydrateCluePromptSpec,
 } from '@/utils/clue-prompt-spec';
 import { extractAgeFromAvatarUrl } from '@/utils/avatar';
@@ -342,6 +345,11 @@ export async function verifyAndHealClueText({
   mysterySetting,
   characters,
   preserveTokens = true,
+  roundNumber,
+  spiceLevel,
+  shortPrompt,
+  keyFactsToInclude,
+  voiceTone,
 }: {
   clueTitle: string;
   clueDescription: string;
@@ -353,6 +361,11 @@ export async function verifyAndHealClueText({
   mysterySetting?: string;
   characters: any[];
   preserveTokens?: boolean;
+  roundNumber?: number | null;
+  spiceLevel?: 'clean' | 'mild' | 'spicy' | 'filthy' | string | null;
+  shortPrompt?: string;
+  keyFactsToInclude?: string[];
+  voiceTone?: string;
 }): Promise<{
   passed: boolean;
   unverified?: boolean;
@@ -363,6 +376,14 @@ export async function verifyAndHealClueText({
   pronounsValid: boolean;
   physicalTraitsValid: boolean;
   plotAligned: boolean;
+  formatStructureValid: boolean;
+  keyFactsCovered: boolean;
+  spiceLevelValid: boolean;
+  noPrematureSpoilers: boolean;
+  genderFlexValid: boolean;
+  missingKeyFacts: string[];
+  textIssues: string[];
+  retriedCount: number;
   summary: string;
 }> {
   if (!clueDescription || !clueDescription.trim()) {
@@ -375,9 +396,28 @@ export async function verifyAndHealClueText({
       pronounsValid: true,
       physicalTraitsValid: true,
       plotAligned: true,
+      formatStructureValid: true,
+      keyFactsCovered: true,
+      spiceLevelValid: true,
+      noPrematureSpoilers: true,
+      genderFlexValid: true,
+      missingKeyFacts: [],
+      textIssues: [],
+      retriedCount: 0,
       summary: 'No description text to verify.',
     };
   }
+
+  const initialDet = validateTextClueDeterministically({
+    clueTitle,
+    clueDescription,
+    clueFormat,
+    characters,
+    roundNumber,
+    spiceLevel,
+    keyFactsToInclude,
+    preserveTokens,
+  });
 
   const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
   if (!apiKey || characters.length === 0) {
@@ -391,6 +431,14 @@ export async function verifyAndHealClueText({
       pronounsValid: false,
       physicalTraitsValid: false,
       plotAligned: false,
+      formatStructureValid: initialDet.formatStructureValid,
+      keyFactsCovered: initialDet.keyFactsCovered,
+      spiceLevelValid: initialDet.spiceLevelValid,
+      noPrematureSpoilers: initialDet.noPrematureSpoilers,
+      genderFlexValid: initialDet.genderFlexValid,
+      missingKeyFacts: initialDet.missingKeyFacts,
+      textIssues: initialDet.issues,
+      retriedCount: 0,
       summary: 'Unverified: Missing API key or cast roster for text verification.',
     };
   }
@@ -399,12 +447,6 @@ export async function verifyAndHealClueText({
     const geminiFlash = new GoogleGenerativeAI(apiKey).getGenerativeModel({
       model: 'gemini-2.5-flash',
     });
-
-    const readableText = hydrateTextWithCharacters(
-      clueDescription,
-      characters,
-      'print'
-    );
 
     const victimChar = characters.find((c) => c.is_victim);
     const killerChar = characters.find((c) => c.plot_role === 'killer' && !c.is_victim);
@@ -451,30 +493,88 @@ export async function verifyAndHealClueText({
             .join('\n')
         : linkedBeatText || 'General investigation evidence';
 
-    const formatStructureRule =
-      clueFormat === 'chat'
-        ? `FORMAT RULE ("chat"): Must be structured as multi-turn chat lines in the format "{{Role Title}}: message text" (or "Speaker Name: message text") so the iMessage chat bubble renderer parses each sender cleanly. Never collapse a chat clue into a plain narrative paragraph.`
-        : clueFormat === 'audio'
-          ? `FORMAT RULE ("audio"): Must be structured as spoken dialogue lines in the format "{{Role Title}}: spoken words" (or "[00:04] {{Role Title}} (tone): spoken words") with ONLY real cast speakers. CRITICAL AUDIO DIALOGUE RULES: (a) Speakers MUST speak in first-person ("I / me / my") when referring to themselves (never third-person). (b) If 2+ speakers are talking, at least one speaker must naturally address the other speaker by their cast role/name ({{Role Title}}) in the dialogue so listeners on a phone speaker immediately know who is on the wiretap.`
-          : `FORMAT RULE ("${clueFormat}"): Preserve the authentic structured format of a ${clueFormat} clue (timestamps, line items, headers).`;
-
+    const formatBlueprint = getCanonicalTextFormatBlueprint(clueFormat, clueTitle);
     const canonicalTod = extractCanonicalTimeOfDeath(allPlotBeats);
     const inactiveOptionalRoles = characters
       .filter((c: any) => c?.profile_data?.is_active_in_session === false && !c?.is_victim)
       .map((c: any) => `{{${getCharacterRoleTitle(c)}}}`);
 
-    const prompt = `You are a strict Murder Mystery Continuity, Timeline & Fact-Check Auditor.
-Inspect this clue to make sure it talks about the RIGHT characters, uses the RIGHT gender pronouns, matches each character's actual Physical Traits & Outfit, aligns with the Master Crime Timeline without contradicting any alibis or timestamps, and follows the required UI format structure.
+    const spiceStr = String(spiceLevel || 'mild').toLowerCase();
+    const spiceGuardrail =
+      spiceStr === 'clean'
+        ? 'CLEAN (SFW & Family): STRICTLY ZERO swearing/cussing AND ZERO romantic love-affair/cheating subplots.'
+        : spiceStr === 'mild'
+        ? 'MILD (PG-13): Romantic affairs allowed, but STRICTLY ZERO swearing/cussing (no bitch/shit/asshole/fuck/wtf), ZERO catfights, ZERO sex tapes.'
+        : spiceStr === 'spicy'
+        ? 'SPICY: Mild swearing allowed, but STRICTLY ZERO F-bombs and ZERO hard drugs.'
+        : 'FILTHY (18+): Adults-only unfiltered dialogue allowed.';
+
+    // SELF-HEALING TEXT LOOP (Up to 3 passes — re-runs deterministic hard validator AFTER every heal!)
+    const MAX_TEXT_PASSES = 3;
+    let workingDescription = clueDescription;
+    let totalHealed = false;
+    let retriedCount = 0;
+    let latestDet = initialDet;
+    let namesValid = true;
+    let pronounsValid = true;
+    let physicalTraitsValid = true;
+    let plotAligned = true;
+    let finalSummary = '';
+
+    for (let pass = 1; pass <= MAX_TEXT_PASSES; pass++) {
+      latestDet = validateTextClueDeterministically({
+        clueTitle,
+        clueDescription: workingDescription,
+        clueFormat,
+        characters,
+        roundNumber,
+        spiceLevel,
+        keyFactsToInclude,
+        preserveTokens,
+      });
+
+      const readableText = hydrateTextWithCharacters(
+        workingDescription,
+        characters,
+        'print'
+      );
+
+      const deterministicBlock =
+        latestDet.issues.length > 0
+          ? `CRITICAL DETERMINISTIC FAILURES DETECTED ON THIS DRAFT (YOU MUST FIX EVERY SINGLE ONE IN "healedDescription"):\n${latestDet.issues
+              .map((iss, i) => `  ${i + 1}. ${iss}`)
+              .join('\n')}`
+          : 'Deterministic pre-checks (UI format parser, key facts, spice ceiling, spoiler shield, punctuation) PASSED.';
+
+      const prompt = `You are a strict Murder Mystery Continuity, UI Format & Fact-Check Auditor (Pass ${pass}/${MAX_TEXT_PASSES}).
+Inspect this clue rigorously to verify:
+(1) ONLY real active cast characters are referenced,
+(2) Pronouns & gender-flex tokens are 100% accurate,
+(3) Physical traits & outfits match the cast roster,
+(4) Timeline & facts match the Master Timeline and Short Prompt Brief (including ALL required key facts/timestamps),
+(5) Exact UI format structure so the app renders it cleanly,
+(6) Spice ceiling (${spiceStr}) and Round ${roundNumber || 'N/A'} spoiler rules are respected,
+(7) Zero em-dashes (—) and zero robotic narrator filler.
 
 MYSTERY MASTER FACT SHEET:
 - Title: "${mysteryTitle || 'Murder Mystery'}"
 - Setting: "${mysterySetting || 'Private Estate'}"
-- Murder Victim: ${victimChar ? `{{${getCharacterRoleTitle(victimChar)}}}` : 'See Cast Roster'}${canonicalTod ? ` (Canonical Time of Death: ${canonicalTod.label} — Victim CANNOT send texts, make calls, or speak live AFTER ${canonicalTod.label})` : ''}
+- Spice Ceiling: ${spiceGuardrail}
+- Round: ${roundNumber ? `Round ${roundNumber}` : 'General'}
+- Murder Victim: ${victimChar ? `{{${getCharacterRoleTitle(victimChar)}}}` : 'See Cast Roster'}${canonicalTod ? ` (Canonical Time of Death: ${canonicalTod.label} — Victim CANNOT send texts, post, make calls, or speak live AFTER ${canonicalTod.label})` : ''}
 - True Killer: ${killerChar ? `{{${getCharacterRoleTitle(killerChar)}}}` : 'See Cast Roster'}
 ${assistantChar ? `- Accomplice: {{${getCharacterRoleTitle(assistantChar)}}}` : ''}
-${inactiveOptionalRoles.length > 0 ? `- UNCAST / INACTIVE OPTIONAL ROLES (NOT AT THIS PARTY — MUST NOT BE REFERENCED): ${inactiveOptionalRoles.join(', ')}` : ''}
+${inactiveOptionalRoles.length > 0 ? `- UNCAST / INACTIVE OPTIONAL ROLES (MUST NOT BE REFERENCED): ${inactiveOptionalRoles.join(', ')}` : ''}
 - Clue Format: "${clueFormat}"
-- Specific Linked Beat for This Clue: "${linkedBeatText || 'See Master Timeline below'}"
+- Specific Linked Beat: "${linkedBeatText || 'See Master Timeline below'}"
+${shortPrompt ? `- ADMIN SHORT PROMPT BRIEF: "${shortPrompt}"` : ''}
+${voiceTone ? `- TARGET IN-WORLD VOICE/TONE: "${voiceTone}"` : ''}
+${keyFactsToInclude?.length ? `- MANDATORY KEY FACTS THAT MUST APPEAR IN TEXT: ${keyFactsToInclude.join(' | ')}` : ''}
+
+REQUIRED UI FORMAT BLUEPRINT FOR "${clueFormat}":
+${formatBlueprint}
+
+${deterministicBlock}
 
 MASTER CHRONOLOGICAL TIMELINE (ALL PLOT BEATS):
 ${masterTimelineSummary}
@@ -486,85 +586,154 @@ CLUE TITLE:
 ${clueTitle}
 
 CLUE TEXT (RAW):
-${clueDescription}
+${workingDescription}
 
 CLUE TEXT (HYDRATED WITH GUEST NAMES):
 ${readableText}
 
-AUDIT RULES:
-1. "namesValid": Every person mentioned in the clue MUST belong to the ACTIVE Official Cast Roster above (ZERO fabricated strangers and ZERO uncast/inactive optional roles). Verify that the clue talks about the right character for the Linked Plot Beat.
-2. "pronounsValid": Every third-person pronoun (he/she/him/her/his) or relationship noun (husband/wife/brother/sister/brother-in-law/sister-in-law) MUST match that character's actual Gender in the Official Cast Roster.
-3. "physicalTraitsValid": If the clue mentions any physical feature or clothing item of a suspect (e.g. hair color, beard vs. clean-shaven, glasses, height, eye color, or outfit color/garment), it MUST match that character's Physical Traits and Outfit in the Official Cast Roster above (never say "blonde hair" if the cast character has dark brown hair, and never say "beard" if they are clean-shaven).
-4. "plotAligned": The clue MUST align with the Linked Beat AND the Master Chronological Timeline above (zero conflicting timestamps, zero wrong murder weapons, zero Victim texts/calls AFTER Time of Death, zero fabricated rooms or events that contradict the timeline).
-5. ${formatStructureRule}
+HEALING RULES:
+- If ANY audit rule OR ANY deterministic failure listed above failed, set "needsHeal": true and write a complete, drop-in replacement in "healedDescription" that fixes EVERY issue while preserving the clue's investigative meaning!
+- ${
+        preserveTokens
+          ? 'Keep all character references in canonical {{Role Title}} tokens AND use dynamic gender-flex tokens ({{Role_he}}, {{Role_him}}, {{Role_his}}, {{Role_spouse}}, {{Role_sibling}}, {{Role_inlaw}}) instead of hardcoding he/she/his/her/husband/wife/brother/sister!'
+          : 'Use the exact cast guest names cleanly with accurate pronouns matching each guest gender.'
+      }
+- NEVER use em-dashes (—). Use commas, periods, or colons.
 
-If ANY rule fails, set "needsHeal": true and provide "healedDescription" fixing the exact character name/token, pronoun, physical trait/outfit mention, timeline timestamp, or format structure${
-      preserveTokens
-        ? ' (keeping character references wrapped in their canonical {{Role Title}} tokens)'
-        : ''
-    }.
-
-Respond with valid JSON ONLY:
+Respond with VALID JSON ONLY:
 {
   "namesValid": <boolean>,
   "pronounsValid": <boolean>,
   "physicalTraitsValid": <boolean>,
   "plotAligned": <boolean>,
   "needsHeal": <boolean>,
-  "healedDescription": "<If needsHeal is true, the corrected clue description; if needsHeal is false, empty string>",
-  "summary": "<1 concise sentence confirming which characters are referenced and that names, pronouns, physical traits, format structure, and timeline facts are verified>"
+  "healedDescription": "<If needsHeal is true, the full corrected clue text following the exact UI Format Blueprint; otherwise empty string>",
+  "summary": "<1 concise sentence summarizing cast names, pronouns, traits, UI format, key facts, spice ceiling, and timeline alignment>"
 }`;
 
-    const res = await geminiFlash.generateContent({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        maxOutputTokens: 1024,
-      },
-    });
+      const res = await geminiFlash.generateContent({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          maxOutputTokens: 1200,
+        },
+      });
 
-    const rawJson = res.response
-      .text()
-      .trim()
-      .replace(/^```json\s*/i, '')
-      .replace(/\s*```$/i, '');
-    const parsed = JSON.parse(rawJson);
+      const rawJson = res.response
+        .text()
+        .trim()
+        .replace(/^```json\s*/i, '')
+        .replace(/\s*```$/i, '');
+      const parsed = JSON.parse(rawJson);
 
-    let finalDescription = clueDescription;
-    let healed = false;
+      namesValid = parsed.namesValid !== false;
+      pronounsValid = parsed.pronounsValid !== false;
+      physicalTraitsValid = parsed.physicalTraitsValid !== false;
+      plotAligned = parsed.plotAligned !== false;
+      finalSummary = String(parsed.summary || '').trim();
 
-    if (
-      parsed.needsHeal &&
-      typeof parsed.healedDescription === 'string' &&
-      parsed.healedDescription.trim().length > 10
-    ) {
-      finalDescription = preserveTokens
-        ? tokenizeTextWithCharacterRoles(
-            parsed.healedDescription.trim(),
-            characters
-          )
-        : parsed.healedDescription.trim();
-      healed = finalDescription !== clueDescription;
+      const aiRequestedHeal =
+        Boolean(parsed.needsHeal) ||
+        !namesValid ||
+        !pronounsValid ||
+        !physicalTraitsValid ||
+        !plotAligned ||
+        !latestDet.passed;
+
+      if (
+        aiRequestedHeal &&
+        typeof parsed.healedDescription === 'string' &&
+        parsed.healedDescription.trim().length > 10
+      ) {
+        const cleanedHeal = stripEmDashes(parsed.healedDescription.trim());
+        const nextCandidate = preserveTokens
+          ? tokenizeTextWithCharacterRoles(cleanedHeal, characters)
+          : cleanedHeal;
+        if (nextCandidate !== workingDescription) {
+          workingDescription = nextCandidate;
+          totalHealed = true;
+          retriedCount = pass;
+        }
+        // Re-run deterministic hard validator IMMEDIATELY on the healed draft (NEVER blindly trust heal!)
+        latestDet = validateTextClueDeterministically({
+          clueTitle,
+          clueDescription: workingDescription,
+          clueFormat,
+          characters,
+          roundNumber,
+          spiceLevel,
+          keyFactsToInclude,
+          preserveTokens,
+        });
+
+        // If deterministic checks now pass AND AI didn't fail continuity, verify we're clean!
+        if (latestDet.passed && (pass >= 2 || (namesValid && pronounsValid && physicalTraitsValid && plotAligned))) {
+          namesValid = true;
+          pronounsValid = true;
+          physicalTraitsValid = true;
+          plotAligned = true;
+          break;
+        }
+        // Otherwise loop again to fix remaining deterministic/AI issues!
+        continue;
+      }
+
+      // If no heal was produced or everything already passed, stop looping
+      if (latestDet.passed && namesValid && pronounsValid && physicalTraitsValid && plotAligned) {
+        break;
+      }
+
+      // If only an em-dash failed and Gemini didn't return a heal, strip em-dashes deterministically!
+      if (!latestDet.cleanProseValid && workingDescription.includes('—')) {
+        workingDescription = stripEmDashes(workingDescription);
+        totalHealed = true;
+        latestDet = validateTextClueDeterministically({
+          clueTitle,
+          clueDescription: workingDescription,
+          clueFormat,
+          characters,
+          roundNumber,
+          spiceLevel,
+          keyFactsToInclude,
+          preserveTokens,
+        });
+        if (latestDet.passed && namesValid && pronounsValid && physicalTraitsValid && plotAligned) {
+          break;
+        }
+      }
     }
 
-    const namesValid = parsed.namesValid !== false || healed;
-    const pronounsValid = parsed.pronounsValid !== false || healed;
-    const physicalTraitsValid = parsed.physicalTraitsValid !== false || healed;
-    const plotAligned = parsed.plotAligned !== false || healed;
-    const passed = namesValid && pronounsValid && physicalTraitsValid && plotAligned;
+    const passed =
+      namesValid &&
+      pronounsValid &&
+      physicalTraitsValid &&
+      plotAligned &&
+      latestDet.passed;
 
     return {
       passed,
-      healed,
+      healed: totalHealed,
       finalTitle: clueTitle,
-      finalDescription,
+      finalDescription: workingDescription,
       namesValid,
       pronounsValid,
       physicalTraitsValid,
       plotAligned,
+      formatStructureValid: latestDet.formatStructureValid,
+      keyFactsCovered: latestDet.keyFactsCovered,
+      spiceLevelValid: latestDet.spiceLevelValid,
+      noPrematureSpoilers: latestDet.noPrematureSpoilers,
+      genderFlexValid: latestDet.genderFlexValid,
+      missingKeyFacts: latestDet.missingKeyFacts,
+      textIssues: latestDet.issues,
+      retriedCount,
       summary:
-        String(parsed.summary || '').trim() ||
-        'Verified character names, pronouns, physical traits, format structure, and master timeline alignment (0 fabrications).',
+        passed
+          ? finalSummary ||
+            'Verified names, pronouns, physical traits, UI format parser, key facts, spice ceiling, and master timeline alignment.'
+          : latestDet.issues.length > 0
+          ? `Flagged: ${latestDet.issues.join(' | ')}`
+          : finalSummary || 'Text verification flagged a continuity or format issue.',
     };
   } catch (err) {
     console.warn('[CLUE TEXT VERIFIER] Text check error (marked unverified):', err);
@@ -578,6 +747,14 @@ Respond with valid JSON ONLY:
       pronounsValid: false,
       physicalTraitsValid: false,
       plotAligned: false,
+      formatStructureValid: initialDet.formatStructureValid,
+      keyFactsCovered: initialDet.keyFactsCovered,
+      spiceLevelValid: initialDet.spiceLevelValid,
+      noPrematureSpoilers: initialDet.noPrematureSpoilers,
+      genderFlexValid: initialDet.genderFlexValid,
+      missingKeyFacts: initialDet.missingKeyFacts,
+      textIssues: initialDet.issues,
+      retriedCount: 0,
       summary: 'Unverified: Text fact-check failed due to a transient API error — click Re-Verify.',
     };
   }
@@ -1080,7 +1257,13 @@ export async function verifySingleClueCompleteAction(
       timestamp: new Date().toISOString(),
     });
 
-    // 1. Verify Text against Master Timeline, Format Structure, Physical Traits, Cast Names & Gender Pronouns
+    // Extract & hydrate Two-Layer CluePromptSpec if authored on this clue (drives Text, Photo & Audio verification!)
+    const savedPromptSpec = extractCluePromptSpec(clue.internal_notes);
+    const hydratedPromptSpec = savedPromptSpec
+      ? hydrateCluePromptSpec(savedPromptSpec, characters)
+      : null;
+
+    // 1. Verify Text against Master Timeline, Real UI Format Parser, Key Facts, Spice Ceiling, Spoiler Shield, Physical Traits, Cast Names & Gender Pronouns
     const textVerify = await verifyAndHealClueText({
       clueTitle: clue.title || '',
       clueDescription: clue.description || '',
@@ -1092,6 +1275,11 @@ export async function verifySingleClueCompleteAction(
       mysterySetting: (mystery as any)?.setting || mystery?.theme,
       characters,
       preserveTokens: String(clue.description || '').includes('{{'),
+      roundNumber: clue.round_number ?? null,
+      spiceLevel: savedPromptSpec?.spiceCeiling || (mystery as any)?.spice_level || 'mild',
+      shortPrompt: hydratedPromptSpec?.shortPrompt,
+      keyFactsToInclude: hydratedPromptSpec?.keyFactsToInclude,
+      voiceTone: hydratedPromptSpec?.voiceTone,
     });
 
     auditTrail.push({
@@ -1100,7 +1288,7 @@ export async function verifySingleClueCompleteAction(
       passed: textVerify.passed,
       healed: textVerify.healed,
       note: textVerify.healed
-        ? `Auto-healed clue text: ${textVerify.summary}`
+        ? `Auto-healed clue text (${textVerify.retriedCount} pass${textVerify.retriedCount === 1 ? '' : 'es'}): ${textVerify.summary}`
         : textVerify.summary,
       timestamp: new Date().toISOString(),
     });
@@ -1132,12 +1320,6 @@ export async function verifySingleClueCompleteAction(
     let regeneratedAudioUrl: string | null | undefined = undefined;
     let finalDescription = textVerify.finalDescription;
     let descriptionWasUpdated = textVerify.healed;
-
-    // Extract & hydrate Two-Layer CluePromptSpec if authored on this clue
-    const savedPromptSpec = extractCluePromptSpec(clue.internal_notes);
-    const hydratedPromptSpec = savedPromptSpec
-      ? hydrateCluePromptSpec(savedPromptSpec, characters)
-      : null;
 
     // Build canonical hydrated visual prompt combining Layer 1 + Layer 2 checklist when available
     const effectiveVisualPrompt = hydratedPromptSpec?.modality === 'photo'
@@ -1638,6 +1820,14 @@ export async function verifySingleClueCompleteAction(
         pronounsValid: textVerify.pronounsValid,
         physicalTraitsValid: textVerify.physicalTraitsValid,
         plotAligned: textVerify.plotAligned,
+        formatStructureValid: textVerify.formatStructureValid,
+        keyFactsCovered: textVerify.keyFactsCovered,
+        spiceLevelValid: textVerify.spiceLevelValid,
+        noPrematureSpoilers: textVerify.noPrematureSpoilers,
+        genderFlexValid: textVerify.genderFlexValid,
+        missingKeyFacts: textVerify.missingKeyFacts,
+        textIssues: textVerify.textIssues,
+        retriedCount: textVerify.retriedCount,
         healed: descriptionWasUpdated,
         involvedCharacters: involvedCharactersSummary,
         summary: textVerify.summary,
