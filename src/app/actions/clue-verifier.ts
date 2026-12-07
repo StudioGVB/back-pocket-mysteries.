@@ -110,7 +110,11 @@ export async function verifyCluePhotoWithProfileReferences({
   castMatch: boolean;
   outfitMatch: boolean;
   physicalMatch: boolean;
+  settingAndActionMatch: boolean;
+  propsMatch: boolean;
+  normalcyMatch: boolean;
   sceneSense: boolean;
+  missingPromptElements: string[];
   correctionDirective: string;
   harmonizedCaption?: string;
   summary: string;
@@ -123,7 +127,11 @@ export async function verifyCluePhotoWithProfileReferences({
       castMatch: false,
       outfitMatch: false,
       physicalMatch: false,
+      settingAndActionMatch: false,
+      propsMatch: false,
+      normalcyMatch: false,
       sceneSense: false,
+      missingPromptElements: [],
       correctionDirective: '',
       harmonizedCaption: '',
       summary: 'Unverified: Vision check could not run (missing image or API key).',
@@ -159,28 +167,30 @@ export async function verifyCluePhotoWithProfileReferences({
               ref.char?.profile_data?.gender ||
               ref.char?.gender ||
               'unspecified';
-            return `- Reference Profile #${idx + 1}: ${name} (Role: ${role}, Gender: ${gender})\n  * Physical Traits: ${ref.standardPhoto.physicalDesc || 'Match Reference Image exactly'}\n  * Mandatory Outfit from Profile Photo: ${ref.standardPhoto.outfit || 'Match Reference Image outfit color and garment style'}`;
+            return `- Reference Portrait #${idx + 1}: ${name} playing "${role}" (Gender: ${gender})\n  * Physical Traits: ${ref.standardPhoto.physicalDesc || 'Match Reference Portrait face, hair, age, glasses/beard exactly'}\n  * Mandatory Character Costume from Pack Portrait: ${ref.standardPhoto.outfit || 'Match Reference Portrait outfit color and garment style'}`;
           })
           .join('\n')
       : 'No characters should appear in this close-up forensic prop photograph (0 people).';
 
-    const visionPrompt = `You are a strict Forensic Clue Photo QA Auditor for Back Pocket Mysteries.
+    const visionPrompt = `You are a STRICT Pre-Review Clue Photo QA Auditor for Back Pocket Mysteries.
+Your job is to inspect Image #${targetIdx} BEFORE a human host reviews it, and reject ANY photo that fails character likeness, costume continuity, prompt setting/action, required props, or natural photographic realism so the system automatically regenerates it until it is right.
+
 ${
   validRefCount > 0
-    ? `Attached Image #1..#${validRefCount} are the official Character Profile Photos for the cast members in this scene.\nAttached Image #${targetIdx} (FINAL IMAGE) is the clue photograph being audited.`
+    ? `Attached Image #1..#${validRefCount} are the official Character Pack Portraits generated for the assigned friends in this mystery.\nAttached Image #${targetIdx} (FINAL IMAGE) is the clue photograph being audited.`
     : `Attached Image #1 is the clue photograph being audited.`
 }
 
-CLUE CONTEXT:
+CLUE SPECIFICATION:
 - Clue Title: "${clueTitle || ''}"
 - Clue Evidence Text: "${clueDescription || ''}"
-- Scene Generation Prompt: "${hydratedPrompt}"
+- REQUIRED SCENE PROMPT (EVERY key element MUST appear in Image #${targetIdx}): "${hydratedPrompt}"
 
-EXPECTED CAST & OUTFIT MANIFEST (${referenceImages.length} person(s)):
+EXPECTED CAST & PACK PORTRAIT MANIFEST (${referenceImages.length} person(s)):
 ${refSummary}
 
-Perform a strict 4-point inspection on Image #${targetIdx}:
-1. "castMatch" (Right People Casted):
+Perform a STRICT 6-point inspection on Image #${targetIdx}:
+1. "castMatch" (Exact Cast Members, Count & Role Assignment):
    - Does Image #${targetIdx} contain ${
       hasCharacters
         ? `EXACTLY ${referenceImages.length} main person(s) matching the expected cast gender and count${
@@ -190,36 +200,46 @@ Perform a strict 4-point inspection on Image #${targetIdx}:
           }?`
         : 'strictly the physical prop/environment without random unprompted people?'
     }
-   - If ${referenceImages.length >= 2 ? 'multiple people are shown, confirm they are distinct individuals (ZERO cloned/duplicated faces).' : '1 person is shown, confirm there is no extra stranger in the frame.'}
-2. "outfitMatch" (Outfits Match Profile Photos):
+   - ${
+     referenceImages.length >= 2
+       ? 'Confirm all people are distinct individuals matching their respective Reference Portraits (ZERO cloned/duplicated faces, ZERO swapped roles).'
+       : 'Confirm there are no extra random strangers in the frame.'
+   }
+2. "outfitMatch" (Costume Continuity with Pack Portraits):
    - ${
      hasCharacters
-       ? 'Compare each person in Image #' +
-         targetIdx +
-         ' against their Reference Profile Image and Mandatory Outfit spec. Are they wearing the SAME signature outfit color and style (e.g. suit/blazer vs. dress/gown, matching color palette) as their profile photo?'
+       ? `Compare each person in Image #${targetIdx} directly side-by-side against their Reference Portrait #1..#${validRefCount}. Are they wearing the SAME signature character outfit color and garment style as their pack portrait?`
        : 'Set true for prop-only photo.'
    }
-3. "physicalMatch" (Face, Hair, Beard & Glasses Match Profile Photos):
+3. "physicalMatch" (Face, Hair, Beard, Glasses & Identity Likeness):
    - ${
      hasCharacters
-       ? 'Does each person preserve their exact hair color/style, facial hair (beard vs. strictly clean-shaven), glasses (glasses vs. no glasses), and skin tone from their Reference Profile Image?'
+       ? `Does each person genuinely resemble their Reference Portrait (same face/age, hair color & style, facial hair vs clean-shaven, glasses vs no glasses, ethnicity/skin tone)?`
        : 'Set true for prop-only photo.'
    }
-4. "sceneSense" (Scene & Prop Logic / Zero Fabrication):
-   - Does the scene make logical sense for "${clueTitle || hydratedPrompt}" without bizarre hallucinations, split-screen collages, or large readable gibberish text overlays?
-5. "harmonizedCaption" (Photo-to-Caption Visual Reality Sync):
-   - If passed is true and Clue Evidence Text ("${clueDescription || ''}") mentions a minor visual prop or background detail that differs slightly from what is visibly rendered in Image #${targetIdx} (for example, holding a champagne flute instead of a whiskey glass, or standing near a bookshelf instead of a fireplace), provide a lightly harmonized version of the Clue Evidence Text that matches the visible photo while keeping 100% of character tokens/names, timestamps, and plot facts identical. If the text already matches the image (or if Clue Evidence Text is a chat/audio/receipt transcript rather than a visual scene caption), return an empty string "".
+4. "settingAndActionMatch" (Exact Location/Setting & Action/Emotion from Prompt):
+   - Does Image #${targetIdx} take place in the EXACT location/setting described in REQUIRED SCENE PROMPT (e.g., if prompt says "in the kitchen", it MUST look like a kitchen, NOT a living room or bar)?
+   - Are the characters performing the EXACT action & emotion described (e.g., if prompt says "arguing", their faces/posture MUST show tension/arguing, NOT smiling calmly at the camera)?
+5. "propsMatch" (Every Key Object/Prop Mentioned in Prompt Is Visibly Present):
+   - Extract EVERY concrete object/prop requested in REQUIRED SCENE PROMPT (e.g., "a bottle of wine on the table", "broken hairpin", "champagne flute", "safe", "ledger").
+   - Are ALL of those required objects visibly and accurately present in Image #${targetIdx}? If ANY key object from the prompt is missing, wrong, or unreadable, set propsMatch=false and list it in "missingPromptElements"!
+6. "normalcyMatch" (Looks Like a Real, Normal Photograph — Zero AI Weirdness):
+   - Inspect hands/fingers, faces, eyes, limbs, furniture, and objects closely. Is there ANYTHING weird, uncanny, or broken (extra/melted fingers, distorted faces, floating bottles/glasses, impossible physics, merged bodies, split-screen collages, or large garbled text overlays)? If anything looks weird or AI-broken, set normalcyMatch=false!
+
+CRITICAL: Do NOT be lenient. If ANY of the 6 points fails, set "passed": false and write a crystal-clear, surgical "correctionDirective" naming the exact person, outfit, setting, missing prop, or artifact to fix on regeneration. Never excuse a missing prompt prop.
 
 Respond with valid JSON ONLY:
 {
   "castMatch": <boolean>,
   "outfitMatch": <boolean>,
   "physicalMatch": <boolean>,
-  "sceneSense": <boolean>,
-  "passed": <true ONLY if castMatch, outfitMatch, physicalMatch, and sceneSense are ALL true>,
-  "summary": "<1 concise sentence confirming who is in the photo, their outfit match, and scene validity>",
-  "correctionDirective": "<If passed is false, write a specific 1-sentence instruction telling the image generator exactly what to fix on retry (e.g. which person's outfit color, beard, glasses, or subject count to correct); if passed is true, empty string>",
-  "harmonizedCaption": "<If passed is true and a minor visual prop/background noun in the caption needs harmonizing to match the photo, the updated caption; otherwise empty string>"
+  "settingAndActionMatch": <boolean>,
+  "propsMatch": <boolean>,
+  "normalcyMatch": <boolean>,
+  "missingPromptElements": ["<any missing setting, action, or prop from prompt, or empty array>"],
+  "passed": <true ONLY if ALL SIX booleans above are true>,
+  "summary": "<1-2 concise sentences confirming character portrait match, setting/action, required props, and photo realism>",
+  "correctionDirective": "<If passed is false, write a specific instruction telling the image generator EVERY exact thing to fix on regeneration (e.g. 'Place a clearly visible wine bottle on the kitchen table between Kiri and Gabby, make them visibly arguing instead of smiling, keep Kiri in her emerald dress from Reference #1, and fix deformed left hand'); if passed is true, empty string>"
 }`;
 
     criticParts.push({ text: visionPrompt });
@@ -228,7 +248,7 @@ Respond with valid JSON ONLY:
       contents: [{ role: 'user', parts: criticParts }],
       generationConfig: {
         responseMimeType: 'application/json',
-        maxOutputTokens: 450,
+        maxOutputTokens: 700,
       },
     });
 
@@ -237,32 +257,45 @@ Respond with valid JSON ONLY:
       .trim()
       .replace(/^```json\s*/i, '')
       .replace(/\s*```$/i, '');
-    const parsed = JSON.parse(rawText);
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
 
     const castMatch = parsed.castMatch !== false;
     const outfitMatch = parsed.outfitMatch !== false;
     const physicalMatch = parsed.physicalMatch !== false;
-    const sceneSense = parsed.sceneSense !== false;
+    const settingAndActionMatch = parsed.settingAndActionMatch !== false;
+    const propsMatch = parsed.propsMatch !== false;
+    const normalcyMatch = parsed.normalcyMatch !== false;
+    const sceneSense = settingAndActionMatch && propsMatch && normalcyMatch;
+    const missingPromptElements = Array.isArray(parsed.missingPromptElements)
+      ? parsed.missingPromptElements.map((s: any) => String(s || '').trim()).filter(Boolean)
+      : [];
     const passed =
       Boolean(parsed.passed) &&
       castMatch &&
       outfitMatch &&
       physicalMatch &&
-      sceneSense;
+      settingAndActionMatch &&
+      propsMatch &&
+      normalcyMatch;
 
     return {
       passed,
       castMatch,
       outfitMatch,
       physicalMatch,
+      settingAndActionMatch,
+      propsMatch,
+      normalcyMatch,
       sceneSense,
+      missingPromptElements,
       correctionDirective: String(parsed.correctionDirective || '').trim(),
-      harmonizedCaption: passed ? String(parsed.harmonizedCaption || '').trim() : '',
+      harmonizedCaption: '',
       summary:
         String(parsed.summary || '').trim() ||
         (passed
-          ? `Verified ${referenceImages.length} cast member(s), profile outfits, and scene logic.`
-          : String(parsed.correctionDirective || 'Vision check flagged a mismatch.')),
+          ? `Verified ${referenceImages.length} cast portrait(s), outfits, setting/action, required props, and photo realism.`
+          : String(parsed.correctionDirective || 'Vision check flagged a prompt or likeness mismatch.')),
     };
   } catch (err) {
     console.warn('[CLUE PHOTO VERIFIER] Vision rescan error (marked unverified):', err);
@@ -272,7 +305,11 @@ Respond with valid JSON ONLY:
       castMatch: false,
       outfitMatch: false,
       physicalMatch: false,
+      settingAndActionMatch: false,
+      propsMatch: false,
+      normalcyMatch: false,
       sceneSense: false,
+      missingPromptElements: [],
       correctionDirective: '',
       harmonizedCaption: '',
       summary: 'Unverified: Photo vision rescan failed due to a transient API error — click Re-Verify.',
@@ -905,60 +942,95 @@ export async function verifySingleClueCompleteAction(
           castMatch: photoAudit.castMatch,
           outfitMatch: photoAudit.outfitMatch,
           physicalMatch: photoAudit.physicalMatch,
+          settingAndActionMatch: photoAudit.settingAndActionMatch,
+          propsMatch: photoAudit.propsMatch,
+          normalcyMatch: photoAudit.normalcyMatch,
           sceneSense: photoAudit.sceneSense,
+          missingPromptElements: photoAudit.missingPromptElements,
           retriedCount: existingStamp?.photoCheck?.retriedCount || 0,
           referenceProfiles,
           summary: photoAudit.summary,
         };
 
-        // Auto-heal photo if it failed the side-by-side profile outfit/cast rescan, THEN re-verify the retry!
-        if (!photoAudit.passed && !photoAudit.unverified && photoAudit.correctionDirective) {
-          try {
-            const { generateClueImageAction } = await import('@/app/actions/generator');
-            const regenRes = await generateClueImageAction(
-              clueId,
-              mysteryId,
-              clue.generation_prompt || clue.title || '',
-              true,
-              photoAudit.correctionDirective
-            );
-            if (regenRes?.success && regenRes.imageUrl) {
+        // Auto-heal photo loop: if it failed ANY of the 6 points (portrait likeness, outfit, setting/action, required props, or normalcy),
+        // keep regenerating with accumulated directives and re-verifying until it passes (up to 3 auto-regenerations)!
+        if (!photoAudit.passed && !photoAudit.unverified) {
+          const MAX_REGEN_RETRIES = 3;
+          const accumulatedDirectives: string[] = [];
+          let lastAudit = photoAudit;
+
+          for (let retryNum = 1; retryNum <= MAX_REGEN_RETRIES; retryNum++) {
+            const nextDirective =
+              lastAudit.correctionDirective ||
+              (lastAudit.missingPromptElements?.length
+                ? `Ensure these exact missing prompt items appear clearly: ${lastAudit.missingPromptElements.join(', ')}.`
+                : lastAudit.summary);
+            if (nextDirective && !accumulatedDirectives.includes(nextDirective)) {
+              accumulatedDirectives.push(nextDirective);
+            }
+            const combinedDirective = accumulatedDirectives
+              .map((d, i) => `${i + 1}. ${d}`)
+              .join(' | ');
+
+            try {
+              const { generateClueImageAction } = await import('@/app/actions/generator');
+              const regenRes = await generateClueImageAction(
+                clueId,
+                mysteryId,
+                clue.generation_prompt || clue.title || '',
+                true,
+                combinedDirective
+              );
+              if (!regenRes?.success || !regenRes.imageUrl) break;
+
               regeneratedImageUrl = regenRes.imageUrl;
               const retriedBase64 = await loadImageUrlAsBase64(regenRes.imageUrl);
-              if (retriedBase64) {
-                const postRetryAudit = await verifyCluePhotoWithProfileReferences({
-                  base64Image: retriedBase64,
-                  referenceImages,
-                  hydratedPrompt: clue.generation_prompt || clue.title || '',
-                  clueTitle: clue.title,
-                  clueDescription: finalDescription,
-                  explicitlyMentionsDeadBody,
-                });
-                photoCheck = {
-                  passed: postRetryAudit.passed,
-                  unverified: postRetryAudit.unverified,
-                  castMatch: postRetryAudit.castMatch,
-                  outfitMatch: postRetryAudit.outfitMatch,
-                  physicalMatch: postRetryAudit.physicalMatch,
-                  sceneSense: postRetryAudit.sceneSense,
-                  retriedCount: (photoCheck.retriedCount || 0) + 1,
-                  referenceProfiles,
-                  summary: postRetryAudit.summary,
-                };
-                auditTrail.push({
-                  attempt: 2,
-                  stage: 'photo',
-                  passed: postRetryAudit.passed,
-                  healed: postRetryAudit.passed,
-                  note: postRetryAudit.passed
-                    ? `Post-retry vision rescan PASSED: ${postRetryAudit.summary}`
-                    : `Post-retry vision rescan still flagged: ${postRetryAudit.correctionDirective || postRetryAudit.summary}`,
-                  timestamp: new Date().toISOString(),
-                });
+              if (!retriedBase64) break;
+
+              const postRetryAudit = await verifyCluePhotoWithProfileReferences({
+                base64Image: retriedBase64,
+                referenceImages,
+                hydratedPrompt: clue.generation_prompt || clue.title || '',
+                clueTitle: clue.title,
+                clueDescription: finalDescription,
+                explicitlyMentionsDeadBody,
+              });
+              lastAudit = postRetryAudit;
+
+              photoCheck = {
+                passed: postRetryAudit.passed,
+                unverified: postRetryAudit.unverified,
+                castMatch: postRetryAudit.castMatch,
+                outfitMatch: postRetryAudit.outfitMatch,
+                physicalMatch: postRetryAudit.physicalMatch,
+                settingAndActionMatch: postRetryAudit.settingAndActionMatch,
+                propsMatch: postRetryAudit.propsMatch,
+                normalcyMatch: postRetryAudit.normalcyMatch,
+                sceneSense: postRetryAudit.sceneSense,
+                missingPromptElements: postRetryAudit.missingPromptElements,
+                retriedCount: (photoCheck.retriedCount || 0) + 1,
+                referenceProfiles,
+                summary: postRetryAudit.summary,
+              };
+
+              auditTrail.push({
+                attempt: retryNum + 1,
+                stage: 'photo',
+                passed: postRetryAudit.passed,
+                healed: postRetryAudit.passed,
+                note: postRetryAudit.passed
+                  ? `Retry #${retryNum} PASSED side-by-side 6-point rescan: ${postRetryAudit.summary}`
+                  : `Retry #${retryNum} still flagged: ${postRetryAudit.correctionDirective || postRetryAudit.summary}`,
+                timestamp: new Date().toISOString(),
+              });
+
+              if (postRetryAudit.passed || postRetryAudit.unverified) {
+                break;
               }
+            } catch (regenErr) {
+              console.warn(`[verifySingleClueCompleteAction] Photo auto-heal retry #${retryNum} warning:`, regenErr);
+              break;
             }
-          } catch (regenErr) {
-            console.warn('[verifySingleClueCompleteAction] Photo auto-heal retry warning:', regenErr);
           }
         }
       } else {

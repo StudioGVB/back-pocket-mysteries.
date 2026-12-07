@@ -88,7 +88,11 @@ export interface ClueVerificationStamp {
     castMatch: boolean;
     outfitMatch: boolean;
     physicalMatch: boolean;
+    settingAndActionMatch?: boolean;
+    propsMatch?: boolean;
+    normalcyMatch?: boolean;
     sceneSense: boolean;
+    missingPromptElements?: string[];
     retriedCount: number;
     referenceProfiles?: ReferenceProfileSnapshot[];
     summary: string;

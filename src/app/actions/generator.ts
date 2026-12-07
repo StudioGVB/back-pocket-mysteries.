@@ -1985,8 +1985,10 @@ You are provided ${referenceImages.length} canonical Standard Character Referenc
       let harmonizedPhotoCaption = '';
 
       if (base64Image && !qaCorrectionDirective) {
-        let currentDirective = '';
-        for (let criticAttempt = 1; criticAttempt <= 2; criticAttempt++) {
+        const MAX_TOTAL_PHOTO_ATTEMPTS = 4;
+        const accumulatedDirectives: string[] = [];
+
+        for (let attemptNum = 1; attemptNum <= MAX_TOTAL_PHOTO_ATTEMPTS; attemptNum++) {
           const audit = await verifyCluePhotoWithProfileReferences({
             base64Image,
             referenceImages,
@@ -2002,78 +2004,66 @@ You are provided ${referenceImages.length} canonical Standard Character Referenc
             castMatch: audit.castMatch,
             outfitMatch: audit.outfitMatch,
             physicalMatch: audit.physicalMatch,
+            settingAndActionMatch: audit.settingAndActionMatch,
+            propsMatch: audit.propsMatch,
+            normalcyMatch: audit.normalcyMatch,
             sceneSense: audit.sceneSense,
-            retriedCount: criticAttempt - 1,
+            missingPromptElements: audit.missingPromptElements,
+            retriedCount: attemptNum - 1,
             referenceProfiles: photoRefProfiles,
             summary: audit.summary,
           };
+
           photoAuditTrail.push({
-            attempt: criticAttempt,
+            attempt: attemptNum,
             stage: 'photo',
             passed: audit.passed,
-            healed: criticAttempt > 1 && audit.passed,
+            healed: attemptNum > 1 && audit.passed,
             note: audit.passed
-              ? audit.summary
-              : `Attempt ${criticAttempt} failed: ${audit.correctionDirective || audit.summary}`,
+              ? attemptNum > 1
+                ? `Attempt ${attemptNum} PASSED after auto-regeneration: ${audit.summary}`
+                : audit.summary
+              : `Attempt ${attemptNum} failed: ${audit.correctionDirective || audit.summary}`,
             timestamp: new Date().toISOString(),
           });
 
-          if (audit.passed && audit.harmonizedCaption) {
-            harmonizedPhotoCaption = audit.harmonizedCaption;
-          }
-
-          if (audit.passed || audit.unverified || !audit.correctionDirective) {
+          // Stop immediately once ALL 6 checks pass (or if vision API is unreachable)
+          if (audit.passed || audit.unverified) {
             break;
           }
 
-          currentDirective = audit.correctionDirective;
+          // Stop if we've exhausted all 4 attempts
+          if (attemptNum >= MAX_TOTAL_PHOTO_ATTEMPTS) {
+            console.warn(
+              `[POST-GEN PHOTO VERIFIER] Clue ${clueId} still failed after ${MAX_TOTAL_PHOTO_ATTEMPTS} attempts: "${audit.correctionDirective || audit.summary}"`
+            );
+            break;
+          }
+
+          const directive =
+            audit.correctionDirective ||
+            (audit.missingPromptElements?.length
+              ? `Ensure these exact missing prompt details appear clearly: ${audit.missingPromptElements.join(', ')}.`
+              : audit.summary);
+
+          if (directive && !accumulatedDirectives.includes(directive)) {
+            accumulatedDirectives.push(directive);
+          }
+
           console.warn(
-            `[POST-GEN PHOTO VERIFIER] Clue ${clueId} failed check #${criticAttempt} ("${currentDirective}"). Auto-retrying image generation...`
+            `[POST-GEN PHOTO VERIFIER] Clue ${clueId} failed attempt #${attemptNum}/${MAX_TOTAL_PHOTO_ATTEMPTS} ("${directive}"). Auto-regenerating until right...`
           );
+
+          const numberedFixes = accumulatedDirectives
+            .map((d, idx) => `${idx + 1}. ${d}`)
+            .join('\n');
           const correctedPrompt = sanitizePromptForImageSafety(
-            `${activeScenePrompt}\n\nMANDATORY QA CORRECTION FROM VISUAL CRITIC (MUST FIX THIS EXACT ISSUE): ${currentDirective}`
+            `${activeScenePrompt}\n\nMANDATORY QA CORRECTIONS FROM VISUAL AUDITOR (RETRY #${attemptNum} — FIX EVERY ITEM BELOW WHILE PRESERVING ALL REFERENCE PORTRAIT FACES, COSTUMES, SETTING, ACTION & PROPS):\n${numberedFixes}`
           );
           const retryGen = await callGeminiSceneImage(correctedPrompt);
           if (retryGen.outB64) {
             base64Image = retryGen.outB64;
             imageUsageMetadata = retryGen.outUsage || imageUsageMetadata;
-            photoCheckResult.retriedCount = criticAttempt;
-
-            // If this was the final retry attempt (attempt 2), run a closing verification pass on the retried image!
-            if (criticAttempt === 2) {
-              const finalAudit = await verifyCluePhotoWithProfileReferences({
-                base64Image,
-                referenceImages,
-                hydratedPrompt,
-                clueTitle: clue.title,
-                clueDescription: clue.description || '',
-                explicitlyMentionsDeadBody,
-              });
-              photoCheckResult = {
-                passed: finalAudit.passed,
-                unverified: finalAudit.unverified,
-                castMatch: finalAudit.castMatch,
-                outfitMatch: finalAudit.outfitMatch,
-                physicalMatch: finalAudit.physicalMatch,
-                sceneSense: finalAudit.sceneSense,
-                retriedCount: 2,
-                referenceProfiles: photoRefProfiles,
-                summary: finalAudit.summary,
-              };
-              if (finalAudit.passed && finalAudit.harmonizedCaption) {
-                harmonizedPhotoCaption = finalAudit.harmonizedCaption;
-              }
-              photoAuditTrail.push({
-                attempt: 3,
-                stage: 'photo',
-                passed: finalAudit.passed,
-                healed: finalAudit.passed,
-                note: finalAudit.passed
-                  ? `Post-retry verification PASSED: ${finalAudit.summary}`
-                  : `Post-retry verification flagged: ${finalAudit.correctionDirective || finalAudit.summary}`,
-                timestamp: new Date().toISOString(),
-              });
-            }
           } else {
             break;
           }
@@ -2094,7 +2084,11 @@ You are provided ${referenceImages.length} canonical Standard Character Referenc
           castMatch: finalAudit.castMatch,
           outfitMatch: finalAudit.outfitMatch,
           physicalMatch: finalAudit.physicalMatch,
+          settingAndActionMatch: finalAudit.settingAndActionMatch,
+          propsMatch: finalAudit.propsMatch,
+          normalcyMatch: finalAudit.normalcyMatch,
           sceneSense: finalAudit.sceneSense,
+          missingPromptElements: finalAudit.missingPromptElements,
           retriedCount: 1,
           referenceProfiles: photoRefProfiles,
           summary: finalAudit.summary,

@@ -1012,7 +1012,20 @@ export function PackScreenerClient({
               : `${clueRes.imageUrl.split('?')[0]}?t=${Date.now()}`;
             setRawClues((prev) =>
               prev.map((item) =>
-                item.id === clue.id ? { ...item, static_image_url: freshClueUrl } : item
+                item.id === clue.id
+                  ? {
+                      ...item,
+                      static_image_url: freshClueUrl,
+                      ...(clueRes.verificationStamp
+                        ? {
+                            internal_notes: embedClueVerificationStamp(
+                              item.internal_notes,
+                              clueRes.verificationStamp
+                            ),
+                          }
+                        : {}),
+                    }
+                  : item
               )
             );
             persistClueImgLocal(clue.id, freshClueUrl);
@@ -1061,7 +1074,20 @@ export function PackScreenerClient({
                 : `${retryRes.imageUrl.split('?')[0]}?t=${Date.now()}`;
               setRawClues((prev) =>
                 prev.map((item) =>
-                  item.id === retryClue.id ? { ...item, static_image_url: freshClueUrl } : item
+                  item.id === retryClue.id
+                    ? {
+                        ...item,
+                        static_image_url: freshClueUrl,
+                        ...(retryRes.verificationStamp
+                          ? {
+                              internal_notes: embedClueVerificationStamp(
+                                item.internal_notes,
+                                retryRes.verificationStamp
+                              ),
+                            }
+                          : {}),
+                      }
+                    : item
                 )
               );
               persistClueImgLocal(retryClue.id, freshClueUrl);
@@ -1113,6 +1139,58 @@ export function PackScreenerClient({
             return next;
           });
         }
+      }
+
+      // 5. STAGE 4 (PRE-REVIEW AUTO-QA): Automatically review EVERY clue (text, tokens, audio, and 6-point photo likeness/setting/props)
+      // and auto-regenerate any failing photo until it passes BEFORE the host reviews the pack!
+      const nonVisualCluesToVerify = rawClues.filter((c) => {
+        const fmt = c.format || inferClueFormat(c);
+        return fmt !== 'physical_prop' && fmt !== 'cctv';
+      });
+      for (let vi = 0; vi < nonVisualCluesToVerify.length; vi++) {
+        const clueToVerify = nonVisualCluesToVerify[vi];
+        const cTitle = stripCustomerFacingTitle(clueToVerify.title) || clueToVerify.title;
+        setGenerationProgress({
+          current: totalSteps,
+          total: totalSteps,
+          label: `Stage 4 Pre-Review AI Audit (${vi + 1}/${nonVisualCluesToVerify.length}): Checking ${cTitle}...`,
+        });
+        try {
+          const vRes = await verifySingleClueCompleteAction(mystery.id, clueToVerify.id);
+          if (vRes?.success && vRes.stamp) {
+            setRawClues((prev) =>
+              prev.map((item) =>
+                item.id === clueToVerify.id
+                  ? {
+                      ...item,
+                      ...(vRes.healedDescription ? { description: vRes.healedDescription } : {}),
+                      ...(vRes.regeneratedImageUrl ? { static_image_url: vRes.regeneratedImageUrl } : {}),
+                      internal_notes: embedClueVerificationStamp(item.internal_notes, vRes.stamp!),
+                    }
+                  : item
+              )
+            );
+          }
+        } catch (vErr) {
+          console.warn('[Stage 4 Pre-Review Clue Audit] Non-fatal warning:', vErr);
+        }
+      }
+
+      setGenerationProgress({
+        current: totalSteps,
+        total: totalSteps,
+        label: 'Stage 4 Pre-Review AI Audit: Running full friend-group pack scorecard & final checks...',
+      });
+      try {
+        const qaScorecard = await auditAndHealCustomerPackAction(
+          mystery.id,
+          castOverridesForClues
+        );
+        if (qaScorecard) {
+          setLatestQaReport(qaScorecard);
+        }
+      } catch (qaErr) {
+        console.warn('[Stage 4 Full Pack QA Audit] Non-fatal warning:', qaErr);
       }
 
       setHasUnsavedRecast(false);

@@ -1729,41 +1729,46 @@ PHOTOGRAPHY DIRECTIVES:
         dbStaticValid ||
         null;
 
-    if (shouldGenerateCluePhoto && apiKey) {
-      try {
-        const refParts: any[] = [];
-        const charBlocks: string[] = [];
+    // Prepare reference portraits & base scene prompt once for Stage 2 + Stage 3 self-healing loop
+    const refParts: any[] = [];
+    const charBlocks: string[] = [];
+    const refDescriptionsForVision: string[] = [];
 
-        if (needsCastSpecificPhoto) {
-          for (const dc of depictedChars) {
-            const pB64 =
-              portraitBase64Map[dc.id] ||
-              (await readImageToBase64(dc.profile_data?.standard_character_photo_url));
-            if (pB64) {
-              refParts.push({
-                inlineData: { mimeType: 'image/jpeg', data: pB64 },
-              });
-            }
-            const rawOutfit =
-              dc.profile_data?.suggested_outfit ||
-              dc.profile_data?.outfit_description ||
-              `${mysteryTheme} party attire`;
-            const adaptedOutfit = adaptOutfitForGuestGender(rawOutfit, dc.gender);
-            charBlocks.push(
-              `[Reference Image #${refParts.length || 'N/A'}] ${dc.displayName}: ${dc.gender}, ${dc.profile_data?.ethnicity}, ${dc.profile_data?.hair_color} hair, ${dc.profile_data?.eye_color} eyes, ${dc.profile_data?.facial_feature}, wearing ${adaptedOutfit}.`
-            );
-          }
+    if (needsCastSpecificPhoto && !isPureObjectProp) {
+      for (const dc of depictedChars) {
+        const pB64 =
+          portraitBase64Map[dc.id] ||
+          (await readImageToBase64(dc.profile_data?.standard_character_photo_url));
+        if (pB64) {
+          refParts.push({
+            inlineData: { mimeType: 'image/jpeg', data: pB64 },
+          });
         }
+        const rawOutfit =
+          dc.profile_data?.suggested_outfit ||
+          dc.profile_data?.outfit_description ||
+          `${mysteryTheme} party attire`;
+        const adaptedOutfit = adaptOutfitForGuestGender(rawOutfit, dc.gender);
+        charBlocks.push(
+          `[Reference Image #${refParts.length || 'N/A'}] ${dc.displayName}: ${dc.gender}, ${dc.profile_data?.ethnicity}, ${dc.profile_data?.hair_color} hair, ${dc.profile_data?.eye_color} eyes, ${dc.profile_data?.facial_feature}, wearing ${adaptedOutfit}.`
+        );
+        if (pB64) {
+          refDescriptionsForVision.push(
+            `Image #${refParts.length} (REFERENCE PORTRAIT): ${dc.displayName} — ${dc.gender}, ${dc.profile_data?.ethnicity}, ${dc.profile_data?.hair_color} hair, ${dc.profile_data?.facial_feature}, wearing ${adaptedOutfit}.`
+          );
+        }
+      }
+    }
 
-        const hydratedScenePrompt = hydrateTextWithCharacters(rawPrompt, hydratedChars, 'print');
-        const styleDirective =
-          fmt === 'cctv'
-            ? 'Candid high-angle indoor security camera / CCTV still frame, natural ambient lighting, authentic surveillance perspective.'
-            : 'Photorealistic forensic crime-scene / physical evidence photograph, sharp focus, natural interior lighting.';
+    const hydratedScenePrompt = hydrateTextWithCharacters(rawPrompt, hydratedChars, 'print');
+    const styleDirective =
+      fmt === 'cctv'
+        ? 'Candid high-angle indoor security camera / CCTV still frame, natural ambient lighting, authentic surveillance perspective.'
+        : 'Photorealistic forensic crime-scene / physical evidence photograph, sharp focus, natural interior lighting.';
 
-        const fullClueImgPrompt = `Create a photorealistic unedited photograph for the murder mystery "${mystery.title}" (${mysteryTheme}).
+    const buildClueImgPrompt = (corrections: string[]) => `Create a photorealistic unedited photograph for the murder mystery "${mystery.title}" (${mysteryTheme}).
 STYLE: ${styleDirective}
-SCENE DESCRIPTION:
+REQUIRED SCENE DESCRIPTION (EVERY setting, character action, and named object/prop MUST be clearly visible):
 ${hydratedScenePrompt}
 ${
   charBlocks.length > 0
@@ -1771,160 +1776,175 @@ ${
         '\n'
       )}\n- CRITICAL: Preserve the exact facial identity, age, hair color/style, glasses/beard, skin tone, and signature costume from the attached Reference Image(s).`
     : '\nOBJECT / EVIDENCE FOCUS: Depict the exact physical evidence item/environment clearly with high realism.'
-}
-- STRICT NEGATIVE DIRECTIVE: Raw clean photograph ONLY — ABSOLUTELY NO text overlays, NO timestamps, NO dates, NO numbers, NO camera HUD, NO evidence markers, NO watermarks, NO split panels.`;
+}${
+      corrections.length > 0
+        ? `\n\nMANDATORY QA CORRECTIONS (FIX EVERY ISSUE BELOW WHILE KEEPING ALL PORTRAIT FACES, COSTUMES, SETTING, ACTION & PROPS):\n${corrections
+            .map((c, idx) => `${idx + 1}. ${c}`)
+            .join('\n')}`
+        : ''
+    }
+- STRICT NEGATIVE DIRECTIVE: Raw clean natural photograph ONLY — normal anatomy/hands/faces, ABSOLUTELY NO text overlays, NO timestamps, NO dates, NO numbers, NO camera HUD, NO evidence markers, NO watermarks, NO split panels.`;
 
+    const generateOneClueShot = async (corrections: string[]): Promise<string | null> => {
+      if (!apiKey) return null;
+      try {
         const imgRes = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${apiKey}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              contents: [{ parts: [...refParts, { text: fullClueImgPrompt }] }],
+              contents: [{ parts: [...refParts, { text: buildClueImgPrompt(corrections) }] }],
               generationConfig: { responseModalities: ['IMAGE'] },
             }),
           }
         );
-
-        if (imgRes.ok) {
-          const imgJson = await imgRes.json();
-          const b64 = imgJson?.candidates?.[0]?.content?.parts?.find(
-            (p: any) => p.inlineData?.data
-          )?.inlineData?.data;
-          if (b64) {
-            clueBase64Map[clue.id] = b64;
-            const storagePath = `qa-packs/${mystery.id}/pack-${spec.runNumber}-${spec.guestSetId}/clue-${clue.id}-${Date.now().toString(36)}.jpg`;
-            finalClueImageUrl = await uploadQaImageToSupabase(storagePath, b64, supabaseClient);
-            visualGenerationCostUsd += 0.039;
-            logAiUsage({
-              model_name: 'gemini-2.5-flash-image',
-              feature_name: 'qa_test_pack_clue_photo',
-              mystery_id: mystery?.id,
-              usageMetadata: imgJson?.usageMetadata,
-            }).catch(() => {});
-          }
-        } else {
+        if (!imgRes.ok) {
           const errText = await imgRes.text().catch(() => '');
-          console.warn(
-            `[QA STAGE 2] Gemini clue photo HTTP ${imgRes.status} for ${clue.title}:`,
-            errText.slice(0, 200)
-          );
+          console.warn(`[QA STAGE 2] Gemini clue photo HTTP ${imgRes.status} for ${clue.title}:`, errText.slice(0, 200));
+          return null;
+        }
+        const imgJson = await imgRes.json();
+        const b64 = imgJson?.candidates?.[0]?.content?.parts?.find(
+          (p: any) => p.inlineData?.data
+        )?.inlineData?.data;
+        if (b64) {
+          visualGenerationCostUsd += 0.039;
+          logAiUsage({
+            model_name: 'gemini-2.5-flash-image',
+            feature_name: 'qa_test_pack_clue_photo',
+            mystery_id: mystery?.id,
+            usageMetadata: imgJson?.usageMetadata,
+          }).catch(() => {});
+          return b64;
         }
       } catch (err) {
         console.warn(`[QA STAGE 2] Clue image generation error for ${clue.title}:`, err);
       }
-    }
+      return null;
+    };
 
-    if (finalClueImageUrl) {
-      clueImages[clue.id] = finalClueImageUrl;
-    }
-
-    // STAGE 3: Side-by-Side Multimodal Gemini Vision Critic (compares clue photo directly against Stage 1 portraits!)
-    if (
-      visionModel &&
-      finalClueImageUrl &&
-      (forceRegenerate || shouldGenerateCluePhoto || !visualCriticResults[clue.id])
-    ) {
-      const clueB64 =
-        clueBase64Map[clue.id] || (await readImageToBase64(finalClueImageUrl));
-      if (clueB64) {
-        try {
-          const visionParts: any[] = [];
-          const refDescriptions: string[] = [];
-
-          if (needsCastSpecificPhoto && !isPureObjectProp) {
-            for (const dc of depictedChars) {
-              const pB64 =
-                portraitBase64Map[dc.id] ||
-                (await readImageToBase64(dc.profile_data?.standard_character_photo_url));
-              if (pB64) {
-                visionParts.push({
-                  inlineData: { mimeType: 'image/jpeg', data: pB64 },
-                });
-                const rawOutfit =
-                  dc.profile_data?.suggested_outfit ||
-                  dc.profile_data?.outfit_description ||
-                  `${mysteryTheme} attire`;
-                const adaptedOutfit = adaptOutfitForGuestGender(rawOutfit, dc.gender);
-                refDescriptions.push(
-                  `Image #${visionParts.length} (REFERENCE PORTRAIT): ${dc.displayName} — ${dc.gender}, ${dc.profile_data?.ethnicity}, ${dc.profile_data?.hair_color} hair, ${dc.profile_data?.facial_feature}, wearing ${adaptedOutfit}.`
-                );
-              }
-            }
-          }
-
-          // Final image in the multimodal array is the GENERATED CLUE PHOTO to audit
-          visionParts.push({
-            inlineData: { mimeType: 'image/jpeg', data: clueB64 },
-          });
-          const clueImageIndex = visionParts.length;
-
-          const hydratedScenePrompt = hydrateTextWithCharacters(
-            rawPrompt,
-            hydratedChars,
-            'print'
-          );
-
-          const visionCritPrompt = `You are a STRICT Multimodal Visual QA Critic auditing Image #${clueImageIndex} (the generated murder mystery clue photo for "${clue.title}").
+    const runSideBySide6PointAudit = async (clueB64: string) => {
+      if (!visionModel) return null;
+      const visionParts: any[] = [...refParts, { inlineData: { mimeType: 'image/jpeg', data: clueB64 } }];
+      const clueImageIndex = visionParts.length;
+      const visionCritPrompt = `You are a STRICT 6-Point Multimodal Visual QA Critic auditing Image #${clueImageIndex} (the generated murder mystery clue photo for "${clue.title}").
 ${
-  refDescriptions.length > 0
-    ? `ATTACHED CHARACTER REFERENCE PORTRAITS (compare side-by-side against Image #${clueImageIndex}):\n${refDescriptions.join('\n')}`
-    : 'PURE OBJECT / PROP PHOTO (No specific suspect required in frame).'
+  refDescriptionsForVision.length > 0
+    ? `ATTACHED CHARACTER PACK PORTRAITS (compare directly side-by-side against Image #${clueImageIndex}):\n${refDescriptionsForVision.join('\n')}`
+    : 'PURE OBJECT / PROP PHOTO (0 people expected in frame).'
 }
 
-EXPECTED SCENE PROMPT FOR IMAGE #${clueImageIndex}:
+REQUIRED SCENE PROMPT FOR IMAGE #${clueImageIndex} (EVERY setting, action, and named object/prop MUST appear):
 ${hydratedScenePrompt}
 
-Grade Image #${clueImageIndex} HONESTLY on a 0–100 scale across 4 checks:
-1. castMatch: Does Image #${clueImageIndex} contain the exact expected number of people and match each attached reference portrait's face, gender, age, hair, glasses/beard, and ethnicity? (For pure object props with 0 people expected, confirm no stray people appear.)
-2. outfitMatch: Do the depicted character(s) wear outfits consistent with their Reference Portrait(s)?
-3. physicalMatch: Are faces, hands, and proportions natural with no AI distortions or extra limbs?
-4. sceneSense: Does the scene match the forensic prompt with ZERO unwanted garbled text, watermarks, or split panels?
+Grade Image #${clueImageIndex} HONESTLY on a 0–100 scale across ALL 6 strict checks:
+1. castMatch: Exact expected number of people matching each Reference Portrait's face, gender, age, hair, glasses/beard, and ethnicity (no clones, no swapped roles, no extra strangers).
+2. outfitMatch: Every depicted character wears the same signature costume/outfit from their Reference Portrait.
+3. settingAndActionMatch: The location/setting (e.g. kitchen) AND character action/emotion (e.g. arguing) match the REQUIRED SCENE PROMPT accurately.
+4. propsMatch: EVERY concrete object/prop requested in the REQUIRED SCENE PROMPT (e.g. wine bottle on table, broken hairpin, etc.) is clearly visible and accurate.
+5. normalcyMatch: Hands, fingers, faces, proportions, and objects look completely natural and normal (zero weird AI artifacts, melted fingers, floating props, split panels, or garbled text overlays).
+6. sceneSense: Overall photographic realism and forensic clarity.
 
-Do NOT inflate scores. If a person's gender, face, or outfit clearly contradicts their Reference Portrait, OR if the scene has garbled overlay text or wrong person count, set passed=false and score below 75.
+Do NOT inflate scores. If ANY of the 6 points fails, set passed=false and write a surgical correctionDirective telling the generator exactly what to fix on retry.
 
 Respond with valid JSON ONLY:
 {
   "score": <honest integer 0-100>,
-  "passed": <true ONLY if score >= 82 AND castMatch && sceneSense>,
+  "passed": <true ONLY if score >= 82 AND castMatch && outfitMatch && settingAndActionMatch && propsMatch && normalcyMatch>,
   "castMatch": <boolean>,
   "outfitMatch": <boolean>,
-  "physicalMatch": <boolean>,
-  "sceneSense": <boolean>,
-  "note": "<1-2 concise sentences detailing side-by-side portrait likeness, outfit match, and any defects found>"
+  "settingAndActionMatch": <boolean>,
+  "propsMatch": <boolean>,
+  "normalcyMatch": <boolean>,
+  "correctionDirective": "<If passed is false, exact 1-sentence instruction of what to fix on regeneration; else empty string>",
+  "note": "<1-2 concise sentences summarizing portrait match, setting/action, required props, and photo realism>"
 }`;
 
-          visionParts.push({ text: visionCritPrompt });
+      visionParts.push({ text: visionCritPrompt });
+      const vRes = await visionModel.generateContent({
+        contents: [{ role: 'user', parts: visionParts }],
+        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 2048 },
+      });
+      const vText = vRes.response
+        .text()
+        .trim()
+        .replace(/^```json\s*/i, '')
+        .replace(/\s*```$/i, '');
+      const vJsonMatch = vText.match(/\{[\s\S]*\}/);
+      const vParsed = JSON.parse(vJsonMatch ? vJsonMatch[0] : vText);
+      const scoreVal = Math.max(0, Math.min(100, Number(vParsed.score ?? 0)));
+      const passedVal = Boolean(
+        vParsed.passed &&
+          scoreVal >= 82 &&
+          vParsed.castMatch !== false &&
+          vParsed.outfitMatch !== false &&
+          vParsed.settingAndActionMatch !== false &&
+          vParsed.propsMatch !== false &&
+          vParsed.normalcyMatch !== false
+      );
+      visualGenerationCostUsd += 0.001;
+      return {
+        score: scoreVal,
+        passed: passedVal,
+        correctionDirective: String(vParsed.correctionDirective || '').trim(),
+        note: String(
+          vParsed.note ||
+            (passedVal
+              ? 'Side-by-side 6-point portrait, setting, prop & realism check passed.'
+              : 'Side-by-side 6-point vision check flagged a defect.')
+        ),
+      };
+    };
 
-          const vRes = await visionModel.generateContent({
-            contents: [{ role: 'user', parts: visionParts }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              maxOutputTokens: 2048,
-            },
-          });
-          const vText = vRes.response
-            .text()
-            .trim()
-            .replace(/^```json\s*/i, '')
-            .replace(/\s*```$/i, '');
-          const vJsonMatch = vText.match(/\{[\s\S]*\}/);
-          const vParsed = JSON.parse(vJsonMatch ? vJsonMatch[0] : vText);
-          const scoreVal = Math.max(0, Math.min(100, Number(vParsed.score ?? 0)));
-          const passedVal = Boolean(
-            vParsed.passed && scoreVal >= 82 && vParsed.castMatch !== false && vParsed.sceneSense !== false
-          );
+    // STAGE 2 + STAGE 3 SELF-HEALING LOOP: Generate -> Side-by-Side 6-Point Audit -> Auto-Regenerate until right (up to 3 total shots)
+    let activeB64: string | null = null;
+    if (shouldGenerateCluePhoto && apiKey) {
+      activeB64 = await generateOneClueShot([]);
+    }
+
+    const shouldAuditNow = Boolean(
+      visionModel &&
+        (activeB64 || finalClueImageUrl) &&
+        (forceRegenerate || shouldGenerateCluePhoto || !visualCriticResults[clue.id])
+    );
+
+    if (shouldAuditNow) {
+      const MAX_QA_PHOTO_SHOTS = 3;
+      const accumulatedCorrections: string[] = [];
+      let currentB64 =
+        activeB64 || (finalClueImageUrl ? await readImageToBase64(finalClueImageUrl) : null);
+
+      for (let shot = 1; shot <= MAX_QA_PHOTO_SHOTS; shot++) {
+        if (!currentB64) break;
+        try {
+          const audit = await runSideBySide6PointAudit(currentB64);
+          if (!audit) break;
+
           visualCriticResults[clue.id] = {
-            score: scoreVal,
-            passed: passedVal,
-            note: String(
-              vParsed.note ||
-                (passedVal
-                  ? 'Side-by-side portrait & scene fidelity verified.'
-                  : 'Side-by-side vision check flagged a discrepancy.')
-            ),
+            score: audit.score,
+            passed: audit.passed,
+            note:
+              shot > 1 && audit.passed
+                ? `[Healed on shot #${shot}] ${audit.note}`
+                : audit.note,
           };
-          visualGenerationCostUsd += 0.001;
+
+          if (audit.passed || shot >= MAX_QA_PHOTO_SHOTS || !apiKey) {
+            break;
+          }
+
+          const fixDir = audit.correctionDirective || audit.note;
+          if (fixDir && !accumulatedCorrections.includes(fixDir)) {
+            accumulatedCorrections.push(fixDir);
+          }
+          console.warn(
+            `[QA STAGE 3 SELF-HEAL] "${clue.title}" failed shot #${shot}/${MAX_QA_PHOTO_SHOTS} (${audit.score}%): "${fixDir}". Regenerating...`
+          );
+          const retriedB64 = await generateOneClueShot(accumulatedCorrections);
+          if (!retriedB64) break;
+          currentB64 = retriedB64;
+          activeB64 = retriedB64;
         } catch (err) {
           console.warn(`[QA STAGE 3 VISION] Vision check failed for ${clue.title}:`, err);
           visualCriticResults[clue.id] = {
@@ -1932,8 +1952,19 @@ Respond with valid JSON ONLY:
             passed: false,
             note: 'UNVERIFIED: Side-by-side Gemini Vision audit failed to run for this photo. Retry visual audit before publishing.',
           };
+          break;
         }
       }
+    }
+
+    if (activeB64) {
+      clueBase64Map[clue.id] = activeB64;
+      const storagePath = `qa-packs/${mystery.id}/pack-${spec.runNumber}-${spec.guestSetId}/clue-${clue.id}-${Date.now().toString(36)}.jpg`;
+      finalClueImageUrl = await uploadQaImageToSupabase(storagePath, activeB64, supabaseClient);
+    }
+
+    if (finalClueImageUrl) {
+      clueImages[clue.id] = finalClueImageUrl;
     }
   });
 

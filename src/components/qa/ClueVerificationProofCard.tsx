@@ -230,10 +230,32 @@ export function ClueVerificationProofCard({
             <div className="flex flex-wrap items-center gap-1">
               <CheckPill passed={photo.castMatch} warn={photo.unverified} label="Cast Match" isDark={isDark} />
               <CheckPill passed={photo.outfitMatch} warn={photo.unverified} label="Profile Outfit" isDark={isDark} />
-              <CheckPill passed={photo.physicalMatch} warn={photo.unverified} label="Hair/Beard/Glasses" isDark={isDark} />
-              <CheckPill passed={photo.sceneSense} warn={photo.unverified} label="Scene Logic" isDark={isDark} />
+              <CheckPill passed={photo.physicalMatch} warn={photo.unverified} label="Face/Hair/Traits" isDark={isDark} />
+              <CheckPill
+                passed={photo.settingAndActionMatch ?? photo.sceneSense}
+                warn={photo.unverified}
+                label="Setting & Action"
+                isDark={isDark}
+              />
+              <CheckPill
+                passed={photo.propsMatch ?? photo.sceneSense}
+                warn={photo.unverified}
+                label="Prompt Props"
+                isDark={isDark}
+              />
+              <CheckPill
+                passed={photo.normalcyMatch ?? photo.sceneSense}
+                warn={photo.unverified}
+                label="Normal Photo"
+                isDark={isDark}
+              />
             </div>
           </div>
+          {photo.missingPromptElements && photo.missingPromptElements.length > 0 && (
+            <p className="text-[10px] font-bold text-rose-500">
+              Missing from prompt: {photo.missingPromptElements.join(', ')}
+            </p>
+          )}
 
           {/* Reference Profile Thumbnails */}
           {photo.referenceProfiles && photo.referenceProfiles.length > 0 && (
