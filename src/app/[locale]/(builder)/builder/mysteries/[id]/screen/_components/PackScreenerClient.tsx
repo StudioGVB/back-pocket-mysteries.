@@ -33,6 +33,8 @@ import {
 import { ClueVerificationProofCard } from '@/components/qa/ClueVerificationProofCard';
 import { CluePromptBriefPopover } from '@/components/qa/CluePromptBriefPopover';
 import { PackVerificationSummaryBar } from '@/components/qa/PackVerificationSummaryBar';
+import { compileCluePromptWithAiAction } from '@/app/actions/clue-prompt-compiler';
+import { embedCluePromptSpec, extractCluePromptSpec } from '@/utils/clue-prompt-spec';
 import { GuestModal } from '@/components/account/GuestModal';
 import { saveGuestAction } from '@/app/actions/guests';
 import { MysteryPreLaunchQaPanel } from '@/components/builder/MysteryPreLaunchQaPanel';
@@ -883,6 +885,59 @@ export function PackScreenerClient({
         })
       );
 
+      // 1b. STAGE 0 (PRE-FLIGHT PROMPT LOCK): Automatically upgrade any clue missing a Two-Layer [PROMPT_SPEC]
+      // into clean Short + Full token-locked AI Prompts BEFORE generating a single photo or audio clip!
+      const cluesMissingPromptSpec = rawClues.filter(
+        (c) => !extractCluePromptSpec(c.internal_notes)
+      );
+      if (cluesMissingPromptSpec.length > 0) {
+        const compiledPromptByClueId = new Map<string, { fullAiPrompt: string; spec: any }>();
+        for (let pi = 0; pi < cluesMissingPromptSpec.length; pi++) {
+          const pClue = cluesMissingPromptSpec[pi];
+          const pTitle = stripCustomerFacingTitle(pClue.title) || pClue.title;
+          setGenerationProgress({
+            current: Math.max(1, currentStep),
+            total: totalSteps,
+            label: `Stage 0: Locking 2-Layer AI Prompt (${pi + 1}/${cluesMissingPromptSpec.length}): ${pTitle}...`,
+          });
+          try {
+            const cRes = await compileCluePromptWithAiAction({
+              mysteryId: mystery.id,
+              clueId: pClue.id,
+              clueTitle: pClue.title || 'Clue',
+              clueFormat: pClue.format,
+              clueDescription: pClue.description,
+              existingGenerationPrompt: pClue.generation_prompt,
+              persistToDb: true,
+            });
+            if (cRes?.success && cRes.spec) {
+              compiledPromptByClueId.set(pClue.id, {
+                fullAiPrompt: cRes.spec.fullAiPrompt,
+                spec: cRes.spec,
+              });
+              // Also update the clue objects inside visualCluesToRegen so Stage 2 uses the freshly compiled prompt
+              pClue.generation_prompt = cRes.spec.fullAiPrompt;
+              pClue.internal_notes = embedCluePromptSpec(pClue.internal_notes, cRes.spec);
+            }
+          } catch (compileErr) {
+            console.warn('[Stage 0 Prompt Pre-Flight] Non-fatal warning:', compileErr);
+          }
+        }
+        if (compiledPromptByClueId.size > 0) {
+          setRawClues((prev) =>
+            prev.map((item) => {
+              const upgraded = compiledPromptByClueId.get(item.id);
+              if (!upgraded) return item;
+              return {
+                ...item,
+                generation_prompt: upgraded.fullAiPrompt,
+                internal_notes: embedCluePromptSpec(item.internal_notes, upgraded.spec),
+              };
+            })
+          );
+        }
+      }
+
       // 2. STAGE 1: Generate Standard Character Costume Portraits sequentially (only for changed/missing portraits)
       const failedPortraits: string[] = [];
       for (let pIdx = 0; pIdx < charsToRegenPortrait.length; pIdx++) {
@@ -1109,13 +1164,14 @@ export function PackScreenerClient({
       }
 
       // 4. STAGE 3: Regenerate Multi-Speaker Audio Clues with the newly cast friends' names & voices
+      const passedAudioIdsInStage3 = new Set<string>();
       for (const audioClue of audioCluesToRegen) {
         currentStep = Math.min(totalSteps, currentStep + 1);
         const audioTitle = stripCustomerFacingTitle(audioClue.title) || audioClue.title;
         setGenerationProgress({
           current: currentStep,
           total: totalSteps,
-          label: `Stage 3: Synthesizing audio wiretap with your cast's names: ${audioTitle}...`,
+          label: `Stage 3: Synthesizing & blind-auditing audio wiretap: ${audioTitle}...`,
         });
         setRegeneratingClueIds((prev) => new Set(prev).add(audioClue.id));
         try {
@@ -1127,9 +1183,25 @@ export function PackScreenerClient({
           });
           if (audioRes?.success && audioRes.audioUrl) {
             const freshAudioUrl = `${audioRes.audioUrl.split('?')[0]}?v=${Date.now()}`;
+            if (audioRes.verificationStamp?.passed) {
+              passedAudioIdsInStage3.add(audioClue.id);
+            }
             setRawClues((prev) =>
               prev.map((item) =>
-                item.id === audioClue.id ? { ...item, audio_url: freshAudioUrl } : item
+                item.id === audioClue.id
+                  ? {
+                      ...item,
+                      audio_url: freshAudioUrl,
+                      ...(audioRes.verificationStamp
+                        ? {
+                            internal_notes: embedClueVerificationStamp(
+                              item.internal_notes,
+                              audioRes.verificationStamp
+                            ),
+                          }
+                        : {}),
+                    }
+                  : item
               )
             );
           }
@@ -1144,19 +1216,21 @@ export function PackScreenerClient({
         }
       }
 
-      // 5. STAGE 4 (PRE-REVIEW AUTO-QA): Automatically review EVERY clue (text, tokens, audio, and 6-point photo likeness/setting/props)
-      // and auto-regenerate any failing photo until it passes BEFORE the host reviews the pack!
-      const nonVisualCluesToVerify = rawClues.filter((c) => {
+      // 5. STAGE 4 (PRE-REVIEW AUTO-QA): Automatically review & self-heal EVERY text clue plus any audio/photo clue
+      // that did not already pass during Stage 2/3 BEFORE the host reviews the pack!
+      const cluesToVerifyInStage4 = rawClues.filter((c) => {
         const fmt = c.format || inferClueFormat(c);
-        return fmt !== 'physical_prop' && fmt !== 'cctv';
+        if (fmt === 'physical_prop' || fmt === 'cctv') return false;
+        if (fmt === 'audio' && passedAudioIdsInStage3.has(c.id)) return false;
+        return true;
       });
-      for (let vi = 0; vi < nonVisualCluesToVerify.length; vi++) {
-        const clueToVerify = nonVisualCluesToVerify[vi];
+      for (let vi = 0; vi < cluesToVerifyInStage4.length; vi++) {
+        const clueToVerify = cluesToVerifyInStage4[vi];
         const cTitle = stripCustomerFacingTitle(clueToVerify.title) || clueToVerify.title;
         setGenerationProgress({
           current: totalSteps,
           total: totalSteps,
-          label: `Stage 4 Pre-Review AI Audit (${vi + 1}/${nonVisualCluesToVerify.length}): Checking ${cTitle}...`,
+          label: `Stage 4 Pre-Review AI Audit (${vi + 1}/${cluesToVerifyInStage4.length}): Checking ${cTitle}...`,
         });
         try {
           const vRes = await verifySingleClueCompleteAction(mystery.id, clueToVerify.id);

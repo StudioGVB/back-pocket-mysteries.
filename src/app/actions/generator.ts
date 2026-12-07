@@ -1768,48 +1768,56 @@ You are provided ${referenceImages.length} canonical Standard Character Referenc
         livePartySceneRule
       : '';
 
+    const effectiveSceneSetting = savedPromptSpec?.setting?.trim()
+      ? sanitizePromptForImageSafety(savedPromptSpec.setting.trim())
+      : mysterySetting;
+    const explicitPropsClause =
+      savedPromptSpec?.mustHaveProps && savedPromptSpec.mustHaveProps.length > 0
+        ? ` REQUIRED VISIBLE PROPS (MUST BE CLEARLY SHOWN): ${savedPromptSpec.mustHaveProps.join(', ')}.`
+        : '';
+
     if (clueFormat === 'cctv') {
       if (charCount === 0) {
-        finalPrompt = `An overhead security camera angle inside ${mysterySetting}, grainy surveillance still showing an atmospheric corridor or lounge area: ${hydratedPrompt || 'dimly lit area'}. Gritty noir aesthetic, low-key lighting, high contrast, atmospheric shadows, 8k resolution. ${zeroTextRule}`;
+        finalPrompt = `An overhead security camera angle inside ${effectiveSceneSetting}, grainy surveillance still showing an atmospheric corridor or lounge area: ${hydratedPrompt || 'dimly lit area'}.${explicitPropsClause} Gritty noir aesthetic, low-key lighting, high contrast, atmospheric shadows, 8k resolution. ${zeroTextRule}`;
       } else if (charCount === 1) {
         const desc1 = buildCharDescription(involvedCharacters[0], getRefId(involvedCharacters[0]));
-        finalPrompt = `An overhead security camera angle inside ${mysterySetting}, grainy surveillance footage still showing ONLY ${desc1} in the scene: ${hydratedPrompt}. Gritty noir surveillance aesthetic, high angle, low-key lighting, high contrast, atmospheric shadows, cinematic shot, 8k resolution. ${zeroTextRule}${referenceManifest}`;
+        finalPrompt = `An overhead security camera angle inside ${effectiveSceneSetting}, grainy surveillance footage still showing ONLY ${desc1} in the scene: ${hydratedPrompt}.${explicitPropsClause} Gritty noir surveillance aesthetic, high angle, low-key lighting, high contrast, atmospheric shadows, cinematic shot, 8k resolution. ${zeroTextRule}${referenceManifest}`;
       } else if (charCount === 2) {
         const desc1 = buildCharDescription(involvedCharacters[0], getRefId(involvedCharacters[0]));
         const desc2 = buildCharDescription(involvedCharacters[1], getRefId(involvedCharacters[1]));
-        finalPrompt = `An overhead security camera angle inside ${mysterySetting}, grainy surveillance footage still showing ONLY ${desc1} and ${desc2} in the scene: ${hydratedPrompt}. Gritty noir surveillance aesthetic, high angle, low-key lighting, high contrast, atmospheric shadows, cinematic shot, 8k resolution. ${zeroTextRule}${referenceManifest}`;
+        finalPrompt = `An overhead security camera angle inside ${effectiveSceneSetting}, grainy surveillance footage still showing ONLY ${desc1} and ${desc2} in the scene: ${hydratedPrompt}.${explicitPropsClause} Gritty noir surveillance aesthetic, high angle, low-key lighting, high contrast, atmospheric shadows, cinematic shot, 8k resolution. ${zeroTextRule}${referenceManifest}`;
       } else {
         const panelPrompts = involvedCharacters.map((c, idx) => {
           const desc = buildCharDescription(c, getRefId(c));
           return `Subject ${idx + 1}: ${desc}`;
         }).join('; ');
-        finalPrompt = `An overhead wide-angle security camera still inside ${mysterySetting} showing ONLY ${panelPrompts} in the scene: ${hydratedPrompt}. Gritty noir surveillance aesthetic, low-key lighting, high contrast, atmospheric shadows, 8k resolution. ${zeroTextRule}${referenceManifest}`;
+        finalPrompt = `An overhead wide-angle security camera still inside ${effectiveSceneSetting} showing ONLY ${panelPrompts} in the scene: ${hydratedPrompt}.${explicitPropsClause} Gritty noir surveillance aesthetic, low-key lighting, high contrast, atmospheric shadows, 8k resolution. ${zeroTextRule}${referenceManifest}`;
       }
     } else if (clueFormat === 'social_post') {
       if (charCount === 0) {
-        finalPrompt = `A candid party photograph taken at ${mysterySetting}: ${hydratedPrompt || 'glamorous party scene with champagne glasses and moody lighting'}. Candid flash photography aesthetic, shallow depth of field, 35mm film grain, 8k resolution. ${zeroTextRule}`;
+        finalPrompt = `A candid party photograph taken at ${effectiveSceneSetting}: ${hydratedPrompt || 'glamorous party scene with champagne glasses and moody lighting'}.${explicitPropsClause} Candid flash photography aesthetic, shallow depth of field, 35mm film grain, 8k resolution. ${zeroTextRule}`;
       } else if (charCount === 1) {
         const desc1 = buildCharDescription(involvedCharacters[0], getRefId(involvedCharacters[0]));
-        finalPrompt = `A candid social media party photograph taken inside ${mysterySetting} featuring ONLY ${desc1}: ${hydratedPrompt}. Candid flash photography aesthetic, expressive in-character pose, 35mm film grain, shallow depth of field, 8k resolution. ${zeroTextRule}${referenceManifest}`;
+        finalPrompt = `A candid social media party photograph taken inside ${effectiveSceneSetting} featuring ONLY ${desc1}: ${hydratedPrompt}.${explicitPropsClause} Candid flash photography aesthetic, expressive in-character pose, 35mm film grain, shallow depth of field, 8k resolution. ${zeroTextRule}${referenceManifest}`;
       } else {
         const charDescriptions = involvedCharacters.map(c => buildCharDescription(c, getRefId(c))).join(' and ');
-        finalPrompt = `A candid social media party photograph taken inside ${mysterySetting} featuring ONLY ${charDescriptions}: ${hydratedPrompt}. Candid flash photography aesthetic, expressive in-character interaction, 35mm film grain, shallow depth of field, 8k resolution. ${zeroTextRule}${referenceManifest}`;
+        finalPrompt = `A candid social media party photograph taken inside ${effectiveSceneSetting} featuring ONLY ${charDescriptions}: ${hydratedPrompt}.${explicitPropsClause} Candid flash photography aesthetic, expressive in-character interaction, 35mm film grain, shallow depth of field, 8k resolution. ${zeroTextRule}${referenceManifest}`;
       }
     } else if ((clueFormat === 'receipt' || clueFormat === 'document') && charCount === 0) {
       const propScene = hydratedPrompt && hydratedPrompt.length > 6
         ? hydratedPrompt
         : 'a crystal coupe glass with a dark red stain sitting on a vintage mahogany bar counter under warm amber lamplight';
-      finalPrompt = `A cinematic forensic prop photograph inside ${mysterySetting}: ${propScene}. Dramatic low-key lighting, 35mm film grain, shallow depth of field, 8k resolution. ${zeroTextRule}`;
+      finalPrompt = `A cinematic forensic prop photograph inside ${effectiveSceneSetting}: ${propScene}.${explicitPropsClause} Dramatic low-key lighting, 35mm film grain, shallow depth of field, 8k resolution. ${zeroTextRule}`;
     } else {
       // Physical prop clues, Polaroids, or any visual clue with involved characters
       if (charCount === 0) {
-        finalPrompt = `A professional close-up forensic photograph of a physical prop inside ${mysterySetting}: ${hydratedPrompt || 'a mysterious vintage key and velvet glove on a dark mahogany table'}. Dramatic low-key lighting, highly detailed texture, atmospheric shadows, cinematic shot, sharp focus, 8k resolution. ${zeroTextRule}`;
+        finalPrompt = `A professional close-up forensic photograph of a physical prop inside ${effectiveSceneSetting}: ${hydratedPrompt || 'a mysterious vintage key and velvet glove on a dark mahogany table'}.${explicitPropsClause} Dramatic low-key lighting, highly detailed texture, atmospheric shadows, cinematic shot, sharp focus, 8k resolution. ${zeroTextRule}`;
       } else if (charCount === 1) {
         const desc1 = buildCharDescription(involvedCharacters[0], getRefId(involvedCharacters[0]));
-        finalPrompt = `A cinematic, photorealistic live-action photograph showing ONLY ${desc1} inside ${mysterySetting}: ${hydratedPrompt}. Dramatic low-key lighting, highly detailed texture, atmospheric shadows, cinematic shot, sharp focus, 8k resolution. ${zeroTextRule}${referenceManifest}`;
+        finalPrompt = `A cinematic, photorealistic live-action photograph showing ONLY ${desc1} inside ${effectiveSceneSetting}: ${hydratedPrompt}.${explicitPropsClause} Dramatic low-key lighting, highly detailed texture, atmospheric shadows, cinematic shot, sharp focus, 8k resolution. ${zeroTextRule}${referenceManifest}`;
       } else {
         const charDescriptions = involvedCharacters.map(c => buildCharDescription(c, getRefId(c))).join(' and ');
-        finalPrompt = `A cinematic, photorealistic live-action photograph showing ONLY ${charDescriptions} inside ${mysterySetting}: ${hydratedPrompt}. Dramatic low-key lighting, highly detailed texture, atmospheric shadows, cinematic shot, sharp focus, 8k resolution. ${zeroTextRule}${referenceManifest}`;
+        finalPrompt = `A cinematic, photorealistic live-action photograph showing ONLY ${charDescriptions} inside ${effectiveSceneSetting}: ${hydratedPrompt}.${explicitPropsClause} Dramatic low-key lighting, highly detailed texture, atmospheric shadows, cinematic shot, sharp focus, 8k resolution. ${zeroTextRule}${referenceManifest}`;
       }
     }
 

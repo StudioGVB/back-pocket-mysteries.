@@ -116,57 +116,57 @@ export function getVoiceSettingsForEmotion(
 } {
   const cue = `${emotionHint || ''} ${spokenText || ''}`.toLowerCase();
 
-  let stability = 0.44;
-  let similarity_boost = 0.88;
-  let style = 0.38;
+  let stability = 0.48;
+  let similarity_boost = 0.92;
+  let style = 0.32;
   let speed = 1.0;
   let gapAfterMs = 300;
 
   if (/\b(furious|angry|shout|yell|scream|heated|argu|rage|snaps?|explod|livid|fight|shut up)\b|!{2,}/.test(cue)) {
-    stability = 0.30;
-    style = 0.70;
-    speed = 1.06;
+    stability = 0.38;
+    style = 0.52;
+    speed = 1.05;
     gapAfterMs = 160;
   } else if (/\b(panic|frantic|scared|terrified|breathless|hurry|desperate|trembl|shaking|freaking)\b/.test(cue)) {
-    stability = 0.28;
-    style = 0.65;
-    speed = 1.10;
+    stability = 0.38;
+    style = 0.50;
+    speed = 1.08;
     gapAfterMs = 175;
   } else if (/\b(whisper|hushed|quiet|shh|secret|low voice|under .* breath|mutter)\b/.test(cue)) {
-    stability = 0.42;
-    style = 0.48;
-    speed = 0.94;
+    stability = 0.46;
+    style = 0.42;
+    speed = 0.95;
     gapAfterMs = 420;
   } else if (/\b(cry|sob|tear|chok|heartbroken|devastat|grief|plead)\b/.test(cue)) {
-    stability = 0.26;
-    style = 0.68;
-    speed = 0.92;
+    stability = 0.38;
+    style = 0.52;
+    speed = 0.93;
     gapAfterMs = 480;
   } else if (/\b(sarcas|snark|smug|mock|flirt|teas|scoff|cocky|gossip|bitchy|catty)\b/.test(cue)) {
-    stability = 0.36;
-    style = 0.62;
+    stability = 0.42;
+    style = 0.48;
     speed = 1.01;
     gapAfterMs = 260;
   } else if (/\b(cold|threat|menac|icy|warning|ominous|calculat|deadpan|sinister|stern)\b/.test(cue)) {
-    stability = 0.50;
-    style = 0.50;
-    speed = 0.95;
+    stability = 0.52;
+    style = 0.42;
+    speed = 0.96;
     gapAfterMs = 460;
   } else if (/\b(drunk|tipsy|slur|champagne|wasted)\b/.test(cue)) {
-    stability = 0.28;
-    style = 0.58;
-    speed = 0.90;
+    stability = 0.38;
+    style = 0.48;
+    speed = 0.92;
     gapAfterMs = 380;
   } else if (/\b(nervous|hesitant|awkward|guilty|stammer|defensive|caught)\b|\.\.\./.test(cue)) {
-    stability = 0.34;
-    style = 0.52;
+    stability = 0.42;
+    style = 0.45;
     speed = 0.98;
     gapAfterMs = 360;
   }
 
   if (expressiveBoost) {
-    stability = Math.max(0.24, Number((stability - 0.08).toFixed(2)));
-    style = Math.min(0.85, Number((style + 0.18).toFixed(2)));
+    stability = Math.max(0.32, Number((stability - 0.06).toFixed(2)));
+    style = Math.min(0.72, Number((style + 0.16).toFixed(2)));
   }
 
   return {

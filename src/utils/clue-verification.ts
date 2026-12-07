@@ -743,10 +743,15 @@ export function validateTextClueDeterministically(input: {
   // 5. BASE PACK GENDER-FLEX TOKEN HYGIENE (only when authoring tokenized Base Packs)
   let genderFlexValid = true;
   if (input.preserveTokens && rawDesc.includes('{{')) {
+    // Strip leading speaker labels like "[10:15 PM] {{The Wife}}:" so first-person dialogue isn't misread as a third-person antecedent
+    const descWithoutSpeakerLabels = rawDesc.replace(
+      /^(?:\[\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?\]\s*)?\{\{[^}]+\}\}\s*:/gim,
+      ''
+    );
     // Detect obvious third-person hardcoded pronouns right after a {{Role}} token on the same clause
     const hardcodedPronounAfterRole =
       /\{\{[^}_]+\}\}(?:[^.!?\n]{0,45})\b(?:he|she|him|her|his|hers|himself|herself|husband|wife|brother|sister|brother-in-law|sister-in-law)\b/i;
-    if (hardcodedPronounAfterRole.test(rawDesc)) {
+    if (hardcodedPronounAfterRole.test(descWithoutSpeakerLabels)) {
       genderFlexValid = false;
       issues.push(
         'Base Pack Gender-Flex warning: found a hardcoded pronoun/family noun (he/she/his/her/husband/wife/brother/sister) next to a {{Role}} token instead of {{Role_he}}/{{Role_his}}/{{Role_spouse}}/{{Role_sibling}}.'

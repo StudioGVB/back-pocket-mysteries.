@@ -1049,7 +1049,7 @@ Respond with VALID JSON ONLY:
         obsAccent !== 'ambiguous' &&
         expAccent &&
         obsAccent !== expAccent &&
-        obsConf !== 'low'
+        obsConf === 'high'
       ) {
         accentMatch = false;
         accentMismatchSpeakers.push(exp.speaker);
