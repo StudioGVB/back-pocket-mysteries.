@@ -582,8 +582,8 @@ export async function generateAudioClueAction({
       return concatenateMp3BuffersWithGaps(segments);
     };
 
-    // 2. Attempt #1 Synthesis + 8-Point Multimodal Audio Listener Audit + Targeted Self-Healing Loop (up to 3 total shots)
-    const MAX_AUDIO_ATTEMPTS = 3;
+    // 2. Attempt #1 Synthesis + 8-Point Multimodal Audio Listener Audit + Targeted Self-Healing Loop (up to 4 total shots)
+    const MAX_AUDIO_ATTEMPTS = 4;
     const accumulatedPhoneticOverrides: Record<string, string> = {};
     let expressiveBoost = false;
     let activeModel: ElevenLabsModelId = modelId;
@@ -854,6 +854,35 @@ export async function generateAudioClueAction({
         internal_notes: updatedInternalNotes,
         updated_at: new Date().toISOString(),
       });
+    }
+
+    // 5b. Persist winning verified `locked_voice_id` onto each matched character's profile_data
+    // so the same friend keeps the EXACT SAME verified voice across Round 1, 2, and 3 audio clues!
+    if (audioListenVerification.passed && audioVoicePairs.length > 0) {
+      for (const pair of audioVoicePairs) {
+        const spKey = pair.speaker.trim().toLowerCase();
+        const matchedChar = characters.find((c: any) => {
+          const r = getCharacterRoleTitle(c).toLowerCase();
+          const n = getCharacterDisplayName(c).toLowerCase();
+          const first = n.split(/\s+/)[0];
+          return (
+            spKey === r ||
+            spKey === n ||
+            (first && spKey === first) ||
+            r.replace(/^the\s+/, '') === spKey.replace(/^the\s+/, '')
+          );
+        });
+        if (matchedChar?.id && matchedChar?.profile_data?.locked_voice_id !== pair.voiceId) {
+          const nextProfileData = {
+            ...(matchedChar.profile_data || {}),
+            locked_voice_id: pair.voiceId,
+          };
+          await supabase
+            .from('characters')
+            .update({ profile_data: nextProfileData })
+            .eq('id', matchedChar.id);
+        }
+      }
     }
 
     // 6. Log AI usage

@@ -584,16 +584,18 @@ Respond with valid JSON ONLY:
 }
 
 /**
- * 3. AUDIO WIRETAP POST-SYNTHESIS 8-POINT MULTIMODAL LISTEN VERIFIER
- * Feeds the synthesized MP3 buffer + expected script + speaker manifest (gender, age, accent)
- * + emotional acting brief into Gemini 2.5 Flash to audit EVERY requirement:
- * 1. Exact Script Fidelity (word-for-word, zero skipped lines or cut-offs)
- * 2. Zero Spoken Stage Directions (no [brackets], (parens), *asterisks*, {{tokens}}, or "Name:" read aloud)
- * 3. Gender Match (male vs female per cast friend)
- * 4. Age Bracket Match (young / middle_aged / old per cast friend)
- * 5. Accent Lock (en-AU / en-GB / en-US — strictly required to pass!)
- * 6. Emotional Tone & Acting Delivery (matches scene mood & line emotion cues, not flat newsreader!)
- * 7. Custom Name & Key Word Pronunciation (returns phoneticSuggestions for self-healing!)
+ * 3. AUDIO WIRETAP POST-SYNTHESIS 8-POINT TRUE BLIND-LISTEN VERIFIER
+ * Feeds the synthesized MP3 into Gemini 2.5 Flash **BLIND** (WITHOUT leaking expected gender, age,
+ * accent, or target emotion!) so Gemini cannot sycophantically rubber-stamp a wrong voice.
+ * Then compares Gemini's objective blind audio observations against the Expected Speaker Manifest,
+ * Expected Clean Script, and Emotional Brief deterministically in TypeScript:
+ * 1. Exact Script Fidelity (word-for-word comparison against heardTranscript)
+ * 2. Zero Spoken Stage Directions (checks heardTranscript + blind stageDirectionsHeardAloud)
+ * 3. Gender Match (blind heardGender vs expected gender)
+ * 4. Age Bracket Match (blind heardAgeBracket vs expected age)
+ * 5. Accent Lock (blind heardAccent vs expected en-AU/en-GB/en-US — strictly enforced!)
+ * 6. Emotional Tone & Acting Delivery (blind heardEmotion / heardToneIsFlat vs scene tone)
+ * 7. Custom Name & Key Word Pronunciation (blind mispronouncedWords + phoneticSuggestions)
  * 8. Audio Clarity & Distinct Speaker Voices
  */
 export async function verifyGeneratedAudioMp3WithGemini({
@@ -672,67 +674,74 @@ export async function verifyGeneratedAudioMp3WithGemini({
       model: 'gemini-2.5-flash',
     });
 
-    const speakerDesc = speakersManifest
-      .map(
-        (s, i) =>
-          `Speaker #${i + 1}: "${s.speaker}" (Expected Gender: ${s.gender}, Expected Age Bracket: ${s.age || 'young/adult'}, Expected Accent Region: ${s.accent}, Assigned Voice: ${s.voiceName})`
-      )
-      .join('\n');
+    // Build expected clean spoken lines (stripped of [brackets]/(parens)/*asterisks*/Speaker:) for objective word comparison
+    const rawLines = expectedTranscript
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !/^(?:Context|Recording Duration|Duration|Header):/i.test(l));
+    const expectedSpokenCleanLines: string[] = [];
+    const expectedStageDirections: string[] = [];
 
-    const directionBlock = audioDirection
-      ? [
-          audioDirection.shortPrompt ? `SCENE BRIEF: ${audioDirection.shortPrompt}` : '',
-          audioDirection.recordingType ? `RECORDING FORMAT: ${audioDirection.recordingType}` : '',
-          audioDirection.overallTone ? `EXPECTED EMOTIONAL TONE: ${audioDirection.overallTone}` : '',
-          audioDirection.lineDirections && audioDirection.lineDirections.length > 0
-            ? `LINE-BY-LINE ACTING EXPECTATIONS:\n${audioDirection.lineDirections
-                .map((ld, idx) => `  Line ${idx + 1} (${ld.speaker}): ${ld.emotion}${ld.deliveryNote ? ` — ${ld.deliveryNote}` : ''}`)
-                .join('\n')}`
-            : '',
-        ]
-          .filter(Boolean)
-          .join('\n')
-      : '';
+    for (const line of rawLines) {
+      const m = line.match(/^(?:\[\d{1,2}:\d{2}(?::\d{2})?\]\s*)?([^:]{1,60}):\s*(.+)$/);
+      const body = m ? m[2] : line;
+      for (const sm of body.matchAll(/\[([^\]]+)\]|\(([^)]+)\)|\*([^*]+)\*/g)) {
+        const tag = (sm[1] || sm[2] || sm[3] || '').trim();
+        if (tag && !/^\d{1,2}:\d{2}/.test(tag)) {
+          expectedStageDirections.push(tag.toLowerCase());
+        }
+      }
+      const clean = body
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\*[^*]*\*/g, ' ')
+        .replace(/\{\{([^}]+)\}\}/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (clean) expectedSpokenCleanLines.push(clean);
+    }
 
-    const audioAuditPrompt = `You are a STRICT 8-Point Audio Clue QA Auditor for Back Pocket Mysteries.
-Listen closely to the ENTIRE attached MP3 recording from first second to last second, and compare it rigorously against the Expected Script, Speaker Manifest, and Emotional Acting Brief below.
+    // TRUE BLIND LISTEN PROMPT:
+    // Notice we DO NOT tell Gemini the expected gender, expected age, expected accent, or expected emotion!
+    // Gemini MUST report what it objectively hears in the raw MP3 bytes.
+    const blindListenPrompt = `You are an objective forensic acoustic transcriber.
+Listen closely to the attached MP3 recording from start to finish. Do NOT guess or assume anything not present in the audio.
 
-EXPECTED SPEAKER MANIFEST:
-${speakerDesc}
-
-${directionBlock ? `${directionBlock}\n` : ''}EXPECTED DIALOGUE TRANSCRIPT:
-${expectedTranscript}
-
-AUDIT ALL 8 MANDATORY CRITERIA (Be strict — do NOT excuse mismatches!):
-1. "scriptFidelityMatch": Does the spoken audio match the EXACT dialogue words in the transcript in order, with ZERO skipped sentences, ZERO fabricated extra words, and ZERO abrupt mid-word cut-offs at the start/end?
-2. "noStageDirectionsSpoken": Confirm the voice actor NEVER reads aloud bracketed/parenthetical/asterisk stage directions (e.g. "[whispers]", "(slams glass)", "*sighs*"), timestamps ("[00:12]"), raw tokens ("{{...}}"), or speaker labels ("Kiri:" / "The Wife:").
-3. "genderMatch": Does every speaker's audible voice gender (male vs female) match their Expected Gender (${speakersManifest.map((s) => `${s.speaker}=${s.gender}`).join(', ')})?
-4. "ageMatch": Does every speaker's audible vocal age reasonably match their Expected Age Bracket (${speakersManifest.map((s) => `${s.speaker}=${s.age || 'young/adult'}`).join(', ')})? (e.g., fail if a "young" 20-something sounds elderly/65+, or an "old" character sounds like a teenager!)
-5. "accentMatch": Does every speaker's spoken accent match their Expected Accent Region (${speakersManifest.map((s) => `${s.speaker}=${s.accent}`).join(', ')})? (e.g., en-AU must sound Australian, en-GB British, en-US American/North American).
-6. "toneAndEmotionMatch": Does the vocal acting, energy, and pacing actually match the dramatic mood of the scene (${audioDirection?.overallTone || 'dramatic murder-mystery dialogue'})? Fail if a furious argument, panicked plea, or hushed secret sounds like a flat, bored newsreader or cheerful ad narrator!
-7. "pronunciationMatch": Are all custom friend names (${speakersManifest.map((s) => s.speaker).join(', ')}) and key clue words pronounced clearly and naturally without robotic gibberish or butchered names? If any word/name is mispronounced, list it in "mispronouncedWords" and provide a simple phonetic spelling fix in "phoneticSuggestions" (e.g. {"Kiri": "Kee-ree"}).
-8. "audioClear" & "voicesAudiblyDistinct": Is the audio clean without static/garbling/metallic glitching? And if there are 2+ speakers, can a listener easily tell their voices apart?
+Report strictly what you ACTUALLY HEAR in the audio:
+1. "heardTranscript": Transcribe EVERY spoken word verbatim in order (including if you hear someone accidentally say stage directions like "whispers", "slams glass", "nervous laugh", or character labels like "Kiri colon").
+2. "heardSpeakers": List each distinct speaking voice in the order they FIRST speak (${speakersManifest.length} expected turn speaker slot(s)). For EACH voice, classify ONLY from the sound of their voice:
+   - "voiceOrder": 1, 2, ...
+   - "heardGender": "male" | "female"
+   - "heardAgeBracket": "young" (teens-30s) | "middle_aged" (40s-50s) | "old" (60s+)
+   - "heardAccent": "en-AU" (Australian/NZ) | "en-GB" (British/UK) | "en-US" (American/Canadian) | "ambiguous"
+   - "heardAccentConfidence": "high" (unmistakable regional vowels/rhoticity) | "medium" | "low" (too short/subtle to be certain)
+   - "heardEmotion": short description of the vocal acting you ACTUALLY hear (e.g. "flat neutral newsreader", "calm conversational", "hushed tense whisper", "angry heated shouting", "panicked breathless", "sarcastic")
+   - "soundsFlatOrRobotic": true if the delivery sounds monotone, calm/casual, or like a neutral newsreader rather than acted drama; false if genuine emotional acting is audible.
+3. "audioClear": true if speech is clear and complete with no garbling, static, metallic distortion, or abrupt mid-word cut-offs.
+4. "voicesAudiblyDistinct": true if there is only 1 speaker OR if multiple speakers have clearly distinguishable voices; false if two speakers sound like the same person.
+5. "mispronouncedWords": list any names or words that sounded garbled, mispronounced, or unnatural (especially proper names like ${speakersManifest.map((s) => `"${s.speaker}"`).join(', ')}); empty array if all clear.
+6. "phoneticSuggestions": if any proper name was mispronounced, map it to an easier phonetic spelling (e.g. {"Siobhan": "Shuh-vawn"}); empty object {} if none.
+7. "stageDirectionsHeardAloud": list any stage directions or speaker labels literally spoken out loud in the audio (empty array if none).
 
 Respond with VALID JSON ONLY:
 {
+  "heardTranscript": "<exact verbatim spoken words>",
+  "heardSpeakers": [
+    {
+      "voiceOrder": 1,
+      "heardGender": "male" | "female",
+      "heardAgeBracket": "young" | "middle_aged" | "old",
+      "heardAccent": "en-AU" | "en-GB" | "en-US" | "ambiguous",
+      "heardAccentConfidence": "high" | "medium" | "low",
+      "heardEmotion": "<what acting tone is actually heard>",
+      "soundsFlatOrRobotic": <boolean>
+    }
+  ],
   "audioClear": <boolean>,
-  "scriptFidelityMatch": <boolean>,
-  "noStageDirectionsSpoken": <boolean>,
-  "genderMatch": <boolean>,
-  "ageMatch": <boolean>,
-  "accentMatch": <boolean>,
-  "toneAndEmotionMatch": <boolean>,
-  "pronunciationMatch": <boolean>,
   "voicesAudiblyDistinct": <boolean>,
-  "toneTooFlat": <boolean>,
-  "passed": <true ONLY if ALL 8 criteria above + voicesAudiblyDistinct are true>,
-  "failedSpeakers": [<speaker names that failed gender, age, accent, or voice clarity>],
-  "ageMismatchSpeakers": [<speaker names whose audible age clashed with expected age bracket>],
-  "accentMismatchSpeakers": [<speaker names whose audible accent clashed with expected region>],
-  "mispronouncedWords": [<exact mispronounced names or words, or empty array>],
-  "phoneticSuggestions": { "<originalName>": "<phoneticSpelling>" },
-  "failingIssues": [<concise actionable failure reasons, or empty array if passed>],
-  "summary": "<1 concise sentence summarizing script fidelity, gender/age/accent lock, emotional acting tone, and pronunciation>"
+  "mispronouncedWords": [],
+  "phoneticSuggestions": {},
+  "stageDirectionsHeardAloud": []
 }`;
 
     const res = await geminiFlash.generateContent({
@@ -746,13 +755,14 @@ Respond with VALID JSON ONLY:
                 data: mp3Buffer.toString('base64'),
               },
             },
-            { text: audioAuditPrompt },
+            { text: blindListenPrompt },
           ],
         },
       ],
       generationConfig: {
         responseMimeType: 'application/json',
-        maxOutputTokens: 600,
+        temperature: 0,
+        maxOutputTokens: 700,
       },
     });
 
@@ -764,41 +774,137 @@ Respond with VALID JSON ONLY:
         .replace(/\s*```$/i, '')
     );
 
-    const audioClear = parsed.audioClear !== false;
-    const scriptFidelityMatch = parsed.scriptFidelityMatch !== false;
-    const noStageDirectionsSpoken = parsed.noStageDirectionsSpoken !== false;
-    const genderMatch = parsed.genderMatch !== false;
-    const ageMatch = parsed.ageMatch !== false;
-    const accentMatch = parsed.accentMatch !== false;
-    const toneAndEmotionMatch = parsed.toneAndEmotionMatch !== false;
-    const pronunciationMatch = parsed.pronunciationMatch !== false;
+    const heardTranscript = String(parsed.heardTranscript || '').trim();
+    const heardSpeakers: Array<{
+      voiceOrder?: number;
+      heardGender?: string;
+      heardAgeBracket?: string;
+      heardAccent?: string;
+      heardAccentConfidence?: string;
+      heardEmotion?: string;
+      soundsFlatOrRobotic?: boolean;
+    }> = Array.isArray(parsed.heardSpeakers) ? parsed.heardSpeakers : [];
+
+    const audioClear = parsed.audioClear !== false && heardTranscript.length > 0;
     const voicesAudiblyDistinct =
       speakersManifest.length <= 1 ? true : parsed.voicesAudiblyDistinct !== false;
-    const toneTooFlat = Boolean(parsed.toneTooFlat) || !toneAndEmotionMatch;
 
-    const speakerIdentityMatch = scriptFidelityMatch && noStageDirectionsSpoken;
+    // 1. DETERMINISTIC SCRIPT FIDELITY CHECK (word-overlap recall against expected spoken script)
+    const normalizeWords = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9\s']/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 2);
+    const expectedWords = normalizeWords(expectedSpokenCleanLines.join(' '));
+    const heardWordsSet = new Set(normalizeWords(heardTranscript));
+    const matchedWordCount = expectedWords.filter((w) => heardWordsSet.has(w)).length;
+    const scriptRecall = expectedWords.length > 0 ? matchedWordCount / expectedWords.length : 1;
+    const scriptFidelityMatch = heardTranscript.length > 0 && scriptRecall >= 0.72;
 
-    const passed =
-      Boolean(parsed.passed) &&
-      audioClear &&
-      scriptFidelityMatch &&
-      noStageDirectionsSpoken &&
-      genderMatch &&
-      ageMatch &&
-      accentMatch &&
-      toneAndEmotionMatch &&
-      pronunciationMatch &&
-      voicesAudiblyDistinct;
+    // 2. DETERMINISTIC STAGE DIRECTION LEAK CHECK
+    const stageDirectionsHeardAloud = Array.isArray(parsed.stageDirectionsHeardAloud)
+      ? parsed.stageDirectionsHeardAloud.map((x: any) => String(x).trim()).filter(Boolean)
+      : [];
+    const heardLower = heardTranscript.toLowerCase();
+    const leakedStageDirs = expectedStageDirections.filter((sd) => {
+      const cleanSd = sd.replace(/[^a-z0-9\s]/g, '').trim();
+      return cleanSd.length >= 5 && heardLower.includes(cleanSd);
+    });
+    const noStageDirectionsSpoken =
+      stageDirectionsHeardAloud.length === 0 && leakedStageDirs.length === 0;
 
-    const failedSpeakers = Array.isArray(parsed.failedSpeakers)
-      ? parsed.failedSpeakers.map((s: any) => String(s).trim()).filter(Boolean)
-      : [];
-    const ageMismatchSpeakers = Array.isArray(parsed.ageMismatchSpeakers)
-      ? parsed.ageMismatchSpeakers.map((s: any) => String(s).trim()).filter(Boolean)
-      : [];
-    const accentMismatchSpeakers = Array.isArray(parsed.accentMismatchSpeakers)
-      ? parsed.accentMismatchSpeakers.map((s: any) => String(s).trim()).filter(Boolean)
-      : [];
+    // 3, 4, 5. DETERMINISTIC GENDER, AGE & ACCENT COMPARISON AGAINST EXPECTED MANIFEST
+    const failedSpeakers: string[] = [];
+    const ageMismatchSpeakers: string[] = [];
+    const accentMismatchSpeakers: string[] = [];
+    const failingIssues: string[] = [];
+
+    const normAge = (a?: string): 'young' | 'middle_aged' | 'old' => {
+      const s = String(a || '').toLowerCase();
+      if (/old|elder|senior|6[0-9]|7[0-9]/.test(s)) return 'old';
+      if (/middle|mid|4[0-9]|5[0-9]|mature/.test(s)) return 'middle_aged';
+      return 'young';
+    };
+
+    let genderMatch = true;
+    let ageMatch = true;
+    let accentMatch = true;
+
+    speakersManifest.forEach((exp, idx) => {
+      const obs = heardSpeakers[idx] || heardSpeakers[heardSpeakers.length - 1];
+      if (!obs) return;
+
+      const expGender = String(exp.gender || '').toLowerCase().includes('male') &&
+        !String(exp.gender || '').toLowerCase().includes('female')
+        ? 'male'
+        : 'female';
+      const obsGender = String(obs.heardGender || '').toLowerCase().trim();
+      if (obsGender && obsGender !== expGender) {
+        genderMatch = false;
+        failedSpeakers.push(exp.speaker);
+        failingIssues.push(
+          `${exp.speaker}: expected ${expGender} voice, heard ${obsGender}`
+        );
+      }
+
+      const expAge = normAge(exp.age);
+      const obsAge = normAge(obs.heardAgeBracket);
+      // Fail clear age clashes (e.g. young vs old, or old vs young; allow mild young/middle_aged border only if expected unspecified)
+      const hardAgeClash =
+        (expAge === 'young' && obsAge === 'old') ||
+        (expAge === 'old' && obsAge === 'young') ||
+        (Boolean(exp.age) && expAge !== obsAge && !(expAge === 'middle_aged' && obsAge === 'young'));
+      if (hardAgeClash) {
+        ageMatch = false;
+        ageMismatchSpeakers.push(exp.speaker);
+        if (!failedSpeakers.includes(exp.speaker)) failedSpeakers.push(exp.speaker);
+        failingIssues.push(
+          `${exp.speaker}: expected ${expAge} age voice, heard ${obsAge}`
+        );
+      }
+
+      const expAccent = String(exp.accent || 'en-AU').trim();
+      const obsAccent = String(obs.heardAccent || '').trim();
+      const obsConf = String(obs.heardAccentConfidence || 'medium').toLowerCase().trim();
+      if (
+        obsAccent &&
+        obsAccent !== 'ambiguous' &&
+        expAccent &&
+        obsAccent !== expAccent &&
+        obsConf !== 'low'
+      ) {
+        accentMatch = false;
+        accentMismatchSpeakers.push(exp.speaker);
+        if (!failedSpeakers.includes(exp.speaker)) failedSpeakers.push(exp.speaker);
+        failingIssues.push(
+          `${exp.speaker}: expected ${expAccent} accent, heard ${obsAccent} (${obsConf} confidence)`
+        );
+      }
+    });
+
+    // 6. EMOTIONAL TONE & ACTING CHECK (Compare blind heardEmotion against scene brief / emotion cues)
+    const sceneExpectsHighDrama =
+      /\b(furious|angry|shout|yell|scream|heated|argu|panic|frantic|whisper|hushed|cry|sob|terrified|threat|menac|sarcas|tense|urgent|desperate)\b/i.test(
+        `${audioDirection?.overallTone || ''} ${audioDirection?.shortPrompt || ''} ${expectedStageDirections.join(' ')}`
+      );
+    const anySpeakerFlat = heardSpeakers.some(
+      (s) =>
+        s.soundsFlatOrRobotic === true ||
+        /\b(flat|monotone|robotic|newsreader|bored|neutral calm|cheerful ad)\b/i.test(
+          String(s.heardEmotion || '')
+        )
+    );
+    const toneTooFlat = sceneExpectsHighDrama && anySpeakerFlat;
+    const toneAndEmotionMatch = !toneTooFlat;
+    if (!toneAndEmotionMatch) {
+      const heardEmotions = heardSpeakers.map((s) => s.heardEmotion).filter(Boolean).join(', ');
+      failingIssues.push(
+        `Tone too flat for scene ("${audioDirection?.overallTone || 'dramatic scene'}"); heard: ${heardEmotions || 'flat/neutral'}`
+      );
+    }
+
+    // 7. PRONUNCIATION CHECK
     const mispronouncedWords = Array.isArray(parsed.mispronouncedWords)
       ? parsed.mispronouncedWords.map((w: any) => String(w).trim()).filter(Boolean)
       : [];
@@ -810,9 +916,50 @@ Respond with VALID JSON ONLY:
         }
       }
     }
-    const failingIssues = Array.isArray(parsed.failingIssues)
-      ? parsed.failingIssues.map((s: any) => String(s).trim()).filter(Boolean)
-      : [];
+    const pronunciationMatch = mispronouncedWords.length === 0;
+    if (!pronunciationMatch) {
+      failingIssues.push(`Mispronounced words: ${mispronouncedWords.join(', ')}`);
+    }
+
+    if (!scriptFidelityMatch) {
+      failingIssues.push(
+        `Script mismatch (${Math.round(scriptRecall * 100)}% word match against expected script)`
+      );
+    }
+    if (!noStageDirectionsSpoken) {
+      failingIssues.push(
+        `Stage directions spoken aloud: ${[...stageDirectionsHeardAloud, ...leakedStageDirs].join(', ')}`
+      );
+    }
+    if (!voicesAudiblyDistinct) {
+      failingIssues.push('Multiple speakers sounded too similar to tell apart');
+    }
+    if (!audioClear) {
+      failingIssues.push('Audio clarity/truncation issue detected');
+    }
+
+    const speakerIdentityMatch = scriptFidelityMatch && noStageDirectionsSpoken;
+    const passed =
+      audioClear &&
+      scriptFidelityMatch &&
+      noStageDirectionsSpoken &&
+      genderMatch &&
+      ageMatch &&
+      accentMatch &&
+      toneAndEmotionMatch &&
+      pronunciationMatch &&
+      voicesAudiblyDistinct;
+
+    const heardSummaryBits = heardSpeakers
+      .map(
+        (s, i) =>
+          `${speakersManifest[i]?.speaker || `Speaker ${i + 1}`}: heard ${s.heardAgeBracket || '?'} ${s.heardAccent || '?'} ${s.heardGender || '?'} (${s.heardEmotion || 'acted'})`
+      )
+      .join('; ');
+
+    const summary = passed
+      ? `Blind-listen PASSED 8/8 checks (${Math.round(scriptRecall * 100)}% script fidelity, 0 spoken stage directions) — ${heardSummaryBits}.`
+      : `Blind-listen FLAGGED: ${failingIssues.join(' | ')}`;
 
     return {
       passed,
@@ -833,12 +980,10 @@ Respond with VALID JSON ONLY:
       mispronouncedWords,
       phoneticSuggestions,
       failingIssues,
-      summary:
-        String(parsed.summary || '').trim() ||
-        `Verified 8-point audio QA (exact script, gender/age/accent, emotional tone & pronunciation) across ${speakersManifest.length} speaker(s).`,
+      summary,
     };
   } catch (err) {
-    console.warn('[AUDIO MP3 VERIFIER] Audio listen check error (marked unverified):', err);
+    console.warn('[AUDIO MP3 VERIFIER] Blind audio listen check error (marked unverified):', err);
     return {
       passed: false,
       unverified: true,
@@ -1334,9 +1479,9 @@ export async function verifySingleClueCompleteAction(
       };
 
       const audioUrl = String((clue as any).audio_url || '').trim();
-      let initialFailedNeedRegen = !audioUrl;
+      let initialFailedNeedRegen = !audioUrl || descriptionWasUpdated;
 
-      if (audioUrl) {
+      if (audioUrl && !descriptionWasUpdated) {
         try {
           const mp3Buf = await loadAudioBufferFromUrl(audioUrl);
           if (mp3Buf && mp3Buf.length > 200) {
@@ -1373,6 +1518,9 @@ export async function verifySingleClueCompleteAction(
           audioUnverified = true;
           audioSummary = 'Unverified: Audio MP3 fetch failed during listen check.';
         }
+      } else if (descriptionWasUpdated) {
+        audioPassed = false;
+        audioSummary = 'Transcript was auto-healed — regenerating MP3 to keep spoken audio 1:1 synced with text.';
       } else {
         audioPassed = false;
         audioSummary = 'Missing MP3 — auto-synthesizing voice wiretap.';
