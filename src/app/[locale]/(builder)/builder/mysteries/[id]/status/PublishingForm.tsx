@@ -212,10 +212,10 @@ export function PublishingForm({ mystery, characterCount = 0, locale = 'en' }: P
                 }`}
               >
                 {isQaCertified
-                  ? `✅ 20× QA Certified (${qaScore}%)`
+                  ? `✅ Pre-Launch QA Certified (${qaScore}%)`
                   : qaScore > 0
-                  ? `⚠️ 20× QA Score: ${qaScore}%`
-                  : '🧪 20× QA Required'}
+                  ? `⚠️ Pre-Launch QA Score: ${qaScore}%`
+                  : '🧪 Pre-Launch QA Required'}
               </span>
             </div>
           </div>
@@ -251,10 +251,10 @@ export function PublishingForm({ mystery, characterCount = 0, locale = 'en' }: P
             <div className="mx-6 mt-6 p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-black text-indigo-950 uppercase tracking-wide">
-                  🧪 Pre-Launch 20× QA Certification Gate
+                  🧪 Pre-Launch QA Certification Gate (Server-Enforced)
                 </p>
                 <p className="text-xs text-indigo-800 font-medium mt-0.5">
-                  Run the <strong>20× Pre-Launch Stress Test</strong> above (90%+ Stability Score) to unlock the <strong>Live</strong> status, or tick the admin bypass to override.
+                  Run the <strong>Pre-Launch Sequential QA Audit</strong> above until Certified (85%+ readiness, 0 critical defects, 80%+ R3 solve) to unlock <strong>Live</strong> status, or tick the admin bypass to override.
                 </p>
               </div>
               <label className="inline-flex items-center gap-2 text-xs font-black text-indigo-950 cursor-pointer shrink-0">
@@ -299,7 +299,7 @@ export function PublishingForm({ mystery, characterCount = 0, locale = 'en' }: P
                     {isLocked
                       ? !hasRequiredCharacters
                         ? `Requires ${pkgInfo.requiredCharacters} characters (${missingCharacters} more needed) before going Live.`
-                        : 'Requires 20× Pre-Launch Stress Test Certification (or Admin Override) before going Live.'
+                        : 'Requires Pre-Launch QA Certification (or Admin Override) before going Live.'
                       : opt.desc}
                   </p>
                   {isActive && (
@@ -309,8 +309,13 @@ export function PublishingForm({ mystery, characterCount = 0, locale = 'en' }: P
               );
             })}
           </div>
-          {/* Hidden input carrying the selected status value */}
+          {/* Hidden inputs carrying selected status & explicit server-verified override */}
           <input type="hidden" name="status" value={selectedStatus} />
+          <input
+            type="hidden"
+            name="admin_override_qa_gate"
+            value={adminOverrideQaGate ? 'true' : 'false'}
+          />
         </div>
 
       {/* Sale Controls */}

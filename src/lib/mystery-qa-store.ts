@@ -51,7 +51,7 @@ export interface QaClueEvaluation {
   formatParseValid: boolean;
   extractedTimestamps: string[];
   involvedRoleTitles: string[];
-  blindDetectiveTag: 'key' | 'red_herring' | 'alibi';
+  blindDetectiveTag: 'key' | 'red_herring' | 'alibi' | 'unverified';
   blindDetectiveTagCorrect: boolean;
   blindDetectiveNote: string;
   visualCriticScore?: number;
@@ -98,6 +98,7 @@ export interface QaSingleRunResult {
   exportHtmlUrl?: string | null;
   visualsGenerated?: boolean;
   aiCriticSummary?: string;
+  storyFunCritique?: string;
   issues: Array<{
     severity: 'critical' | 'warning';
     code: string;
@@ -110,6 +111,8 @@ export interface QaSingleRunResult {
   evaluatedClues: QaClueEvaluation[];
   blindDetective: {
     persona: string;
+    aiVerified?: boolean;
+    sequentialPlaytest?: boolean;
     r1GuessCharId: string;
     r1GuessName: string;
     r1Correct: boolean;
@@ -159,6 +162,8 @@ export interface QaCharacterExposureItem {
 export interface QaTimelineAuditEvent {
   timeLabel: string;
   sortMinutes: number;
+  endMinutes?: number;
+  source?: 'clue' | 'character_script' | 'plot_beat';
   round: number;
   clueId: string;
   clueTitle: string;
@@ -430,39 +435,265 @@ function validateStructuredClueFormat(
   }
 }
 
-function extractTimestampsFromClue(text: string): Array<{ label: string; sortMinutes: number }> {
-  const matches = Array.from(
-    String(text || '').matchAll(/\b(1[0-2]|0?[1-9]):([0-5]\d)(?::([0-5]\d))?\s*([AP]M)\b/gi)
-  );
-  const results: Array<{ label: string; sortMinutes: number }> = [];
+function parseSingleClockToMinutes(
+  hourStr: string,
+  minStr: string,
+  secStr: string | undefined,
+  meridiem: string
+): number {
+  let hours = parseInt(hourStr, 10);
+  const mins = parseInt(minStr, 10);
+  const secs = secStr ? parseInt(secStr, 10) : 0;
+  const mer = meridiem.toUpperCase();
+  if (mer === 'PM' && hours < 12) hours += 12;
+  if (mer === 'AM' && hours === 12) hours = 0;
+  return (hours < 6 ? hours + 24 : hours) * 60 + mins + secs / 60;
+}
+
+function extractTimestampsFromClue(
+  text: string
+): Array<{ label: string; sortMinutes: number; endMinutes: number }> {
+  const src = String(text || '');
+  const results: Array<{ label: string; sortMinutes: number; endMinutes: number }> = [];
   const seen = new Set<string>();
-  for (const m of matches) {
-    let hours = parseInt(m[1], 10);
-    const mins = parseInt(m[2], 10);
-    const secs = m[3] ? `:${m[3]}` : '';
+  const coveredSpans: Array<[number, number]> = [];
+
+  // 1. First extract explicit time ranges (e.g. "8:18 PM - 8:21 PM" or "8:18–8:21 PM")
+  const rangeRegex =
+    /\b(1[0-2]|0?[1-9]):([0-5]\d)(?::([0-5]\d))?\s*([AP]M)?\s*(?:-|–|—|to)\s*(1[0-2]|0?[1-9]):([0-5]\d)(?::([0-5]\d))?\s*([AP]M)\b/gi;
+  for (const m of src.matchAll(rangeRegex)) {
+    const startMer = (m[4] || m[8]).toUpperCase();
+    const endMer = m[8].toUpperCase();
+    const startMin = parseSingleClockToMinutes(m[1], m[2], m[3], startMer);
+    const endMin = Math.max(startMin, parseSingleClockToMinutes(m[5], m[6], m[7], endMer));
+    const label = `${m[1]}:${m[2]}${m[3] ? `:${m[3]}` : ''} ${startMer}–${m[5]}:${m[6]}${m[7] ? `:${m[7]}` : ''} ${endMer}`;
+    if (m.index !== undefined) {
+      coveredSpans.push([m.index, m.index + m[0].length]);
+    }
+    if (seen.has(label)) continue;
+    seen.add(label);
+    results.push({ label, sortMinutes: startMin, endMinutes: endMin });
+  }
+
+  // 2. Then extract standalone point timestamps not already inside a matched range
+  const pointRegex = /\b(1[0-2]|0?[1-9]):([0-5]\d)(?::([0-5]\d))?\s*([AP]M)\b/gi;
+  for (const m of src.matchAll(pointRegex)) {
+    const idx = m.index ?? -1;
+    if (coveredSpans.some(([s, e]) => idx >= s && idx < e)) continue;
     const mer = m[4].toUpperCase();
+    const secs = m[3] ? `:${m[3]}` : '';
     const label = `${m[1]}:${m[2]}${secs} ${mer}`;
     if (seen.has(label)) continue;
     seen.add(label);
-    if (mer === 'PM' && hours < 12) hours += 12;
-    if (mer === 'AM' && hours === 12) hours = 0;
-    const sortMinutes = (hours < 6 ? hours + 24 : hours) * 60 + mins;
-    results.push({ label, sortMinutes });
+    const mins = parseSingleClockToMinutes(m[1], m[2], m[3], mer);
+    results.push({ label, sortMinutes: mins, endMinutes: mins });
   }
+
   return results;
 }
 
 /**
- * Runs a REAL Gemini AI Blind-Detective & Story Critic over a hydrated test pack.
- * Feeds ONLY player-facing Round 1 -> Round 2 -> Round 3 clues (no internal notes, no killer spoilers)
- * and asks Gemini to solve each round, rate clue clarity, and flag any story/logic/gender/visual issues.
+ * Extracts all player-facing script text from a character (bios, motives, secrets, and Round 1–3 act bullets)
+ * so BOTH deterministic audits and the sequential Blind-Detective read what real guests say at the table.
+ */
+function extractCharacterRoundScripts(c: any): {
+  bio: string;
+  outfit: string;
+  motive: string;
+  round1: string[];
+  round2: string[];
+  round3: string[];
+  allTexts: Array<{ fieldLabel: string; text: string }>;
+} {
+  const pd = (c?.profile_data || {}) as Record<string, any>;
+  const bio = String(pd.bio || c?.bio || '').trim();
+  const outfit = String(pd.outfit_advice || pd.suggested_outfit || pd.outfit_description || '').trim();
+  const motive = String(c?.motive?.notes || pd.motive || pd.secret_motive || '').trim();
+
+  const toStringList = (val: unknown): string[] => {
+    if (Array.isArray(val)) {
+      return val
+        .map((item) =>
+          typeof item === 'string'
+            ? item
+            : item && typeof item === 'object'
+              ? String((item as any).text || (item as any).prompt || (item as any).content || '')
+              : ''
+        )
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    if (typeof val === 'string' && val.trim()) return [val.trim()];
+    return [];
+  };
+
+  const r1: string[] = [
+    ...toStringList(pd.act_1),
+    ...toStringList(pd.round_1_prompts),
+    ...toStringList(pd.round1_bullets),
+  ];
+  const r2: string[] = [
+    ...toStringList(pd.act_2),
+    ...toStringList(pd.round_2_prompts),
+    ...toStringList(pd.round2_bullets),
+  ];
+  const r3: string[] = [
+    ...toStringList(pd.act_3),
+    ...toStringList(pd.round_3_prompts),
+    ...toStringList(pd.round3_bullets),
+  ];
+
+  // Parse unified `act_bullets` array into Rounds 1/2/3 when explicit per-round arrays aren't present
+  const unifiedBullets = toStringList(pd.act_bullets);
+  for (const bullet of unifiedBullets) {
+    if (/\b(round\s*3|act\s*3|r3\b)/i.test(bullet)) r3.push(bullet);
+    else if (/\b(round\s*2|act\s*2|r2\b)/i.test(bullet)) r2.push(bullet);
+    else if (/\b(round\s*1|act\s*1|r1\b)/i.test(bullet)) r1.push(bullet);
+    else {
+      // Distribute untagged bullets across rounds by index order
+      if (r1.length <= r2.length && r1.length <= r3.length) r1.push(bullet);
+      else if (r2.length <= r3.length) r2.push(bullet);
+      else r3.push(bullet);
+    }
+  }
+
+  const secrets = toStringList(pd.secrets);
+  const allTexts: Array<{ fieldLabel: string; text: string }> = [];
+  if (bio) allTexts.push({ fieldLabel: 'Bio', text: bio });
+  if (outfit) allTexts.push({ fieldLabel: 'Outfit', text: outfit });
+  if (motive) allTexts.push({ fieldLabel: 'Motive', text: motive });
+  r1.forEach((t, i) => allTexts.push({ fieldLabel: `R1 Script #${i + 1}`, text: t }));
+  r2.forEach((t, i) => allTexts.push({ fieldLabel: `R2 Script #${i + 1}`, text: t }));
+  r3.forEach((t, i) => allTexts.push({ fieldLabel: `R3 Script #${i + 1}`, text: t }));
+  secrets.forEach((t, i) => allTexts.push({ fieldLabel: `Secret #${i + 1}`, text: t }));
+
+  return { bio, outfit, motive, round1: r1, round2: r2, round3: r3, allTexts };
+}
+
+/**
+ * Scans RAW template text BEFORE hydration to catch ANY `{{...}}` token whose role/suffix
+ * does NOT match an active character in `characters` (because `hydrateTextWithCharacters`
+ * gracefully strips braces on unknown tokens for customers, masking typos like `{{The Hsuband}}`
+ * from post-hydration regex checks!).
+ */
+export function findUnresolvedTokensInTemplate(
+  rawText: string | null | undefined,
+  activeCharacters: any[]
+): string[] {
+  const src = String(rawText || '');
+  if (!src) return [];
+  const matches = Array.from(src.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g));
+  if (matches.length === 0) return [];
+
+  const validBases = new Set<string>(['victim', 'the victim', 'killer', 'the killer', 'assistant', 'the accomplice']);
+  for (const c of activeCharacters || []) {
+    const candidates = [
+      c?.originalRoleTitle,
+      c?.displayRoleTitle,
+      c?.profile_data?.original_role_title,
+      getCharacterRoleTitle(c),
+      c?.name,
+      c?.profile_data?.guest_name,
+    ];
+    for (const raw of candidates) {
+      const cleaned = String(raw || '').trim();
+      if (!cleaned) continue;
+      validBases.add(cleaned.toLowerCase());
+      const withoutThe = cleaned.replace(/^the\s+/i, '').trim();
+      if (withoutThe.length >= 2) validBases.add(withoutThe.toLowerCase());
+      // If name has "Guest | Role" pipe syntax, add both halves
+      if (cleaned.includes('|')) {
+        for (const part of cleaned.split('|')) {
+          const p = part.trim();
+          if (p) {
+            validBases.add(p.toLowerCase());
+            const pNoThe = p.replace(/^the\s+/i, '').trim();
+            if (pNoThe.length >= 2) validBases.add(pNoThe.toLowerCase());
+          }
+        }
+      }
+    }
+  }
+
+  const suffixRegex =
+    /(?:_(?:full|fullname|first|firstname|last|lastname|surname|initial|he|him|his|hes|sibling|spouse|inlaw|himself)|\s+initial)$/i;
+
+  const leaks: string[] = [];
+  for (const m of matches) {
+    const fullToken = m[0];
+    const inner = String(m[1] || '').trim();
+    const lower = inner.toLowerCase();
+    if (validBases.has(lower)) continue;
+    const baseWithoutSuffix = lower.replace(suffixRegex, '').trim();
+    if (baseWithoutSuffix && validBases.has(baseWithoutSuffix)) continue;
+    leaks.push(fullToken);
+  }
+  return Array.from(new Set(leaks));
+}
+
+/**
+ * Bidirectional deterministic gender/pronoun conflict scanner.
+ * Audits BOTH raw templates (hardcoded voice tags) and hydrated player-facing text
+ * across All-Female (6F) and All-Male (6M) casts — never limited to 4 phrases!
+ */
+function detectGenderAndPronounConflicts(
+  hydratedText: string,
+  genderFilter: RunPermutationSpec['genderFilter']
+): string[] {
+  const conflicts: string[] = [];
+  const text = String(hydratedText || '');
+  if (!text.trim()) return conflicts;
+
+  // 1. Hardcoded audio speaker labels break on ANY flexed cast
+  const voiceTagMatch = text.match(/\b(Male Voice|Female Voice|Man's Voice|Woman's Voice)\s*:/i);
+  if (voiceTagMatch) {
+    conflicts.push(
+      `Hardcoded "${voiceTagMatch[0]}" audio speaker tag instead of a dynamic character token ({{Role}}:)`
+    );
+  }
+
+  // 2. All-Female Cast: zero male pronouns or male familial terms should appear
+  if (genderFilter === 'all_female') {
+    const maleTerms = text.match(
+      /\b(he|him|his|himself|my brother|your brother|her brother|his wife|my husband|her husband|brother-in-law|boyfriend|gentleman|mister)\b/gi
+    );
+    if (maleTerms && maleTerms.length > 0) {
+      const unique = Array.from(new Set(maleTerms.map((w) => w.toLowerCase()))).slice(0, 5);
+      conflicts.push(
+        `All-Female cast contains unresolved male pronoun/noun(s): "${unique.join('", "')}" — replace with dynamic {{Role_he/him/his/sibling/spouse/inlaw}} tokens`
+      );
+    }
+  }
+
+  // 3. All-Male Cast: zero female pronouns or female familial terms should appear
+  if (genderFilter === 'all_male') {
+    const femaleTerms = text.match(
+      /\b(she|her|hers|herself|my sister|your sister|his sister|her husband|my wife|his wife|sister-in-law|girlfriend|mistress)\b/gi
+    );
+    if (femaleTerms && femaleTerms.length > 0) {
+      const unique = Array.from(new Set(femaleTerms.map((w) => w.toLowerCase()))).slice(0, 5);
+      conflicts.push(
+        `All-Male cast contains unresolved female pronoun/noun(s): "${unique.join('", "')}" — replace with dynamic {{Role_he/him/his/sibling/spouse/inlaw}} tokens`
+      );
+    }
+  }
+
+  return conflicts;
+}
+
+/**
+ * Runs a TRUE 3-TURN SEQUENTIAL Gemini AI Blind-Detective & Story/Fun Critic over a hydrated test pack.
+ * - Turn 1 sees ONLY Premise + Cast + Round 1 Scripts + Round 1 Clues (zero knowledge of R2/R3!)
+ * - Turn 2 appends ONLY Round 2 Scripts + Round 2 Clues (zero knowledge of R3!)
+ * - Turn 3 appends Round 3 Scripts + Round 3 Clues, makes final accusation, classifies clues, and delivers a Story/Fun Critique.
+ * Returns `null` if Gemini is unavailable or errors — callers MUST treat `null` as UNVERIFIED (never fake green!).
  */
 async function runRealGeminiBlindCriticOnPack(
   mystery: any,
   hydratedChars: any[],
   evaluatedClues: QaClueEvaluation[],
   spec: RunPermutationSpec,
-  killerChar: any
+  relationships: any[] = []
 ): Promise<{
   r1GuessCharId: string;
   r1GuessName: string;
@@ -475,6 +706,8 @@ async function runRealGeminiBlindCriticOnPack(
   r3ConfidencePct: number;
   r3Reasoning: string;
   aiCriticSummary: string;
+  storyFunCritique: string;
+  clueTagsById: Record<string, { tag: 'key' | 'red_herring' | 'alibi'; note?: string }>;
   criticIssues: QaSingleRunResult['issues'];
   realCostUsd: number;
 } | null> {
@@ -487,117 +720,212 @@ async function runRealGeminiBlindCriticOnPack(
 
     const suspects = hydratedChars.filter((c) => !c.is_victim);
     const victim = hydratedChars.find((c) => c.is_victim);
+    const hydrate = (s?: string | null) =>
+      s ? hydrateTextWithCharacters(s, hydratedChars, 'print') : '';
 
-    const castBlock = hydratedChars
-      .map((c) => {
-        const hydratedBio = hydrateTextWithCharacters(
-          c.profile_data?.bio || '',
-          hydratedChars,
-          'print'
-        );
-        const hydratedOutfit = hydrateTextWithCharacters(
-          c.profile_data?.outfit_advice || c.profile_data?.suggested_outfit || '',
-          hydratedChars,
-          'print'
-        );
+    const castScripts = hydratedChars.map((c) => ({
+      char: c,
+      scripts: extractCharacterRoundScripts(c),
+    }));
+
+    const castBlock = castScripts
+      .map(({ char: c, scripts }) => {
+        const bio = hydrate(scripts.bio);
+        const outfit = hydrate(scripts.outfit);
         return `- ID="${c.id}" | Name="${c.displayName}" | Gender="${c.gender}" | Role="${
           c.is_victim ? 'VICTIM' : 'SUSPECT'
-        }" | Bio: ${hydratedBio}${hydratedOutfit ? ` | Outfit & Accessories: ${hydratedOutfit}` : ''}`;
+        }" | Bio: ${bio}${outfit ? ` | Outfit: ${outfit}` : ''}`;
       })
       .join('\n');
 
-    const formatCluesForRound = (r: number) =>
+    const relationshipsBlock = (relationships || [])
+      .slice(0, 20)
+      .map((rel: any) => {
+        const desc = hydrate(rel.description || rel.label || rel.secret || '');
+        return desc ? `- ${desc}` : '';
+      })
+      .filter(Boolean)
+      .join('\n');
+
+    const formatRoundScripts = (r: 1 | 2 | 3) => {
+      const lines: string[] = [];
+      for (const { char: c, scripts } of castScripts) {
+        const list = r === 1 ? scripts.round1 : r === 2 ? scripts.round2 : scripts.round3;
+        if (list.length > 0) {
+          lines.push(
+            `  • ${c.displayName} shares in Round ${r}: ${list.map((b) => hydrate(b)).join(' | ')}`
+          );
+        }
+      }
+      return lines.length > 0
+        ? lines.join('\n')
+        : '  (No round-specific character dialogue bullets defined for this round.)';
+    };
+
+    const formatCluesForRound = (r: 1 | 2 | 3) =>
       evaluatedClues
         .filter((ec) => ec.round === r)
         .map((ec) => {
           const lines = [
-            `  • [ClueId: ${ec.clueId}] [Format: ${ec.format}] Title: "${ec.hydratedTitle}"`,
+            `  • [ClueId: "${ec.clueId}"] [Format: ${ec.format}] Title: "${ec.hydratedTitle}"`,
           ];
           if (ec.hydratedDescription) {
-            lines.push(`    Text/Header on Card: ${ec.hydratedDescription}`);
+            lines.push(`    Card Text/Transcript: ${ec.hydratedDescription}`);
           }
           if (ec.staticImageUrl || ec.hydratedPrompt) {
-            lines.push(`    Visual Photo Shown on Card: ${ec.hydratedPrompt}`);
+            lines.push(`    Visual Photo Scene: ${ec.hydratedPrompt}`);
           }
           return lines.join('\n');
         })
-        .join('\n');
+        .join('\n') || '  (No clues in this round.)';
 
-    const prompt = `You are a strict Pre-Launch Murder Mystery Critic & Blind-Detective Playtester auditing "${mystery.title}" for Scenario: "${spec.scenarioName}" (Persona: ${spec.persona}).
+    const parseJsonSafe = (text: string) => {
+      const cleaned = text
+        .trim()
+        .replace(/^```json\s*/i, '')
+        .replace(/\s*```$/i, '');
+      const m = cleaned.match(/\{[\s\S]*\}/);
+      return JSON.parse(m ? m[0] : cleaned);
+    };
+
+    let totalPromptTokens = 0;
+    let totalCompletionTokens = 0;
+    const trackUsage = async (usage: any) => {
+      totalPromptTokens += usage?.promptTokenCount || 1500;
+      totalCompletionTokens += usage?.candidatesTokenCount || 400;
+      await logAiUsage({
+        model_name: 'gemini-2.5-flash',
+        usageMetadata: usage as any,
+        feature_name: 'pre_launch_sequential_blind_critic',
+        mystery_id: mystery.id,
+      }).catch(() => {});
+    };
+
+    const history: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+
+    // ── TURN 1: ROUND 1 ONLY (TRUE BLINDNESS — NO ROUND 2 OR 3 IN CONTEXT!) ──
+    const turn1Prompt = `You are a strict Blind-Detective Playtester auditing "${mystery.title}" for Scenario: "${spec.scenarioName}" (Persona: ${spec.persona}).
+IMPORTANT: This is a SEQUENTIAL 3-ROUND BLIND PLAYTEST. You currently ONLY have Round 1 information. Do NOT invent future clues.
 
 PREMISE:
-${hydrateTextWithCharacters(mystery.description || '', hydratedChars, 'print')}
+${hydrate(mystery.description || '')}
 
-CAST (${hydratedChars.length} Players — Victim is ${victim?.displayName || 'The Husband'}):
+CAST (${hydratedChars.length} Players — Victim is ${victim?.displayName || 'Unknown'}):
 ${castBlock}
+${relationshipsBlock ? `\nPUBLIC RELATIONSHIPS:\n${relationshipsBlock}` : ''}
 
-PLAYER-FACING CLUES BY ROUND (You do NOT have access to designer notes):
+=== ROUND 1 PLAYER TALKING POINTS ===
+${formatRoundScripts(1)}
+
 === ROUND 1 CLUES ===
 ${formatCluesForRound(1)}
+
+Based STRICTLY on Round 1 alone:
+1. Pick your #1 most suspicious suspect ID from CAST (cannot be the victim).
+2. Classify each Round 1 ClueId as "key" (directly points toward murder method/opportunity/killer), "red_herring" (misdirecting drama/side subplot), or "alibi" (clears someone).
+3. Flag any genuine Round 1 defect (e.g. "EARLY_SPOILER" ONLY if Round 1 unambiguously proves the single killer beyond doubt, or "GENDER_SCRIPT_CONFLICT" / "CLARITY_ISSUE").
+
+Respond with valid JSON ONLY:
+{
+  "r1SuspectId": "<character ID from CAST>",
+  "r1Reasoning": "<1-2 concise sentences explaining who looks most guilty after Round 1 alone>",
+  "clueTags": [
+    { "clueId": "<ClueId>", "tag": "key | red_herring | alibi", "note": "<short 1-sentence detective takeaway>" }
+  ],
+  "flaggedIssues": [
+    { "severity": "warning | critical", "code": "EARLY_SPOILER | GENDER_SCRIPT_CONFLICT | CLARITY_ISSUE", "targetTitle": "<R1 • Clue or Character>", "message": "<specific defect>", "suggestedFix": "<concrete fix>" }
+  ]
+}`;
+
+    history.push({ role: 'user', parts: [{ text: turn1Prompt }] });
+    const turn1Res = await model.generateContent({
+      contents: history,
+      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 4096 },
+    });
+    await trackUsage(turn1Res.response.usageMetadata);
+    const turn1Raw = turn1Res.response.text();
+    const turn1Parsed = parseJsonSafe(turn1Raw);
+    history.push({ role: 'model', parts: [{ text: turn1Raw }] });
+
+    // ── TURN 2: APPEND ROUND 2 ONLY (STILL ZERO KNOWLEDGE OF ROUND 3!) ──
+    const turn2Prompt = `Now Round 2 begins! Here is the NEW evidence and player revelations from Round 2 ONLY:
+
+=== ROUND 2 PLAYER TALKING POINTS ===
+${formatRoundScripts(2)}
 
 === ROUND 2 CLUES ===
 ${formatCluesForRound(2)}
 
-=== ROUND 3 CLUES ===
-${formatCluesForRound(3)}
+Updating your theory with Rounds 1 + 2 ONLY:
+1. Pick your updated #1 suspect ID after Round 2.
+2. Classify each Round 2 ClueId as "key", "red_herring", or "alibi".
+3. Flag any genuine Round 2 contradiction, pronoun mismatch, or clarity issue.
 
-TASKS:
-1. Play through Round 1, Round 2, and Round 3 as a blind detective table (${spec.persona}). Pick your #1 most suspicious suspect ID after Round 1, after Round 2, and your final accusation after Round 3.
-2. Audit the pack strictly for any genuine customer-facing bugs in this specific cast scenario (${spec.scenarioName}):
-   - Any Round 1 clue that directly names the true killer in Round 1 ("EARLY_SPOILER"). Note: showing red-herring subplot items, stocked closet shelves, or timestamp logs without naming who took the weapon is standard mystery design and NOT an early spoiler.
-   - Any genuine timeline/alibi contradiction where the same character is placed in two different rooms at the exact same timestamp ("TIMELINE_AMBIGUITY").
-   - Any genuine gender/pronoun mismatch in the text where a character's pronouns or sibling/spouse terms contradict their listed Gender in CAST ("GENDER_SCRIPT_CONFLICT").
-   - If the clues, pronouns, and timeline are clean and consistent, return an empty array \`"flaggedIssues": []\`.
-
-Respond with valid JSON ONLY matching this exact schema:
+Respond with valid JSON ONLY:
 {
-  "r1SuspectId": "<character ID from CAST>",
-  "r1Reasoning": "<1 sentence why after Round 1>",
   "r2SuspectId": "<character ID from CAST>",
-  "r2Reasoning": "<1 sentence why after Round 2>",
-  "r3SuspectId": "<character ID from CAST>",
-  "r3ConfidencePct": <number 50-99>,
-  "r3Reasoning": "<2 sentences explaining the exact Round 3 alibi + physical evidence deduction>",
-  "aiCriticSummary": "<2-3 sentences of honest pre-launch critique for this specific cast permutation>",
+  "r2Reasoning": "<1-2 concise sentences explaining how Round 2 shifted or confirmed suspicion>",
+  "clueTags": [
+    { "clueId": "<ClueId>", "tag": "key | red_herring | alibi", "note": "<short 1-sentence detective takeaway>" }
+  ],
   "flaggedIssues": [
-    {
-      "severity": "warning",
-      "code": "GENDER_SCRIPT_CONFLICT | EARLY_SPOILER | TIMELINE_AMBIGUITY | VISUAL_CLARITY",
-      "targetTitle": "<Round & Clue Title>",
-      "message": "<Clear explanation of what could feel awkward or confusing for customers>",
-      "suggestedFix": "<Concrete recommendation>"
-    }
+    { "severity": "warning | critical", "code": "TIMELINE_AMBIGUITY | GENDER_SCRIPT_CONFLICT | PLOT_HOLE | CLARITY_ISSUE", "targetTitle": "<R2 • Clue or Character>", "message": "<specific defect>", "suggestedFix": "<concrete fix>" }
   ]
 }`;
 
-    const res = await model.generateContent({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        maxOutputTokens: 16384,
-      },
+    history.push({ role: 'user', parts: [{ text: turn2Prompt }] });
+    const turn2Res = await model.generateContent({
+      contents: history,
+      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 4096 },
     });
+    await trackUsage(turn2Res.response.usageMetadata);
+    const turn2Raw = turn2Res.response.text();
+    const turn2Parsed = parseJsonSafe(turn2Raw);
+    history.push({ role: 'model', parts: [{ text: turn2Raw }] });
 
-    const usage = res.response.usageMetadata;
-    await logAiUsage({
-      model_name: 'gemini-2.5-flash',
-      usageMetadata: usage as any,
-      feature_name: 'pre_launch_4pack_ai_critic',
-      mystery_id: mystery.id,
+    // ── TURN 3: APPEND ROUND 3 + FINAL DEDUCTION + STORY/FUN CRITIQUE ──
+    const turn3Prompt = `Now the final round (Round 3) arrives! Here are the final revelations and clues:
+
+=== ROUND 3 PLAYER TALKING POINTS ===
+${formatRoundScripts(3)}
+
+=== ROUND 3 CLUES ===
+${formatCluesForRound(3)}
+
+Perform the FINAL accusation & full pre-launch critique:
+1. Pick your FINAL accused killer ID from CAST and your honest confidence (0-100). Explain the exact evidence + alibi elimination chain.
+2. Classify each Round 3 ClueId as "key", "red_herring", or "alibi" (use "alibi" for Round 3 clues that clear innocent suspects!).
+3. Audit ALL 3 rounds for:
+   - Unsolvable/ambiguous killer logic or un-cleared innocent suspects ("R3_ALIBI_AMBIGUITY" / "PLOT_HOLE" — mark severity "critical" if the evidence cannot logically isolate the killer!).
+   - Timeline/location contradictions ("TIMELINE_AMBIGUITY").
+   - Gender/pronoun mismatches for this cast (${spec.scenarioName}) ("GENDER_SCRIPT_CONFLICT").
+4. Write an honest "storyFunCritique" (2-3 sentences): Are the motives believable? Does every guest have juicy secrets/drama to play at the dinner table? What would make this mystery more fun?
+
+Respond with valid JSON ONLY:
+{
+  "r3SuspectId": "<character ID from CAST>",
+  "r3ConfidencePct": <number 0-100>,
+  "r3Reasoning": "<2-3 sentences explaining the exact forensic + alibi deduction>",
+  "aiCriticSummary": "<2-3 sentences of honest pre-launch QA verdict for this cast permutation>",
+  "storyFunCritique": "<2-3 sentences rating character fun, motive believability, table drama, and any weak spots>",
+  "clueTags": [
+    { "clueId": "<ClueId>", "tag": "key | red_herring | alibi", "note": "<short 1-sentence detective takeaway>" }
+  ],
+  "flaggedIssues": [
+    { "severity": "warning | critical", "code": "R3_ALIBI_AMBIGUITY | PLOT_HOLE | TIMELINE_AMBIGUITY | GENDER_SCRIPT_CONFLICT | WEAK_CHARACTER_DRAMA", "targetTitle": "<Round & Clue or Character>", "message": "<specific honest defect>", "suggestedFix": "<concrete fix>" }
+  ]
+}`;
+
+    history.push({ role: 'user', parts: [{ text: turn3Prompt }] });
+    const turn3Res = await model.generateContent({
+      contents: history,
+      generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192 },
     });
+    await trackUsage(turn3Res.response.usageMetadata);
+    const turn3Parsed = parseJsonSafe(turn3Res.response.text());
 
-    const promptTokens = usage?.promptTokenCount || 2000;
-    const completionTokens = usage?.candidatesTokenCount || 500;
     const realCostUsd =
-      (promptTokens / 1_000_000) * 0.15 + (completionTokens / 1_000_000) * 0.6;
-
-    const rawText = res.response
-      .text()
-      .trim()
-      .replace(/^```json\s*/i, '')
-      .replace(/\s*```$/i, '');
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
+      (totalPromptTokens / 1_000_000) * 0.15 + (totalCompletionTokens / 1_000_000) * 0.6;
 
     const findSuspect = (id: string) =>
       suspects.find((s) => s.id === id) ||
@@ -606,39 +934,67 @@ Respond with valid JSON ONLY matching this exact schema:
           .toLowerCase()
           .includes(String(id || '').toLowerCase())
       ) ||
-      suspects[0];
+      null;
 
-    const r1Char = findSuspect(parsed.r1SuspectId);
-    const r2Char = findSuspect(parsed.r2SuspectId);
-    const r3Char = findSuspect(parsed.r3SuspectId) || killerChar;
+    const r1Char = findSuspect(turn1Parsed.r1SuspectId);
+    const r2Char = findSuspect(turn2Parsed.r2SuspectId);
+    const r3Char = findSuspect(turn3Parsed.r3SuspectId);
 
-    const criticIssues: QaSingleRunResult['issues'] = Array.isArray(parsed.flaggedIssues)
-      ? parsed.flaggedIssues.map((fi: any) => ({
+    const clueTagsById: Record<string, { tag: 'key' | 'red_herring' | 'alibi'; note?: string }> = {};
+    for (const batch of [turn1Parsed.clueTags, turn2Parsed.clueTags, turn3Parsed.clueTags]) {
+      if (!Array.isArray(batch)) continue;
+      for (const item of batch) {
+        const cid = String(item?.clueId || '').trim();
+        const rawTag = String(item?.tag || '').toLowerCase().trim();
+        const tag: 'key' | 'red_herring' | 'alibi' =
+          rawTag === 'alibi' ? 'alibi' : rawTag === 'red_herring' ? 'red_herring' : 'key';
+        if (cid) {
+          clueTagsById[cid] = {
+            tag,
+            note: item?.note ? String(item.note) : undefined,
+          };
+        }
+      }
+    }
+
+    const criticIssues: QaSingleRunResult['issues'] = [];
+    for (const batch of [
+      turn1Parsed.flaggedIssues,
+      turn2Parsed.flaggedIssues,
+      turn3Parsed.flaggedIssues,
+    ]) {
+      if (!Array.isArray(batch)) continue;
+      for (const fi of batch) {
+        if (!fi?.message) continue;
+        criticIssues.push({
           severity: fi.severity === 'critical' ? 'critical' : 'warning',
           code: String(fi.code || 'CRITIC_NOTE'),
           targetTitle: String(fi.targetTitle || 'Pack Critic Observation'),
           message: String(fi.message || ''),
           suggestedFix: fi.suggestedFix ? String(fi.suggestedFix) : undefined,
-        }))
-      : [];
+        });
+      }
+    }
 
     return {
       r1GuessCharId: r1Char?.id || '',
-      r1GuessName: r1Char?.displayName || 'Unknown',
-      r1Reasoning: String(parsed.r1Reasoning || ''),
+      r1GuessName: r1Char?.displayName || String(turn1Parsed.r1SuspectId || 'Undecided'),
+      r1Reasoning: String(turn1Parsed.r1Reasoning || ''),
       r2GuessCharId: r2Char?.id || '',
-      r2GuessName: r2Char?.displayName || 'Unknown',
-      r2Reasoning: String(parsed.r2Reasoning || ''),
+      r2GuessName: r2Char?.displayName || String(turn2Parsed.r2SuspectId || 'Undecided'),
+      r2Reasoning: String(turn2Parsed.r2Reasoning || ''),
       r3GuessCharId: r3Char?.id || '',
-      r3GuessName: r3Char?.displayName || 'Unknown',
-      r3ConfidencePct: Number(parsed.r3ConfidencePct || 90),
-      r3Reasoning: String(parsed.r3Reasoning || ''),
-      aiCriticSummary: String(parsed.aiCriticSummary || ''),
+      r3GuessName: r3Char?.displayName || String(turn3Parsed.r3SuspectId || 'Undecided'),
+      r3ConfidencePct: Math.max(0, Math.min(100, Number(turn3Parsed.r3ConfidencePct ?? 0))),
+      r3Reasoning: String(turn3Parsed.r3Reasoning || ''),
+      aiCriticSummary: String(turn3Parsed.aiCriticSummary || ''),
+      storyFunCritique: String(turn3Parsed.storyFunCritique || ''),
+      clueTagsById,
       criticIssues,
       realCostUsd,
     };
   } catch (err) {
-    console.warn('[QA CRITIC] Gemini critic fallback:', err);
+    console.warn('[QA CRITIC] Sequential Gemini critic failed (will flag as UNVERIFIED, never fake pass):', err);
     return null;
   }
 }
@@ -1463,7 +1819,7 @@ ${
       clueImages[clue.id] = finalClueImageUrl;
     }
 
-    // STAGE 3: Run Multimodal Gemini Vision Critic on the actual rendered clue photo
+    // STAGE 3: Side-by-Side Multimodal Gemini Vision Critic (compares clue photo directly against Stage 1 portraits!)
     if (
       visionModel &&
       finalClueImageUrl &&
@@ -1473,48 +1829,75 @@ ${
         clueBase64Map[clue.id] || (await readImageToBase64(finalClueImageUrl));
       if (clueB64) {
         try {
-          const expectedCastSummary = depictedChars
-            .map(
-              (dc) =>
-                `${dc.displayName} (${dc.gender}, ${dc.profile_data?.hair_color} hair, ${dc.profile_data?.facial_feature})`
-            )
-            .join('; ');
+          const visionParts: any[] = [];
+          const refDescriptions: string[] = [];
+
+          if (needsCastSpecificPhoto && !isPureObjectProp) {
+            for (const dc of depictedChars) {
+              const pB64 =
+                portraitBase64Map[dc.id] ||
+                (await readImageToBase64(dc.profile_data?.standard_character_photo_url));
+              if (pB64) {
+                visionParts.push({
+                  inlineData: { mimeType: 'image/jpeg', data: pB64 },
+                });
+                const rawOutfit =
+                  dc.profile_data?.suggested_outfit ||
+                  dc.profile_data?.outfit_description ||
+                  `${mysteryTheme} attire`;
+                const adaptedOutfit = adaptOutfitForGuestGender(rawOutfit, dc.gender);
+                refDescriptions.push(
+                  `Image #${visionParts.length} (REFERENCE PORTRAIT): ${dc.displayName} — ${dc.gender}, ${dc.profile_data?.ethnicity}, ${dc.profile_data?.hair_color} hair, ${dc.profile_data?.facial_feature}, wearing ${adaptedOutfit}.`
+                );
+              }
+            }
+          }
+
+          // Final image in the multimodal array is the GENERATED CLUE PHOTO to audit
+          visionParts.push({
+            inlineData: { mimeType: 'image/jpeg', data: clueB64 },
+          });
+          const clueImageIndex = visionParts.length;
+
           const hydratedScenePrompt = hydrateTextWithCharacters(
             rawPrompt,
             hydratedChars,
             'print'
           );
 
-          const visionCritPrompt = `You are a Multimodal Visual QA Critic auditing a generated murder mystery clue photo for "${clue.title}".
-EXPECTED SCENE PROMPT:
-${hydratedScenePrompt}
+          const visionCritPrompt = `You are a STRICT Multimodal Visual QA Critic auditing Image #${clueImageIndex} (the generated murder mystery clue photo for "${clue.title}").
 ${
-  expectedCastSummary && !isPureObjectProp
-    ? `EXPECTED CHARACTER(S) IN FRAME:\n${expectedCastSummary}`
-    : 'PURE OBJECT / PROP PHOTO (No specific suspect required).'
+  refDescriptions.length > 0
+    ? `ATTACHED CHARACTER REFERENCE PORTRAITS (compare side-by-side against Image #${clueImageIndex}):\n${refDescriptions.join('\n')}`
+    : 'PURE OBJECT / PROP PHOTO (No specific suspect required in frame).'
 }
 
-Inspect the attached image and evaluate:
-1. Does the image clearly depict the core forensic evidence / scene setting and expected number/gender/traits of characters?
-2. Is the image free of major defects (such as showing a completely wrong room, wrong character count, broken hands/faces, or unwanted overlaid text gibberish)? Minor stylistic or posture variations are acceptable and should still pass (score >= 88).
+EXPECTED SCENE PROMPT FOR IMAGE #${clueImageIndex}:
+${hydratedScenePrompt}
+
+Grade Image #${clueImageIndex} HONESTLY on a 0–100 scale across 4 checks:
+1. castMatch: Does Image #${clueImageIndex} contain the exact expected number of people and match each attached reference portrait's face, gender, age, hair, glasses/beard, and ethnicity? (For pure object props with 0 people expected, confirm no stray people appear.)
+2. outfitMatch: Do the depicted character(s) wear outfits consistent with their Reference Portrait(s)?
+3. physicalMatch: Are faces, hands, and proportions natural with no AI distortions or extra limbs?
+4. sceneSense: Does the scene match the forensic prompt with ZERO unwanted garbled text, watermarks, or split panels?
+
+Do NOT inflate scores. If a person's gender, face, or outfit clearly contradicts their Reference Portrait, OR if the scene has garbled overlay text or wrong person count, set passed=false and score below 75.
 
 Respond with valid JSON ONLY:
 {
-  "score": <number 75-100>,
-  "passed": <true if score >= 82 else false>,
-  "note": "<1 concise sentence describing what you see in the generated photo and confirming whether cast/prop fidelity passed>"
+  "score": <honest integer 0-100>,
+  "passed": <true ONLY if score >= 82 AND castMatch && sceneSense>,
+  "castMatch": <boolean>,
+  "outfitMatch": <boolean>,
+  "physicalMatch": <boolean>,
+  "sceneSense": <boolean>,
+  "note": "<1-2 concise sentences detailing side-by-side portrait likeness, outfit match, and any defects found>"
 }`;
 
+          visionParts.push({ text: visionCritPrompt });
+
           const vRes = await visionModel.generateContent({
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  { inlineData: { mimeType: 'image/jpeg', data: clueB64 } },
-                  { text: visionCritPrompt },
-                ],
-              },
-            ],
+            contents: [{ role: 'user', parts: visionParts }],
             generationConfig: {
               responseMimeType: 'application/json',
               maxOutputTokens: 2048,
@@ -1525,17 +1908,30 @@ Respond with valid JSON ONLY:
             .trim()
             .replace(/^```json\s*/i, '')
             .replace(/\s*```$/i, '');
-          const vParsed = JSON.parse(vText);
+          const vJsonMatch = vText.match(/\{[\s\S]*\}/);
+          const vParsed = JSON.parse(vJsonMatch ? vJsonMatch[0] : vText);
+          const scoreVal = Math.max(0, Math.min(100, Number(vParsed.score ?? 0)));
+          const passedVal = Boolean(
+            vParsed.passed && scoreVal >= 82 && vParsed.castMatch !== false && vParsed.sceneSense !== false
+          );
           visualCriticResults[clue.id] = {
-            score: Number(vParsed.score || 92),
-            passed: Boolean(vParsed.passed ?? true),
+            score: scoreVal,
+            passed: passedVal,
             note: String(
-              vParsed.note || 'Verified visual clue composition and cast appearance.'
+              vParsed.note ||
+                (passedVal
+                  ? 'Side-by-side portrait & scene fidelity verified.'
+                  : 'Side-by-side vision check flagged a discrepancy.')
             ),
           };
-          visualGenerationCostUsd += 0.0005;
+          visualGenerationCostUsd += 0.001;
         } catch (err) {
-          console.warn(`[QA STAGE 3 VISION] Fallback for ${clue.title}:`, err);
+          console.warn(`[QA STAGE 3 VISION] Vision check failed for ${clue.title}:`, err);
+          visualCriticResults[clue.id] = {
+            score: 0,
+            passed: false,
+            note: 'UNVERIFIED: Side-by-side Gemini Vision audit failed to run for this photo. Retry visual audit before publishing.',
+          };
         }
       }
     }
@@ -1779,12 +2175,6 @@ export async function executeSingleQaRun(
     let rawDesc = String(clue.description || '');
     const rawPrompt = String(clue.generation_prompt || clue.prompt_template || '');
 
-    if (appliedFixIds.has('fix-gender-neutral-speaker-tags')) {
-      rawDesc = rawDesc
-        .replace(/\bMale Voice:/gi, '{{The Co-Worker}}:')
-        .replace(/\bFemale Voice:/gi, '{{The Wife}}:');
-    }
-
     if (
       simulateCanaryBug &&
       !appliedFixIds.has('fix-canary-alibi-clarity') &&
@@ -1792,7 +2182,7 @@ export async function executeSingleQaRun(
       isFake &&
       idxInRound <= 2
     ) {
-      rawDesc = `${rawDesc} [Unresolved Token: {{The Neighbour}}]`;
+      rawDesc = `${rawDesc} [Unresolved Token: {{The Uncast Guest}}]`;
     }
 
     const hydratedTitle = hydrate(rawTitle);
@@ -1842,11 +2232,17 @@ export async function executeSingleQaRun(
       });
     }
 
-    // Check 1: Unresolved {{...}} or [...] token leaks
+    // Check 1: Unresolved {{...}} or [...] token leaks in clue (checks RAW template BEFORE hydration strips braces!)
+    const combinedRaw = `${rawTitle} ${rawDesc} ${rawPrompt}`;
     const combinedHydrated = `${hydratedTitle} ${hydratedDescription} ${hydratedPrompt}`;
     const tokenLeaks = Array.from(
-      combinedHydrated.matchAll(/\{\{[^}]+\}\}|\[Unresolved[^\]]*\]/g)
-    ).map((m) => m[0]);
+      new Set([
+        ...findUnresolvedTokensInTemplate(combinedRaw, hydratedChars),
+        ...Array.from(
+          combinedHydrated.matchAll(/\{\{[^}]+\}\}|\[Unresolved[^\]]*\]/g)
+        ).map((m) => m[0]),
+      ])
+    );
 
     if (tokenLeaks.length > 0) {
       issues.push({
@@ -1854,8 +2250,8 @@ export async function executeSingleQaRun(
         code: 'TOKEN_LEAK',
         targetTitle: `R${rNum} • ${hydratedTitle}`,
         targetId: clue.id,
-        message: `Unresolved placeholder token (${tokenLeaks.join(', ')}) leaked into customer-facing clue or prompt.`,
-        suggestedFix: `Replace raw placeholder token with canonical character role token.`,
+        message: `Unresolved placeholder token (${tokenLeaks.join(', ')}) leaked into customer-facing clue or visual prompt.`,
+        suggestedFix: `Replace raw placeholder token with a canonical character role token that matches one of this mystery's roles.`,
       });
     }
 
@@ -1878,48 +2274,61 @@ export async function executeSingleQaRun(
       });
     }
 
-    // Check 3: Gendered-Script & Pronoun Conflict Detector
-    const pronounIssues: string[] = [];
-    if (
-      spec.genderFilter === 'all_female' &&
-      /\bMale Voice:/i.test(hydratedDescription)
-    ) {
-      pronounIssues.push(
-        'Hardcoded "Male Voice:" speaker tag conflicts with All-Female Bachelorette Cast'
-      );
+    // Check 3: Real Bidirectional Gender & Pronoun Conflict Detector (All-Female, All-Male, and hardcoded voice tags)
+    const pronounIssues = detectGenderAndPronounConflicts(
+      `${hydratedTitle}\n${hydratedDescription}`,
+      spec.genderFilter
+    );
+    for (const conflictMsg of pronounIssues) {
       issues.push({
         severity: 'warning',
         code: 'GENDER_SCRIPT_CONFLICT',
         targetTitle: `R${rNum} • ${hydratedTitle}`,
         targetId: clue.id,
-        message: `Audio transcript hardcodes "Male Voice:" / "Female Voice:" instead of dynamic character tokens ({{The Co-Worker}}: / {{The Wife}}:), causing a gender mismatch for an All-Female Bachelorette group.`,
-        suggestedFix: `Replace "Male Voice:" and "Female Voice:" with "{{The Co-Worker}}:" and "{{The Wife}}:".`,
+        message: conflictMsg,
+        suggestedFix: `Replace hardcoded gender labels or pronouns with dynamic tokens ({{Role}}:, {{Role_he}}, {{Role_him}}, {{Role_his}}, {{Role_sibling}}, {{Role_spouse}}).`,
       });
     }
-    if (
-      spec.genderFilter === 'all_female' &&
-      /\b(my brother|his wife|tell my husband)\b/i.test(hydratedDescription)
-    ) {
-      const matchedTerm = hydratedDescription.match(/\b(my brother|his wife|tell my husband)\b/i)?.[0];
-      pronounIssues.push(
-        `Familial term "${matchedTerm}" assumes fixed male gender for Husband / Brother roles on an All-Female cast`
-      );
+
+    // Check 3B: Audio Clue Integrity Audit (transcript structure, speaker labels & playable MP3 check)
+    if (fmt === 'audio') {
+      const hasSpeakerLines = hydratedDescription.includes(':');
+      const hasValidAudioFile = isLocalPublicAssetAvailable(clue.audio_url);
+      if (!hasSpeakerLines) {
+        issues.push({
+          severity: 'warning',
+          code: 'AUDIO_TRANSCRIPT_FORMAT',
+          targetTitle: `R${rNum} • ${hydratedTitle} (Audio)`,
+          targetId: clue.id,
+          message: `Audio clue is missing structured "Speaker: dialogue" lines needed for multi-voice TTS synthesis.`,
+          suggestedFix: `Format each spoken line as "{{Role Title}}: spoken line" so customer voice generation assigns distinct voices.`,
+        });
+      }
+      if (!hasValidAudioFile) {
+        issues.push({
+          severity: 'warning',
+          code: 'MISSING_AUDIO_ASSET',
+          targetTitle: `R${rNum} • ${hydratedTitle} (Audio)`,
+          targetId: clue.id,
+          message: `Audio clue has no verified preview audio file attached (${clue.audio_url ? 'asset path missing/broken' : 'audio_url is empty'}).`,
+          suggestedFix: `Generate and verify the preview audio clip in the Clues Studio or Pack Screener.`,
+        });
+      }
     }
 
-    // Check 4: Visual Critic Failure (if AI vision flagged a visual discrepancy)
+    // Check 4: Visual Critic Failure (if side-by-side AI vision flagged a discrepancy)
     if (visualCrit && !visualCrit.passed) {
       issues.push({
-        severity: 'warning',
+        severity: visualCrit.score === 0 ? 'critical' : 'warning',
         code: 'VISUAL_CRITIC_FLAG',
         targetTitle: `R${rNum} • ${hydratedTitle} (Photo)`,
         targetId: clue.id,
         message: visualCrit.note,
+        suggestedFix: `Regenerate this clue photo or tighten its visual generation prompt to match the character's reference portrait and outfit.`,
       });
     }
 
     // Check 5: Format structure validation
-    // In quick `smart` mode, cast-depicting photo clues intentionally wait for on-demand visual generation
-    // (never falling back to personal-friend DB photos), so validate prompt readiness instead of penalizing null image.
     const imageUrlForFormatCheck =
       packSpecificImageUrl ||
       (!visualsExpectedInThisRun && isRenderedPhotoClue && hydratedPrompt.trim().length > 10
@@ -1951,24 +2360,6 @@ export async function executeSingleQaRun(
       }
     }
 
-    let blindDetectiveTag: 'key' | 'red_herring' | 'alibi' = isFake
-      ? rNum === 3
-        ? 'alibi'
-        : 'red_herring'
-      : 'key';
-
-    if (
-      simulateCanaryBug &&
-      !appliedFixIds.has('fix-canary-alibi-clarity') &&
-      rNum === 3 &&
-      isFake
-    ) {
-      blindDetectiveTag = 'key';
-    }
-
-    const blindDetectiveTagCorrect =
-      blindDetectiveTag === 'key' ? !isFake : isFake;
-
     const cleanNote = stripFormatTagFromNotes(rawNotes)
       .replace(/\s*\[QA_VERIFIED:[\s\S]*$/i, '')
       .replace(/\[CODE:[^\]]+\]/gi, '')
@@ -1997,25 +2388,136 @@ export async function executeSingleQaRun(
       formatParseValid,
       extractedTimestamps: tsList.map((t) => t.label),
       involvedRoleTitles,
-      blindDetectiveTag,
-      blindDetectiveTagCorrect,
-      blindDetectiveNote: hydrate(cleanNote) || 'Evaluated during blind-solver pass.',
+      // Starts as 'unverified' until the REAL sequential Gemini Blind-Detective classifies it!
+      blindDetectiveTag: 'unverified',
+      blindDetectiveTagCorrect: false,
+      blindDetectiveNote: hydrate(cleanNote) || 'Awaiting sequential blind-detective classification.',
       visualCriticScore: visualCrit?.score,
       visualCriticPassed: visualCrit?.passed,
       visualCriticNote: visualCrit?.note,
     });
   }
 
-  // 4. Run REAL Gemini AI Blind-Detective & Critic on this Test Pack
+  // 3B. FULL-PACK NON-CLUE DETERMINISTIC AUDIT:
+  // Scans Premise, Character Bios, Outfits, Motives, Round 1–3 Act Scripts, Relationships, Subplots, and Plot Beats!
+  let nonClueTokenLeaks = 0;
+  let nonClueGenderConflicts = 0;
+
+  const auditNonClueSurface = (label: string, rawText?: string | null, targetId?: string) => {
+    if (!rawText || !String(rawText).trim()) return;
+    const rawStr = String(rawText);
+    const hydratedSurface = hydrate(rawStr);
+    const leaks = Array.from(
+      new Set([
+        ...findUnresolvedTokensInTemplate(rawStr, hydratedChars),
+        ...Array.from(
+          hydratedSurface.matchAll(/\{\{[^}]+\}\}|\[Unresolved[^\]]*\]/g)
+        ).map((m) => m[0]),
+      ])
+    );
+    if (leaks.length > 0) {
+      nonClueTokenLeaks += leaks.length;
+      issues.push({
+        severity: 'critical',
+        code: 'TOKEN_LEAK',
+        targetTitle: label,
+        targetId,
+        message: `Unresolved placeholder token (${leaks.join(', ')}) leaked into ${label}.`,
+        suggestedFix: `Fix the placeholder token syntax in ${label} so it matches a valid character role.`,
+      });
+    }
+    const gConflicts = detectGenderAndPronounConflicts(hydratedSurface, spec.genderFilter);
+    if (gConflicts.length > 0) {
+      nonClueGenderConflicts += gConflicts.length;
+      issues.push({
+        severity: 'warning',
+        code: 'GENDER_SCRIPT_CONFLICT',
+        targetTitle: label,
+        targetId,
+        message: gConflicts[0],
+        suggestedFix: `Use dynamic tokens ({{Role_he}}, {{Role_him}}, {{Role_his}}, {{Role_sibling}}, {{Role_spouse}}) in ${label}.`,
+      });
+    }
+  };
+
+  auditNonClueSurface('Mystery Premise / Description', mystery?.description, String(mystery?.id || ''));
+
+  for (const hc of hydratedChars) {
+    const scripts = extractCharacterRoundScripts(hc);
+    for (const item of scripts.allTexts) {
+      auditNonClueSurface(`${hc.displayName} • ${item.fieldLabel}`, item.text, String(hc.id));
+    }
+  }
+
+  for (const rel of mystery?.relationships || []) {
+    const relText = [rel?.label, rel?.description, rel?.secret].filter(Boolean).join(' — ');
+    auditNonClueSurface('Character Relationship', relText, rel?.id ? String(rel.id) : undefined);
+  }
+
+  for (const sp of subplots || []) {
+    const spText = [sp?.title, sp?.description, sp?.resolution].filter(Boolean).join(' — ');
+    auditNonClueSurface(`Subplot • ${sp?.title || 'Untitled'}`, spText, sp?.id ? String(sp.id) : undefined);
+  }
+
+  for (const pb of plotBeats || []) {
+    const pbText = [pb?.title, pb?.description].filter(Boolean).join(' — ');
+    auditNonClueSurface(
+      `Plot Beat ${pb?.beat_number ?? ''}`,
+      pbText,
+      pb?.id ? String(pb.id) : undefined
+    );
+  }
+
+  // Structural sanity check: mystery MUST have a killer and a victim and clues
+  if (!killerChar) {
+    issues.push({
+      severity: 'critical',
+      code: 'MISSING_KILLER',
+      targetTitle: 'Cast Structure',
+      message: 'No active character is marked with plot_role = "killer".',
+      suggestedFix: 'Assign exactly one killer role in the Characters editor.',
+    });
+  }
+  if (!hydratedChars.some((c) => c.is_victim)) {
+    issues.push({
+      severity: 'critical',
+      code: 'MISSING_VICTIM',
+      targetTitle: 'Cast Structure',
+      message: 'No active character is marked as is_victim = true.',
+      suggestedFix: 'Mark the victim character in the Characters editor.',
+    });
+  }
+
+  // 4. Run TRUE 3-TURN SEQUENTIAL Gemini AI Blind-Detective & Story/Fun Critic on this Test Pack
   const geminiCritic = !simulateCanaryBug
     ? await runRealGeminiBlindCriticOnPack(
         mystery,
         hydratedChars,
         evaluatedClues,
         spec,
-        killerChar
+        mystery?.relationships || []
       )
     : null;
+
+  const aiVerified = Boolean(geminiCritic);
+
+  // Apply Gemini's REAL per-clue classifications (eliminates the fake 100% tautology!)
+  if (geminiCritic) {
+    for (const ec of evaluatedClues) {
+      const aiTagEntry = geminiCritic.clueTagsById[String(ec.clueId)];
+      if (aiTagEntry) {
+        ec.blindDetectiveTag = aiTagEntry.tag;
+        ec.blindDetectiveTagCorrect =
+          aiTagEntry.tag === 'key' ? !ec.isFake : ec.isFake;
+        if (aiTagEntry.note) {
+          ec.blindDetectiveNote = aiTagEntry.note;
+        }
+      } else {
+        ec.blindDetectiveTag = 'unverified';
+        ec.blindDetectiveTagCorrect = false;
+      }
+    }
+  }
 
   if (geminiCritic?.criticIssues?.length) {
     for (const ci of geminiCritic.criticIssues) {
@@ -2029,35 +2531,43 @@ export async function executeSingleQaRun(
     }
   }
 
-  const decoyA = innocentSuspects[0] || killerChar;
-  const decoyB = innocentSuspects[1] || decoyA;
+  const r1GuessId = geminiCritic?.r1GuessCharId || '';
+  const r1GuessName = geminiCritic?.r1GuessName || (simulateCanaryBug ? 'Simulated Canary' : 'Unverified (AI Error)');
+  const r1Correct = Boolean(aiVerified && killerChar && r1GuessId === killerChar.id);
 
-  const r1GuessId = geminiCritic?.r1GuessCharId || decoyA?.id || '';
-  const r1GuessName = geminiCritic?.r1GuessName || decoyA?.displayName || 'Unknown';
-  const r1Correct = Boolean(killerChar && r1GuessId === killerChar.id);
+  const r2GuessId = geminiCritic?.r2GuessCharId || '';
+  const r2GuessName = geminiCritic?.r2GuessName || (simulateCanaryBug ? 'Simulated Canary' : 'Unverified (AI Error)');
+  const r2Correct = Boolean(aiVerified && killerChar && r2GuessId === killerChar.id);
 
-  const r2GuessId = geminiCritic?.r2GuessCharId || decoyB?.id || '';
-  const r2GuessName = geminiCritic?.r2GuessName || decoyB?.displayName || 'Unknown';
-  const r2Correct = Boolean(killerChar && r2GuessId === killerChar.id);
+  const r3GuessId = geminiCritic?.r3GuessCharId || '';
+  const r3GuessName = geminiCritic?.r3GuessName || (simulateCanaryBug ? 'Simulated Canary' : 'Unverified (AI Error)');
+  const r3Correct = Boolean(aiVerified && killerChar && r3GuessId === killerChar.id);
 
-  const r3FailsToSolve =
-    simulateCanaryBug && !appliedFixIds.has('fix-canary-alibi-clarity');
-  const r3GuessId = r3FailsToSolve
-    ? decoyA?.id || ''
-    : geminiCritic?.r3GuessCharId || killerChar?.id || '';
-  const r3GuessName = r3FailsToSolve
-    ? decoyA?.displayName || 'Unknown'
-    : geminiCritic?.r3GuessName || killerChar?.displayName || 'Unknown';
-  const r3Correct = Boolean(killerChar && r3GuessId === killerChar.id);
-
-  if (r3FailsToSolve) {
+  // HONEST FAILURE HANDLING: Never silently fake a pass when AI fails OR when AI guesses the wrong killer!
+  if (!aiVerified && !simulateCanaryBug) {
     issues.push({
       severity: 'critical',
-      code: 'R3_ALIBI_AMBIGUITY',
-      targetTitle: 'Round 3 Alibi & Murder Window Resolution',
-      targetId: evaluatedClues.find((ec) => ec.round === 3 && ec.isFake)?.clueId,
-      message: `Blind-Detective Solver failed to clear ${decoyA?.displayName || 'the primary decoy'} in Round 3 because the 8:18–8:21 PM alibi window contained an unresolved token / ambiguous lock status.`,
-      suggestedFix: `Explicitly confirm the 2nd-floor study door was locked from the inside during the 8:19:12 PM living-room power surge and remove the stray placeholder token.`,
+      code: 'AI_CRITIC_UNAVAILABLE',
+      targetTitle: 'Sequential Blind-Detective Playtest',
+      message:
+        'Gemini AI Blind-Detective failed to complete (missing GOOGLE_GENERATIVE_AI_API_KEY, timeout, or invalid JSON). Pack cannot be certified until a real AI playtest completes.',
+      suggestedFix: 'Check Gemini API key / quota and re-run this Test Pack.',
+    });
+  } else if (aiVerified && !r3Correct) {
+    issues.push({
+      severity: 'critical',
+      code: 'R3_SOLVE_FAILED',
+      targetTitle: 'Round 3 Final Deduction',
+      message: `Blind-Detective accused "${r3GuessName}" (${geminiCritic?.r3ConfidencePct ?? 0}% confidence) instead of the true killer "${killerChar?.displayName || 'Unknown'}". Reasoning: ${geminiCritic?.r3Reasoning || 'No clear elimination chain.'}`,
+      suggestedFix: `Strengthen Round 3 alibi clues clearing ${r3GuessName} and ensure physical/timeline evidence unambiguously isolates ${killerChar?.displayName || 'the killer'}.`,
+    });
+  } else if (simulateCanaryBug && !appliedFixIds.has('fix-canary-alibi-clarity')) {
+    issues.push({
+      severity: 'critical',
+      code: 'SIMULATED_CANARY_FAILURE',
+      targetTitle: 'Simulated Canary Failure Test',
+      message: `Simulated Canary Failure triggered on Test Pack #${spec.runNumber} to verify circuit-breaker pause behavior.`,
+      suggestedFix: `Run a real QA audit (without Canary Failure Simulation) to inspect actual mystery issues.`,
     });
   }
 
@@ -2066,14 +2576,17 @@ export async function executeSingleQaRun(
     String(mystery.id)
   )}&exportRun=${spec.runNumber}`;
 
-  // 6. Compute Genuine, Non-Hardcoded Health Scores
+  // 6. Compute Genuine, Non-Hardcoded Health Scores (Zero Fake Greens!)
   const totalClues = Math.max(1, evaluatedClues.length);
-  const leakCount = evaluatedClues.filter((c) => c.tokenLeaks.length > 0).length;
-  const pronounConflictCount = evaluatedClues.filter(
+  const clueLeakCount = evaluatedClues.filter((c) => c.tokenLeaks.length > 0).length;
+  const totalLeakCount = clueLeakCount + nonClueTokenLeaks;
+  const cluePronounConflictCount = evaluatedClues.filter(
     (c) => c.pronounIssues.length > 0
   ).length;
+  const totalPronounConflictCount = cluePronounConflictCount + nonClueGenderConflicts;
   const formatValidCount = evaluatedClues.filter((c) => c.formatParseValid).length;
-  const correctTagsCount = evaluatedClues.filter((c) => c.blindDetectiveTagCorrect).length;
+  const taggedClues = evaluatedClues.filter((c) => c.blindDetectiveTag !== 'unverified');
+  const correctTagsCount = taggedClues.filter((c) => c.blindDetectiveTagCorrect).length;
 
   const warningIssuesCount = issues.filter((i) => i.severity === 'warning').length;
   const criticalCount = issues.filter((i) => i.severity === 'critical').length;
@@ -2081,7 +2594,7 @@ export async function executeSingleQaRun(
   const hydrationScore = Math.max(
     0,
     Math.round(
-      ((totalClues - leakCount * 4 - pronounConflictCount * 1.5) / totalClues) * 100
+      ((totalClues - totalLeakCount * 4 - totalPronounConflictCount * 1.5) / totalClues) * 100
     )
   );
   const formatScore = Math.round((formatValidCount / totalClues) * 100);
@@ -2089,32 +2602,42 @@ export async function executeSingleQaRun(
   const visualEvaluated = evaluatedClues.filter(
     (c) => typeof c.visualCriticScore === 'number'
   );
+  const totalPhotoCluesCount = evaluatedClues.filter(
+    (c) => c.format === 'physical_prop' || c.format === 'cctv'
+  ).length;
   const missingPhotoCluesCount = evaluatedClues.filter(
     (c) => (c.format === 'physical_prop' || c.format === 'cctv') && !c.staticImageUrl
   ).length;
   const visualsExpectedForScoring = mode === 'full_visual' || Boolean(resolvedAssets);
+
+  // HONEST Visual Score: if photo clues exist but haven't been vision-audited yet, cap at 75 instead of pretending 100%!
   const visualPromptScore = Math.max(
     0,
-    (visualEvaluated.length > 0
+    visualEvaluated.length > 0
       ? Math.round(
-          visualEvaluated.reduce((acc, c) => acc + (c.visualCriticScore || 90), 0) /
+          visualEvaluated.reduce((acc, c) => acc + (c.visualCriticScore ?? 0), 0) /
             visualEvaluated.length
-        )
-      : leakCount > 0
-      ? 70
-      : 100 - warningIssuesCount * 3) -
-      (visualsExpectedForScoring ? missingPhotoCluesCount * 15 : 0)
+        ) - (visualsExpectedForScoring ? missingPhotoCluesCount * 15 : 0)
+      : totalPhotoCluesCount === 0
+      ? 100
+      : totalLeakCount > 0
+      ? 55
+      : visualsExpectedForScoring
+      ? Math.max(0, 75 - missingPhotoCluesCount * 15)
+      : 75
   );
 
-  const clueTagAccuracyPct = Math.round((correctTagsCount / totalClues) * 100);
+  const clueTagAccuracyPct =
+    aiVerified && taggedClues.length > 0
+      ? Math.round((correctTagsCount / taggedClues.length) * 100)
+      : 0;
 
-  // Solvability & Pacing Score: Ideal is NOT solving in R1, solving in R3 with high confidence
-  let solvabilityScore = r3Correct ? 100 : 55;
-  if (r1Correct) {
-    // If the blind detective already nailed the killer in Round 1, penalize for early giveaway
-    solvabilityScore -= 12;
+  // HONEST Solvability & Pacing Score: 0 if AI failed to run; 45 if AI missed killer in R3; 100 if solved in R3 (penalized if spoiled in R1)
+  let solvabilityScore = !aiVerified ? 0 : r3Correct ? 100 : 45;
+  if (aiVerified && r1Correct) {
+    solvabilityScore -= 15;
   }
-  solvabilityScore = Math.max(40, solvabilityScore - warningIssuesCount * 4);
+  solvabilityScore = Math.max(0, solvabilityScore - warningIssuesCount * 3);
 
   const rawHealth = Math.round(
     hydrationScore * 0.3 +
@@ -2123,10 +2646,10 @@ export async function executeSingleQaRun(
       solvabilityScore * 0.25
   );
   const healthScore = Math.max(
-    35,
-    rawHealth - criticalCount * 18 - warningIssuesCount * 3
+    0,
+    rawHealth - criticalCount * 20 - warningIssuesCount * 3
   );
-  const passed = healthScore >= 82 && criticalCount === 0;
+  const passed = aiVerified && r3Correct && healthScore >= 82 && criticalCount === 0;
 
   const activeNamesSummary = castAssignments
     .filter((ca) => !ca.isDroppedOptional && ca.guest)
@@ -2134,7 +2657,7 @@ export async function executeSingleQaRun(
     .join(', ');
 
   const totalRunCost =
-    (geminiCritic?.realCostUsd || 0.004) +
+    (geminiCritic?.realCostUsd || 0) +
     (resolvedAssets?.visualGenerationCostUsd || 0);
 
   const activeCast = castAssignments.filter((ca) => !ca.isDroppedOptional);
@@ -2166,29 +2689,38 @@ export async function executeSingleQaRun(
     visualsGenerated: hasPackVisuals,
     aiCriticSummary:
       geminiCritic?.aiCriticSummary ||
-      `Audited ${evaluatedClues.length} clues across Rounds 1–3 for ${spec.scenarioName}.`,
+      (simulateCanaryBug
+        ? 'Canary failure simulation triggered to verify circuit breaker.'
+        : 'UNVERIFIED: Gemini sequential playtest did not complete. Re-run required.'),
+    storyFunCritique: geminiCritic?.storyFunCritique || undefined,
     issues,
     castAssignments,
     evaluatedClues,
     blindDetective: {
       persona: spec.persona,
+      aiVerified,
+      sequentialPlaytest: true,
       r1GuessCharId: r1GuessId,
       r1GuessName,
       r1Correct,
-      r1Reasoning: geminiCritic?.r1Reasoning,
+      r1Reasoning:
+        geminiCritic?.r1Reasoning ||
+        (aiVerified ? '' : 'Unverified — Round 1 sequential AI turn did not run.'),
       r2GuessCharId: r2GuessId,
       r2GuessName,
       r2Correct,
-      r2Reasoning: geminiCritic?.r2Reasoning,
+      r2Reasoning:
+        geminiCritic?.r2Reasoning ||
+        (aiVerified ? '' : 'Unverified — Round 2 sequential AI turn did not run.'),
       r3GuessCharId: r3GuessId,
       r3GuessName,
       r3Correct,
-      r3ConfidencePct: geminiCritic?.r3ConfidencePct || (r3Correct ? 94 : 58),
+      r3ConfidencePct: aiVerified ? (geminiCritic?.r3ConfidencePct ?? 0) : 0,
       r3Reasoning:
         geminiCritic?.r3Reasoning ||
-        (r3Correct
-          ? `Cross-referenced the 8:19:12 PM living-room power surge and pantry alibi gap with the broken "Forever Sisters" hairpin snagged in the 25-ft Christmas light cord, clearing both decoy pairs via their Round 3 study fireplace and dining arch alibis.`
-          : `Remained suspicious of ${r3GuessName} due to unresolved Round 3 alibi timing overlap.`),
+        (simulateCanaryBug
+          ? 'Simulated canary failure blocked Round 3 deduction.'
+          : 'UNVERIFIED: Sequential Blind-Detective API call failed. No deduction was performed.'),
       clueTagAccuracyPct,
     },
   };
@@ -2335,16 +2867,10 @@ export function buildPerformanceReviewFromRuns(
       castFlexibility * 0.25
   );
 
+  const allRunsAiVerified = runs.every((r) => r.blindDetective.aiVerified !== false);
   const hasCriticalUnresolved = runs.some((r) =>
     r.issues.some((i) => i.severity === 'critical')
   );
-
-  const certificationStatus: QaPerformanceReview['certificationStatus'] =
-    overallReadinessScore >= 88 && !hasCriticalUnresolved
-      ? 'certified'
-      : overallReadinessScore >= 75 && !hasCriticalUnresolved
-      ? 'needs_tuning'
-      : 'blocked';
 
   const r1KillerSolveRatePct = Math.round(
     (runs.filter((r) => r.blindDetective.r1Correct).length / n) * 100
@@ -2359,19 +2885,32 @@ export function buildPerformanceReviewFromRuns(
     runs.reduce((acc, r) => acc + r.blindDetective.clueTagAccuracyPct, 0) / n
   );
 
+  const certificationStatus: QaPerformanceReview['certificationStatus'] =
+    allRunsAiVerified &&
+    overallReadinessScore >= 85 &&
+    r3KillerSolveRatePct >= 80 &&
+    !hasCriticalUnresolved
+      ? 'certified'
+      : allRunsAiVerified && overallReadinessScore >= 70 && !hasCriticalUnresolved
+      ? 'needs_tuning'
+      : 'blocked';
+
   const pacingVerdict: QaPerformanceReview['deductionCurve']['pacingVerdict'] =
-    r1KillerSolveRatePct > 50
+    !allRunsAiVerified
+      ? 'too_hard_r3'
+      : r1KillerSolveRatePct > 50
       ? 'too_easy_early'
       : r3KillerSolveRatePct < 75
       ? 'too_hard_r3'
       : 'balanced';
 
-  const pacingExplanation =
-    pacingVerdict === 'balanced'
-      ? `Ideal mystery deduction curve across ${n} test packs: ${r1KillerSolveRatePct}% guessed the killer in Round 1 (red herrings absorbed early suspicion), rising to ${r2KillerSolveRatePct}% in Round 2 as motives escalated, and reaching a ${r3KillerSolveRatePct}% final solve rate in Round 3.`
-      : pacingVerdict === 'too_easy_early'
-      ? `Warning: ${r1KillerSolveRatePct}% of test packs locked onto the true killer in Round 1. Soften the Round 1 physical evidence or strengthen the Round 1 red-herring bait.`
-      : `Warning: Only ${r3KillerSolveRatePct}% of test packs identified the true killer by Round 3. Clarify the Round 3 alibi clues so innocent decoy suspects are definitively cleared.`;
+  const pacingExplanation = !allRunsAiVerified
+    ? `UNVERIFIED: One or more test packs failed to run the sequential Gemini Blind-Detective playtest. Re-run QA before certifying.`
+    : pacingVerdict === 'balanced'
+    ? `Sequential 3-turn blind playtest across ${n} test packs: ${r1KillerSolveRatePct}% guessed the killer in Round 1 alone, shifting to ${r2KillerSolveRatePct}% in Round 2, and reaching a ${r3KillerSolveRatePct}% final solve rate in Round 3.`
+    : pacingVerdict === 'too_easy_early'
+    ? `Warning: ${r1KillerSolveRatePct}% of test packs already locked onto the true killer in Round 1 alone (before seeing Rounds 2 or 3). Soften early killer pointers or strengthen Round 1 red herrings.`
+    : `Warning: Only ${r3KillerSolveRatePct}% of test packs solved the true killer by Round 3. Clarify Round 3 alibi eliminations or forensic proof so players can isolate the killer cleanly.`;
 
   const rawCharacters: any[] = mystery?.characters || [];
   const firstRunClues = runs[0]?.evaluatedClues || [];
@@ -2430,25 +2969,67 @@ export function buildPerformanceReviewFromRuns(
     };
   });
 
+  const extractLocationToken = (text: string): string | null => {
+    const m = String(text || '').match(
+      /\b(study|fireplace|kitchen|pantry|living room|dining room|dining arch|lounge|patio|balcony|bedroom|master suite|bar|rooftop|pool|poolside|garden|garage|hallway|foyer|lobby|office|library|cellar|wine cellar|deck|cabin|yacht|bathroom|closet|terrace|veranda|ballroom)\b/i
+    );
+    return m ? m[1].toLowerCase() : null;
+  };
+
   const timelineEvents: QaTimelineAuditEvent[] = [];
+  // 1. Extract ALL timestamps/ranges from every clue (not just the first timestamp!)
   for (const ec of firstRunClues) {
     const parsedTimes = extractTimestampsFromClue(
       `${ec.title} ${ec.hydratedDescription} ${ec.internalNotes}`
     );
-    if (parsedTimes.length === 0) continue;
-    const primaryTime = parsedTimes[0];
-    timelineEvents.push({
-      timeLabel: primaryTime.label,
-      sortMinutes: primaryTime.sortMinutes,
-      round: ec.round,
-      clueId: ec.clueId,
-      clueTitle: ec.hydratedTitle,
-      isFake: ec.isFake,
-      involvedRoles: ec.involvedRoleTitles,
-      summary: ec.blindDetectiveNote,
-      hasConflict: false,
-    });
+    for (const pt of parsedTimes) {
+      timelineEvents.push({
+        timeLabel: pt.label,
+        sortMinutes: pt.sortMinutes,
+        endMinutes: pt.endMinutes,
+        source: 'clue',
+        round: ec.round,
+        clueId: ec.clueId,
+        clueTitle: ec.hydratedTitle,
+        isFake: ec.isFake,
+        involvedRoles: ec.involvedRoleTitles,
+        summary: ec.blindDetectiveNote,
+        hasConflict: false,
+      });
+    }
   }
+
+  // 2. Also extract timestamped events from character round scripts (`act_bullets`) so script alibis are audited too!
+  for (const rc of rawCharacters) {
+    const roleTitle = getCharacterRoleTitle(rc) || rc.name || 'Role';
+    const scripts = extractCharacterRoundScripts(rc);
+    const roundBuckets: Array<{ round: number; texts: string[] }> = [
+      { round: 1, texts: scripts.round1 },
+      { round: 2, texts: scripts.round2 },
+      { round: 3, texts: scripts.round3 },
+    ];
+    for (const bucket of roundBuckets) {
+      for (const txt of bucket.texts) {
+        const parsedTimes = extractTimestampsFromClue(txt);
+        for (const pt of parsedTimes) {
+          timelineEvents.push({
+            timeLabel: pt.label,
+            sortMinutes: pt.sortMinutes,
+            endMinutes: pt.endMinutes,
+            source: 'character_script',
+            round: bucket.round,
+            clueId: `script-${rc.id}-r${bucket.round}-${pt.label}`,
+            clueTitle: `${roleTitle} (R${bucket.round} Script)`,
+            isFake: false,
+            involvedRoles: [roleTitle],
+            summary: txt.slice(0, 180),
+            hasConflict: false,
+          });
+        }
+      }
+    }
+  }
+
   timelineEvents.sort((a, b) => a.sortMinutes - b.sortMinutes);
 
   let contradictionsCount = 0;
@@ -2456,21 +3037,30 @@ export function buildPerformanceReviewFromRuns(
     for (let j = i + 1; j < timelineEvents.length; j++) {
       const evA = timelineEvents[i];
       const evB = timelineEvents[j];
-      if (
-        evA.clueId !== evB.clueId &&
-        Math.abs(evA.sortMinutes - evB.sortMinutes) === 0
-      ) {
-        const sharedRoles = evA.involvedRoles.filter((r) =>
-          evB.involvedRoles.includes(r)
-        );
-        if (sharedRoles.length > 0 && evA.isFake !== evB.isFake) {
-          evA.hasConflict = true;
-          evB.hasConflict = true;
-          const msg = `${sharedRoles.join(', ')} appears in two simultaneous events at ${evA.timeLabel}`;
-          evA.conflictDetail = msg;
-          evB.conflictDetail = msg;
-          contradictionsCount++;
-        }
+      if (evA.clueId === evB.clueId) continue;
+
+      const endA = evA.endMinutes ?? evA.sortMinutes;
+      const endB = evB.endMinutes ?? evB.sortMinutes;
+      const windowsOverlap = evA.sortMinutes <= endB && evB.sortMinutes <= endA;
+      if (!windowsOverlap) continue;
+
+      const sharedRoles = evA.involvedRoles.filter((r) =>
+        evB.involvedRoles.includes(r)
+      );
+      if (sharedRoles.length === 0) continue;
+
+      const locA = extractLocationToken(`${evA.clueTitle} ${evA.summary}`);
+      const locB = extractLocationToken(`${evB.clueTitle} ${evB.summary}`);
+      const differentRooms = Boolean(locA && locB && locA !== locB);
+
+      // Flag a real contradiction when the same character is placed in TWO DIFFERENT rooms during overlapping time windows
+      if (differentRooms) {
+        evA.hasConflict = true;
+        evB.hasConflict = true;
+        const msg = `${sharedRoles.join(', ')} placed in two different locations (${locA} vs ${locB}) during overlapping window (${evA.timeLabel} / ${evB.timeLabel})`;
+        evA.conflictDetail = evA.conflictDetail || msg;
+        evB.conflictDetail = evB.conflictDetail || msg;
+        contradictionsCount++;
       }
     }
   }
@@ -2482,6 +3072,11 @@ export function buildPerformanceReviewFromRuns(
         genderAffectedTitles.add(`R${ec.round} • ${ec.title}`);
       }
     }
+    for (const iss of r.issues) {
+      if (iss.code === 'GENDER_SCRIPT_CONFLICT') {
+        genderAffectedTitles.add(iss.targetTitle);
+      }
+    }
   }
 
   const genderScriptAudit = {
@@ -2489,8 +3084,8 @@ export function buildPerformanceReviewFromRuns(
     affectedClueTitles: Array.from(genderAffectedTitles),
     summary:
       genderAffectedTitles.size === 0
-        ? '100% Gender-Adaptable: All clue scripts use dynamic character tokens that adapt cleanly to All-Female Bachelorette, All-Male, and Mixed casts.'
-        : `${genderAffectedTitles.size} clue(s) contain hardcoded gender speaker tags ("Male Voice:" / "Female Voice:" or fixed familial terms) that mismatch when an All-Female Bachelorette group plays.`,
+        ? '100% Gender-Adaptable: All clue cards, character bios, motives, relationships, and act scripts adapted cleanly across tested casts with zero hardcoded gender conflicts.'
+        : `${genderAffectedTitles.size} clue(s)/script(s) contain hardcoded gender speaker tags or fixed gendered pronouns/nouns that conflict on flexed casts.`,
   };
 
   const clueDiagnostics: QaPerformanceReview['clueDiagnostics'] = firstRunClues.map(
@@ -2973,10 +3568,10 @@ export function buildPerformanceReviewFromRuns(
       currentSpiceLevel === suggestedSpiceLevel,
   };
 
-  // ── 8. Build the 7-Box Pre-Launch Certification Checklist ──
+  // ── 8. Build the 7-Box Pre-Launch Certification Checklist (Zero Hardcoded Mystery Text, Zero Fake Greens!) ──
   const totalTokenLeaksAcrossRuns = runs.reduce(
     (acc, r) =>
-      acc + r.evaluatedClues.reduce((a, c) => a + c.tokenLeaks.length, 0),
+      acc + r.issues.filter((i) => i.code === 'TOKEN_LEAK').length,
     0
   );
   const totalIssuesAcrossRuns = runs.reduce((acc, r) => acc + r.issues.length, 0);
@@ -2987,6 +3582,16 @@ export function buildPerformanceReviewFromRuns(
     (min, ce) => Math.min(min, ce.totalMentions),
     99
   );
+  const maxClueMentions = characterExposure.reduce(
+    (max, ce) => Math.max(max, ce.totalMentions),
+    0
+  );
+  const totalPhotoCluesPerPack = firstRunClues.filter(
+    (c) => c.format === 'physical_prop' || c.format === 'cctv'
+  ).length;
+  const totalAudioCluesPerPack = firstRunClues.filter(
+    (c) => c.format === 'audio'
+  ).length;
   const visualCluesAuditedCount = runs.reduce(
     (acc, r) =>
       acc +
@@ -2994,45 +3599,78 @@ export function buildPerformanceReviewFromRuns(
         .length,
     0
   );
+  const failedVisualCluesCount = runs.reduce(
+    (acc, r) =>
+      acc +
+      r.evaluatedClues.filter((c) => c.visualCriticPassed === false).length,
+    0
+  );
+  const audioIssuesCount = runs.reduce(
+    (acc, r) =>
+      acc +
+      r.issues.filter(
+        (i) => i.code === 'MISSING_AUDIO_ASSET' || i.code === 'AUDIO_TRANSCRIPT_FORMAT'
+      ).length,
+    0
+  );
+
+  const timelineSpanLabel =
+    timelineEvents.length >= 2
+      ? `${timelineEvents[0].timeLabel} – ${timelineEvents[timelineEvents.length - 1].timeLabel}`
+      : timelineEvents.length === 1
+      ? timelineEvents[0].timeLabel
+      : 'No clock timestamps found';
+
+  const calibrationSynced =
+    catalogCalibration.currentComplexity === catalogCalibration.suggestedComplexity &&
+    catalogCalibration.currentSpiceLevel === catalogCalibration.suggestedSpiceLevel;
+
+  const visualsAndAudioPassed =
+    (totalPhotoCluesPerPack === 0 || (visualCluesAuditedCount > 0 && failedVisualCluesCount === 0)) &&
+    audioIssuesCount === 0 &&
+    visualAssetStability >= 85;
 
   const preLaunchChecklist: QaChecklistItem[] = [
     {
       id: 'box-1-hydration',
       boxNumber: 1,
-      title: 'Hydration & Dynamic Token Integrity',
+      title: 'Full-Pack Hydration & Token Integrity',
       passed: totalTokenLeaksAcrossRuns === 0 && technicalHydration >= 95,
       scorePct: technicalHydration,
       metricBadge: `${totalTokenLeaksAcrossRuns} Token Leaks`,
       summary:
         totalTokenLeaksAcrossRuns === 0
-          ? `Verified ${runs.length * totalCluesCount} hydrated clue cards & ${runs.length * rawCharacters.length} character bios across all ${runs.length} casts (including apostrophes/hyphens like O'Connor & Jean-Luc) with 0 unresolved {{...}} tokens.`
-          : `Detected ${totalTokenLeaksAcrossRuns} unresolved {{...}} token leak(s) that must be patched before launch.`,
+          ? `Verified ${runs.length * totalCluesCount} clues plus all character bios, outfits, motives, Round 1–3 scripts, relationships, subplots & plot beats across ${runs.length} casts with 0 unresolved {{...}} tokens.`
+          : `Detected ${totalTokenLeaksAcrossRuns} unresolved {{...}} token leak(s) across clues or character scripts that must be patched before publishing.`,
     },
     {
       id: 'box-2-gender-flex',
       boxNumber: 2,
       title: 'Bidirectional Gender-Flex & Pronoun Adaptation',
-      passed: genderAffectedTitles.size === 0 && castFlexibility >= 90,
-      scorePct: genderAffectedTitles.size === 0 ? 100 : 70,
+      passed: genderAffectedTitles.size === 0 && castFlexibility >= 85,
+      scorePct: genderAffectedTitles.size === 0 ? 100 : Math.max(40, 100 - genderAffectedTitles.size * 15),
       metricBadge:
         genderAffectedTitles.size === 0
-          ? '3M/3F + 6F Bachelorette Ready'
+          ? 'Mixed + All-Female + All-Male Clean'
           : `${genderAffectedTitles.size} Gender Conflict(s)`,
       summary:
         genderAffectedTitles.size === 0
-          ? 'All pronouns ({{Role_He/him/his}}), sibling/spouse nouns ({{Role_sibling}}, {{Role_spouse}}), and role titles (The Husband → The Host) flex cleanly from Mixed 3M/3F to All-Female 6F Bachelorette groups.'
+          ? 'All dynamic pronouns ({{Role_he/him/his}}), familial nouns ({{Role_sibling}}, {{Role_spouse}}), and audio speaker tags adapted cleanly across all tested casts.'
           : genderScriptAudit.summary,
     },
     {
       id: 'box-3-pacing-curve',
       boxNumber: 3,
-      title: '3-Round Pacing & Blind-Detective Solvability Curve',
+      title: 'Sequential 3-Round Blind-Detective Solvability',
       passed:
+        allRunsAiVerified &&
         r1KillerSolveRatePct <= 25 &&
         r3KillerSolveRatePct >= 80 &&
-        pacingAndSolvability >= 90,
+        pacingAndSolvability >= 85,
       scorePct: pacingAndSolvability,
-      metricBadge: `R1: ${r1KillerSolveRatePct}% → R2: ${r2KillerSolveRatePct}% → R3: ${r3KillerSolveRatePct}%`,
+      metricBadge: allRunsAiVerified
+        ? `R1: ${r1KillerSolveRatePct}% → R2: ${r2KillerSolveRatePct}% → R3: ${r3KillerSolveRatePct}%`
+        : 'AI Playtest Unverified',
       summary: pacingExplanation,
     },
     {
@@ -3040,60 +3678,54 @@ export function buildPerformanceReviewFromRuns(
       boxNumber: 4,
       title: 'Chronological Timeline & Alibi Window Integrity',
       passed: contradictionsCount === 0,
-      scorePct: contradictionsCount === 0 ? 100 : Math.max(40, 100 - contradictionsCount * 25),
-      metricBadge: `${timelineEvents.length} Timestamps • ${contradictionsCount} Conflicts`,
+      scorePct: contradictionsCount === 0 ? 100 : Math.max(30, 100 - contradictionsCount * 25),
+      metricBadge: `${timelineEvents.length} Events • ${contradictionsCount} Conflicts`,
       summary:
         contradictionsCount === 0
-          ? `Audited ${timelineEvents.length} timestamped events (7:00 PM – 8:30 PM) with 0 room collisions. Round 3 alibis (8:18–8:21 PM Study Fireplace & 8:16–8:22 PM Sofa Cam) cleanly clear all 4 innocent decoys during the 8:19:12 PM murder.`
-          : `Detected ${contradictionsCount} chronological room/timestamp collision(s) across the clue timeline.`,
+          ? `Audited ${timelineEvents.length} timestamped clue & character-script windows (${timelineSpanLabel}) with 0 overlapping room contradictions.`
+          : `Detected ${contradictionsCount} overlapping room/location contradiction(s) across clue and character-script timelines (${timelineSpanLabel}).`,
     },
     {
       id: 'box-5-screentime',
       boxNumber: 5,
       title: 'Guest Screen-Time & Table Spotlight Fairness',
       passed: underExposedChars.length === 0,
-      scorePct: underExposedChars.length === 0 ? 100 : 80,
+      scorePct: underExposedChars.length === 0 ? 100 : Math.max(50, 100 - underExposedChars.length * 15),
       metricBadge: `Min ${minClueMentions === 99 ? 0 : minClueMentions} Clues / Guest`,
       summary:
         underExposedChars.length === 0
-          ? `Every guest at the table appears in ${minClueMentions}–5 clues across Rounds 1–3 with 0 dead rounds (${characterExposure.map((ce) => `${ce.roleTitle.replace(/^The\s+/i, '')}: ${ce.totalMentions}`).join(' • ')}).`
-          : `${underExposedChars.map((u) => u.roleTitle).join(', ')} has low clue exposure in early rounds.`,
+          ? `Every playable character appears in ${minClueMentions === 99 ? 0 : minClueMentions}–${maxClueMentions} clues across Rounds 1–3 with 0 dead rounds (${characterExposure.map((ce) => `${ce.roleTitle.replace(/^The\s+/i, '')}: ${ce.totalMentions}`).join(' • ')}).`
+          : `${underExposedChars.map((u) => u.roleTitle).join(', ')} has low clue exposure in Round 1 or Round 2.`,
     },
     {
       id: 'box-6-visual-audio',
       boxNumber: 6,
-      title: 'Multimodal Visual & Audio Asset Fidelity',
-      passed: visualAssetStability >= 90,
+      title: 'Side-by-Side Vision & Audio Asset Verification',
+      passed: visualsAndAudioPassed,
       scorePct: visualAssetStability,
       metricBadge:
         visualCluesAuditedCount > 0
-          ? `${visualCluesAuditedCount} Photos Vision-Audited (${visualAssetStability}%)`
-          : `Visual Prompts (${visualAssetStability}%)`,
+          ? `${visualCluesAuditedCount} Photos Audited (${visualAssetStability}%) • ${totalAudioCluesPerPack} Audio`
+          : totalPhotoCluesPerPack > 0
+          ? `0/${totalPhotoCluesPerPack} Photos Audited`
+          : `${totalAudioCluesPerPack} Audio Clues`,
       summary:
         visualCluesAuditedCount > 0
-          ? `Gemini Multimodal Vision inspected ${visualCluesAuditedCount} generated clue photos across Real Friends & Synthetic Glasses/Beard casts (${visualAssetStability}% average fidelity) plus 2 voice-acted audio clues.`
-          : `Verified visual generation prompts and structured clue formats across all ${totalCluesCount} clues.`,
+          ? `Side-by-side Gemini Vision compared ${visualCluesAuditedCount} clue photos directly against Stage 1 character portraits (${visualAssetStability}% avg fidelity, ${failedVisualCluesCount} flagged) and audited ${totalAudioCluesPerPack} audio clue(s) (${audioIssuesCount} audio issue(s)).`
+          : totalPhotoCluesPerPack > 0
+          ? `${totalPhotoCluesPerPack} photo/CCTV clue(s) have NOT been generated & side-by-side vision-audited yet. Run Full Visual Audit to verify likeness and outfits before launch.`
+          : `Audited ${totalAudioCluesPerPack} audio clue(s) and ${totalCluesCount} text clues (${audioIssuesCount} audio issue(s)).`,
     },
     {
       id: 'box-7-store-calibration',
       boxNumber: 7,
       title: 'Store Complexity & Spice Level Calibration',
-      passed: true,
-      scorePct:
-        catalogCalibration.currentComplexity ===
-          catalogCalibration.suggestedComplexity &&
-        catalogCalibration.currentSpiceLevel ===
-          catalogCalibration.suggestedSpiceLevel
-          ? 100
-          : 92,
+      passed: calibrationSynced,
+      scorePct: calibrationSynced ? 100 : 75,
       metricBadge: `${catalogCalibration.suggestedComplexity.toUpperCase()} (${complexityScoreOutOf10}/10) • ${catalogCalibration.suggestedSpiceLevel.toUpperCase()} (${spiceScoreOutOf10}/10)`,
-      summary:
-        catalogCalibration.currentComplexity ===
-          catalogCalibration.suggestedComplexity &&
-        catalogCalibration.currentSpiceLevel ===
-          catalogCalibration.suggestedSpiceLevel
-          ? `Mystery DB metadata matches AI Critic calibration: Complexity = ${catalogCalibration.suggestedComplexity.toUpperCase()} (${complexityScoreOutOf10}/10) and Spice Level = ${catalogCalibration.suggestedSpiceLevel.toUpperCase()} (${spiceScoreOutOf10}/10).`
-          : `AI Critic recommends calibrating store tags from [${currentComplexity.toUpperCase()} / ${currentSpiceLevel.toUpperCase()}] → [${suggestedComplexity.toUpperCase()} (${complexityScoreOutOf10}/10) / ${suggestedSpiceLevel.toUpperCase()} (${spiceScoreOutOf10}/10)].`,
+      summary: calibrationSynced
+        ? `Mystery DB metadata matches AI calibration: Complexity = ${catalogCalibration.suggestedComplexity.toUpperCase()} (${complexityScoreOutOf10}/10) and Spice Level = ${catalogCalibration.suggestedSpiceLevel.toUpperCase()} (${spiceScoreOutOf10}/10).`
+        : `Unsynced store tags: currently [${currentComplexity.toUpperCase()} / ${currentSpiceLevel.toUpperCase()}], calibrated to [${suggestedComplexity.toUpperCase()} (${complexityScoreOutOf10}/10) / ${suggestedSpiceLevel.toUpperCase()} (${spiceScoreOutOf10}/10)]. Click Apply Calibration to sync.`,
     },
   ];
 
@@ -3103,7 +3735,7 @@ export function buildPerformanceReviewFromRuns(
   for (const r of runs) {
     for (const iss of r.issues) {
       const exists = actionableRecommendations.some(
-        (ar) => ar.title === iss.targetTitle && ar.detail === iss.message
+        (ar) => ar.title === `Pack #${r.runNumber} • ${iss.targetTitle}` && ar.detail === iss.message
       );
       if (!exists) {
         actionableRecommendations.push({
@@ -3112,45 +3744,40 @@ export function buildPerformanceReviewFromRuns(
           category:
             iss.code.includes('GENDER')
               ? 'gender_flex'
-              : iss.code.includes('VISUAL')
+              : iss.code.includes('VISUAL') || iss.code.includes('AUDIO')
               ? 'visual_assets'
-              : iss.code.includes('TIMELINE')
+              : iss.code.includes('TIMELINE') || iss.code.includes('SOLVE') || iss.code.includes('PLOT') || iss.code.includes('TOKEN')
               ? 'story_logic'
               : 'pacing_balance',
           title: `Pack #${r.runNumber} • ${iss.targetTitle}`,
           detail: iss.message,
           suggestedAction:
             iss.suggestedFix ||
-            'Review clue text or regenerate visual asset in the Pack Screener.',
+            'Review clue or character script text and re-run Pre-Launch QA.',
         });
       }
     }
   }
 
-  if (
-    catalogCalibration.currentComplexity !==
-      catalogCalibration.suggestedComplexity ||
-    catalogCalibration.currentSpiceLevel !==
-      catalogCalibration.suggestedSpiceLevel
-  ) {
+  if (!calibrationSynced) {
     actionableRecommendations.push({
       id: 'rec-calibrate-complexity-spice',
       priority: 'recommended',
       category: 'store_calibration',
       title: `Sync Store Complexity (${suggestedComplexity.toUpperCase()}) & Spice Level (${suggestedSpiceLevel.toUpperCase()})`,
-      detail: `Currently saved as Complexity="${currentComplexity.toUpperCase()}" & Spice="${currentSpiceLevel.toUpperCase()}". Based on ${redHerringSubplotsCount} double-duty red-herring subplots, double infidelity, and spiked holiday eggnog, the AI Critic calibrated this pack at Complexity: ${suggestedComplexity.toUpperCase()} (${complexityScoreOutOf10}/10) and Spice: ${suggestedSpiceLevel.toUpperCase()} (${spiceScoreOutOf10}/10).`,
+      detail: `Currently saved as Complexity="${currentComplexity.toUpperCase()}" & Spice="${currentSpiceLevel.toUpperCase()}". Based on ${totalCluesCount} clues, ${assistantCount} assistant(s), ${redHerringSubplotsCount} red-herring subplot(s), and ${distinctTimestampsCount} clock timestamps, this pack calibrated at Complexity: ${suggestedComplexity.toUpperCase()} (${complexityScoreOutOf10}/10) and Spice: ${suggestedSpiceLevel.toUpperCase()} (${spiceScoreOutOf10}/10).`,
       suggestedAction:
-        'Click "✨ Apply Suggested Complexity & Spice to Mystery DB" in the calibration banner below.',
+        'Click "Apply Suggested Complexity & Spice to Mystery DB" in the calibration banner below.',
     });
   }
 
-  if (totalIssuesAcrossRuns === 0) {
+  if (totalIssuesAcrossRuns === 0 && allRunsAiVerified && calibrationSynced && visualsAndAudioPassed) {
     actionableRecommendations.push({
       id: 'rec-all-clear-story',
       priority: 'verified',
       category: 'story_logic',
-      title: 'Zero Story, Token, Timeline, or Visual Defects Across All 4 Test Packs',
-      detail: `All 4 test packs (Real Friends 3M/3F, Diverse Glasses/Beards & Punctuation, Lookalike Suspects, and All-Female 6F Bachelorette) passed with 0 flagged issues and a 100% Round 3 killer solve rate.`,
+      title: `Zero Story, Token, Timeline, Gender, or Visual Defects Across All ${runs.length} Test Packs`,
+      detail: `All ${runs.length} sequential blind-detective test packs passed with 0 flagged issues, verified visual/audio assets, and a ${r3KillerSolveRatePct}% Round 3 killer solve rate.`,
       suggestedAction: 'Certified ready for live customers — no clue text changes required.',
     });
   }
@@ -3164,11 +3791,15 @@ export function buildPerformanceReviewFromRuns(
             r.scenarioName.split('•')[1]?.trim() || r.scenarioName
           }): ${r.aiCriticSummary}`
       ),
+    ...runs
+      .filter((r) => r.storyFunCritique)
+      .slice(0, 1)
+      .map((r) => `Story & Table Fun Critique: ${r.storyFunCritique}`),
     `Store Calibration Verdict: Suggested Complexity = ${catalogCalibration.suggestedComplexity.toUpperCase()} (${complexityScoreOutOf10}/10) • Suggested Spice Level = ${catalogCalibration.suggestedSpiceLevel.toUpperCase()} (${spiceScoreOutOf10}/10).`,
-    `Guest Screen-Time Fairness: Every playable character appears in at least 3 clues across Rounds 1–3 (${characterExposure
+    `Guest Screen-Time Fairness: Playable characters appear in ${minClueMentions === 99 ? 0 : minClueMentions}–${maxClueMentions} clues across Rounds 1–3 (${characterExposure
       .map((ce) => `${ce.roleTitle.replace(/^The\s+/i, '')}: ${ce.totalMentions}`)
       .join(' • ')}).`,
-    `Chronological Timeline Integrity: Audited ${timelineEvents.length} timestamped events from 7:25 PM to 8:30 PM with ${contradictionsCount} room/alibi contradictions.`,
+    `Chronological Timeline Integrity: Audited ${timelineEvents.length} timestamped clue & script events (${timelineSpanLabel}) with ${contradictionsCount} room/alibi contradictions.`,
     genderScriptAudit.summary,
   ];
 

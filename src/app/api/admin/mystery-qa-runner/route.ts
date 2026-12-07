@@ -298,58 +298,62 @@ export async function POST(req: NextRequest) {
         runs.some((r) => !r.passed && r.issues.some((i) => i.severity === 'critical'));
 
       const fixSuggestions: QaFixSuggestion[] = [];
+      const seenFixKeys = new Set<string>();
+      const nonVictimRoles = (mystery.characters || [])
+        .filter((c: any) => !c.is_victim)
+        .map((c: any) => String(c.name || '').split('|').pop()?.trim())
+        .filter(Boolean);
 
-      if (anyCanaryFailed) {
-        const r3FakeClue = (mystery.clues || []).find(
-          (c: any) =>
-            c.round_number === 3 &&
-            (c.evidence_status === 'fake' || c.implication_type === 'red_herring')
-        );
-        fixSuggestions.push({
-          id: 'fix-canary-alibi-clarity',
-          severity: 'critical',
-          targetType: 'clue',
-          targetId: r3FakeClue?.id || 'r3-alibi-clue',
-          targetTitle:
-            r3FakeClue?.title ||
-            'Round 3 Alibi Clue: 2F Upstairs Study Fireplace (8:18 PM - 8:21 PM)',
-          fieldToPatch: 'description',
-          issueSummary:
-            'Circuit Breaker Triggered on Test Pack #1: Unresolved placeholder token {{The Neighbour}} and ambiguous 8:19 PM study lock timing prevented the Blind-Detective Solver from clearing the primary decoy pair.',
-          currentText:
-            r3FakeClue?.description ||
-            '2F Upstairs Study Fireplace • (8:18 PM - 8:21 PM) [Unresolved Token: {{The Neighbour}}]',
-          suggestedText:
-            'Locked from inside (8:18 PM - 8:21 PM): Confirms {{The Wife}} and {{The Co-Worker}} were upstairs burning the stolen safe audit papers during the 8:19:12 PM living-room murder downstairs.',
-          previousText: r3FakeClue?.description || '',
-          applied: false,
-          persistedToDb: false,
-        });
-      }
+      // Build dynamic, real fix suggestions strictly from actual detected clue issues (zero hardcoded mystery text!)
+      for (const run of runs) {
+        for (const iss of run.issues) {
+          if (!iss.targetId) continue;
+          const clue = (mystery.clues || []).find((c: any) => String(c.id) === String(iss.targetId));
+          if (!clue) continue;
+          const key = `${clue.id}:${iss.code}`;
+          if (seenFixKeys.has(key)) continue;
 
-      const hardcodedGenderClue = (mystery.clues || []).find((c: any) =>
-        /\b(Male|Female) Voice:/i.test(String(c.description || ''))
-      );
-      if (hardcodedGenderClue) {
-        const origDesc = String(hardcodedGenderClue.description || '');
-        const upgradedDesc = origDesc
-          .replace(/\bMale Voice:/gi, '{{The Co-Worker}}:')
-          .replace(/\bFemale Voice:/gi, '{{The Wife}}:');
-        fixSuggestions.push({
-          id: 'fix-gender-neutral-speaker-tags',
-          severity: 'warning',
-          targetType: 'clue',
-          targetId: hardcodedGenderClue.id,
-          targetTitle: `R${hardcodedGenderClue.round_number || 1} • ${hardcodedGenderClue.title}`,
-          fieldToPatch: 'description',
-          issueSummary:
-            'Gender-Flexibility Improvement Spotted on All-Female / All-Male Stress Test: Audio transcript hardcodes "Male Voice:" and "Female Voice:" instead of dynamic character tokens.',
-          currentText: origDesc,
-          suggestedText: upgradedDesc,
-          previousText: origDesc,
-          applied: false,
-          persistedToDb: false,
-        });
+          const origDesc = String(clue.description || '');
+          let suggestedText: string | null = null;
+
+          // Auto-fix 1: Replace hardcoded Male Voice: / Female Voice: speaker tags using this mystery's actual roles
+          if (
+            iss.code === 'GENDER_SCRIPT_CONFLICT' &&
+            /\b(Male Voice|Female Voice|Man's Voice|Woman's Voice)\s*:/i.test(origDesc) &&
+            nonVictimRoles.length >= 2
+          ) {
+            const roleA = nonVictimRoles[0];
+            const roleB = nonVictimRoles[1];
+            suggestedText = origDesc
+              .replace(/\b(Male Voice|Man's Voice)\s*:/gi, `{{${roleA}}}:`)
+              .replace(/\b(Female Voice|Woman's Voice)\s*:/gi, `{{${roleB}}}:`);
+          }
+
+          // Auto-fix 2: Clean simulated canary unresolved token if simulateCanaryFailure was tested
+          if (simulateCanaryFailure && iss.code === 'TOKEN_LEAK') {
+            suggestedText = origDesc
+              .replace(/\s*\[Unresolved Token:[^\]]+\]/gi, '')
+              .trim();
+          }
+
+          if (suggestedText && suggestedText !== origDesc) {
+            seenFixKeys.add(key);
+            fixSuggestions.push({
+              id: `fix-${iss.code.toLowerCase()}-${String(clue.id).slice(0, 8)}`,
+              severity: iss.severity,
+              targetType: 'clue',
+              targetId: String(clue.id),
+              targetTitle: `R${clue.round_number || 1} • ${clue.title || 'Clue'}`,
+              fieldToPatch: 'description',
+              issueSummary: iss.message,
+              currentText: origDesc,
+              suggestedText,
+              previousText: origDesc,
+              applied: false,
+              persistedToDb: false,
+            });
+          }
+        }
       }
 
       const perRunScaleCost = mode === 'full_visual' ? 0.55 : 0.015;
@@ -376,7 +380,7 @@ export async function POST(req: NextRequest) {
           evaluatedAtRun: 1,
           triggered: anyCanaryFailed,
           reason: anyCanaryFailed
-            ? `Paused automatically after Canary Test Pack #1 (Health: ${canaryAvgHealth}%) to protect your AI credits. Fix the flagged Round 3 alibi & token leak below before running remaining Test Packs.`
+            ? `Paused automatically after Test Pack #1 (Health: ${canaryAvgHealth}%) because critical defects were detected. Resolve the flagged issues below before running remaining Test Packs.`
             : null,
           canaryAvgHealth,
           savedRunsCount,

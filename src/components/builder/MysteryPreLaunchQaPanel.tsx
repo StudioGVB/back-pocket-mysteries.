@@ -2081,9 +2081,20 @@ export function MysteryPreLaunchQaPanel({
 
                     <div className="xl:col-span-5 rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-3 min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-black uppercase text-amber-400">
-                        <span>AI Blind-Detective ({selectedRun.blindDetective.persona})</span>
-                        <span className="text-emerald-400">
-                          Confidence: {selectedRun.blindDetective.r3ConfidencePct}%
+                        <span>
+                          AI Blind-Detective ({selectedRun.blindDetective.persona})
+                          {selectedRun.blindDetective.sequentialPlaytest ? ' · 3-Turn Blind' : ''}
+                        </span>
+                        <span
+                          className={
+                            selectedRun.blindDetective.aiVerified === false
+                              ? 'text-rose-400'
+                              : 'text-emerald-400'
+                          }
+                        >
+                          {selectedRun.blindDetective.aiVerified === false
+                            ? 'UNVERIFIED'
+                            : `Confidence: ${selectedRun.blindDetective.r3ConfidencePct}%`}
                         </span>
                       </div>
                       <div className="grid grid-cols-3 gap-2 text-[11px]">
@@ -2091,28 +2102,56 @@ export function MysteryPreLaunchQaPanel({
                           <span className="text-[9px] text-slate-400 block uppercase">R1 Pick</span>
                           <strong className="text-white truncate block mt-0.5">
                             {selectedRun.blindDetective.r1GuessName.split(' (')[0]}{' '}
-                            {selectedRun.blindDetective.r1Correct ? '⚠️' : '🎭'}
+                            {selectedRun.blindDetective.aiVerified === false
+                              ? '⚠️'
+                              : selectedRun.blindDetective.r1Correct
+                              ? '⚠️'
+                              : '🎭'}
                           </strong>
                         </div>
                         <div className="rounded-lg bg-slate-900 p-2.5 border border-slate-800 min-w-0">
                           <span className="text-[9px] text-slate-400 block uppercase">R2 Pick</span>
                           <strong className="text-white truncate block mt-0.5">
                             {selectedRun.blindDetective.r2GuessName.split(' (')[0]}{' '}
-                            {selectedRun.blindDetective.r2Correct ? '🔎' : '🎭'}
+                            {selectedRun.blindDetective.aiVerified === false
+                              ? '⚠️'
+                              : selectedRun.blindDetective.r2Correct
+                              ? '🔎'
+                              : '🎭'}
                           </strong>
                         </div>
                         <div className="rounded-lg bg-slate-900 p-2.5 border border-slate-800 min-w-0">
                           <span className="text-[9px] text-slate-400 block uppercase">R3 Final</span>
-                          <strong className="text-emerald-300 truncate block mt-0.5">
+                          <strong
+                            className={`truncate block mt-0.5 ${
+                              selectedRun.blindDetective.r3Correct
+                                ? 'text-emerald-300'
+                                : 'text-rose-400'
+                            }`}
+                          >
                             {selectedRun.blindDetective.r3GuessName.split(' (')[0]}{' '}
                             {selectedRun.blindDetective.r3Correct ? '🔪✅' : '❌'}
                           </strong>
                         </div>
                       </div>
                       <p className="text-xs text-slate-300 leading-relaxed break-words">
-                        <strong className="text-emerald-400">R3 Deduction:</strong>{' '}
+                        <strong
+                          className={
+                            selectedRun.blindDetective.r3Correct
+                              ? 'text-emerald-400'
+                              : 'text-rose-400'
+                          }
+                        >
+                          R3 Deduction:
+                        </strong>{' '}
                         {selectedRun.blindDetective.r3Reasoning}
                       </p>
+                      {selectedRun.storyFunCritique && (
+                        <p className="text-xs text-slate-300 leading-relaxed break-words pt-2 border-t border-slate-800">
+                          <strong className="text-brand-pink">Story &amp; Fun Critique:</strong>{' '}
+                          {selectedRun.storyFunCritique}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -2249,12 +2288,18 @@ export function MysteryPreLaunchQaPanel({
                               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
                                 <span className="text-slate-600">
                                   <strong>AI Blind-Solver Tag:</strong>{' '}
-                                  {ec.blindDetectiveTag === 'key'
+                                  {ec.blindDetectiveTag === 'unverified'
+                                    ? '⚠️ Unverified'
+                                    : ec.blindDetectiveTag === 'key'
                                     ? '🔑 Key Evidence'
                                     : ec.blindDetectiveTag === 'alibi'
                                     ? '🛡️ Alibi'
                                     : '🐟 Decoy'}{' '}
-                                  {ec.blindDetectiveTagCorrect ? '✅' : '❌'}
+                                  {ec.blindDetectiveTag === 'unverified'
+                                    ? ''
+                                    : ec.blindDetectiveTagCorrect
+                                    ? '✅'
+                                    : '❌'}
                                 </span>
                                 {ec.pronounIssues.length > 0 ? (
                                   <span className="text-amber-700 font-bold">
