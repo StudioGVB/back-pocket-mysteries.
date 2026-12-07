@@ -657,6 +657,11 @@ export function isLocalPublicAssetAvailable(urlOrPath?: string | null): boolean 
     return true;
   }
   if (urlOrPath.startsWith('/')) {
+    // Permanent bundled synthetic guest library in `public/qa-test-guests/` is served by Vercel CDN
+    // (not always present on the Lambda disk via fs.existsSync in serverless builds).
+    if (/^\/qa-test-guests\//i.test(urlOrPath)) {
+      return true;
+    }
     // Legacy deleted qa-pack* / qa-*.jpg local paths never exist in production
     if (/^\/generated-(avatars|clues)\/qa-/i.test(urlOrPath)) {
       try {
@@ -844,6 +849,13 @@ export function sanitizeStaleQaSuiteAssets(
 
     let anyPhotoClueMissing = false;
     for (const ec of run.evaluatedClues || []) {
+      if (ec.blindDetectiveNote && /\[QA_VERIFIED:/i.test(ec.blindDetectiveNote)) {
+        ec.blindDetectiveNote = ec.blindDetectiveNote
+          .replace(/\s*\[QA_VERIFIED:[\s\S]*$/i, '')
+          .trim() || 'Evaluated during blind-solver pass.';
+        mutated = true;
+      }
+
       const isPhotoClue = ec.format === 'physical_prop' || ec.format === 'cctv';
       if (!isPhotoClue) continue;
       const dbClue = clueById.get(String(ec.clueId));
@@ -892,7 +904,9 @@ export function sanitizeStaleQaSuiteAssets(
 }
 
 /**
- * Reads a local public path (e.g. `/generated-avatars/...`) or remote URL into a base64 JPEG/PNG string.
+ * Reads a local public path (e.g. `/qa-test-guests/...`) or remote URL into a base64 JPEG/PNG string.
+ * On Vercel Serverless where `public/` is served from the CDN rather than Lambda disk, automatically
+ * falls back to fetching the static asset over HTTPS so Stage 1 always receives the real guest selfie.
  * Skips SVG URLs (like Dicebear) because Gemini inlineData expects raster image/jpeg or image/png.
  */
 async function readImageToBase64(urlOrPath?: string | null): Promise<string | null> {
@@ -910,6 +924,31 @@ async function readImageToBase64(urlOrPath?: string | null): Promise<string | nu
       const absPath = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', cleanRel);
       if (fs.existsSync(absPath)) {
         return fs.readFileSync(absPath).toString('base64');
+      }
+      // Vercel Serverless CDN fallback for static files under `public/` (e.g. `/qa-test-guests/...`)
+      const candidateOrigins = [
+        process.env.NEXT_PUBLIC_SITE_URL,
+        process.env.VERCEL_PROJECT_PRODUCTION_URL
+          ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+          : null,
+        process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+        'https://backpocketmysteries.com',
+      ].filter((u): u is string => Boolean(u));
+
+      for (const origin of candidateOrigins) {
+        try {
+          const remoteUrl = `${origin.replace(/\/+$/, '')}${urlOrPath}`;
+          const res = await fetch(remoteUrl);
+          if (!res.ok) continue;
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (ct.includes('svg') || ct.includes('html')) continue;
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.byteLength >= 1000) {
+            return buf.toString('base64');
+          }
+        } catch {
+          // try next origin
+        }
       }
     }
     if (urlOrPath.startsWith('http://') || urlOrPath.startsWith('https://')) {
@@ -1931,6 +1970,7 @@ export async function executeSingleQaRun(
       blindDetectiveTag === 'key' ? !isFake : isFake;
 
     const cleanNote = stripFormatTagFromNotes(rawNotes)
+      .replace(/\s*\[QA_VERIFIED:[\s\S]*$/i, '')
       .replace(/\[CODE:[^\]]+\]/gi, '')
       .replace(/\[AUDIO_URL:[^\]]+\]/gi, '')
       .replace(/\[VOICE_REGION:[^\]]+\]/gi, '')

@@ -38,7 +38,7 @@ export function MysteryPreLaunchQaPanel({
   const [selectedSetIds, setSelectedSetIds] = useState<string[]>(DEFAULT_QA_SET_IDS);
   const [patchingFixId, setPatchingFixId] = useState<string | null>(null);
   const [applyingCalibration, setApplyingCalibration] = useState<boolean>(false);
-  const [mode, setMode] = useState<'smart' | 'full_visual'>('smart');
+  const [mode, setMode] = useState<'smart' | 'full_visual'>('full_visual');
 
   // Top-level Insights Tab ('checklist' | 'pacing' | 'screentime' | 'timeline' | 'clues')
   const [activeInsightTab, setActiveInsightTab] = useState<
@@ -77,7 +77,6 @@ export function MysteryPreLaunchQaPanel({
         const json = await res.json();
         if (active && json?.suite) {
           setSuite(json.suite);
-          if (json.suite.mode) setMode(json.suite.mode);
           if (Array.isArray(json.suite.selectedSetIds) && json.suite.selectedSetIds.length > 0) {
             setSelectedSetIds(json.suite.selectedSetIds);
           }
@@ -463,18 +462,6 @@ export function MysteryPreLaunchQaPanel({
             <button
               type="button"
               disabled={isRunningBatch}
-              onClick={() => setMode('smart')}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
-                mode === 'smart'
-                  ? 'bg-emerald-500 text-slate-950 shadow-xs'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              🧠 AI Story + Base Selfies
-            </button>
-            <button
-              type="button"
-              disabled={isRunningBatch}
               onClick={() => setMode('full_visual')}
               className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
                 mode === 'full_visual'
@@ -482,7 +469,19 @@ export function MysteryPreLaunchQaPanel({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              🎨 Full Visual + Vision Critic
+              🎨 Full Visual (Portraits + Clue Photos)
+            </button>
+            <button
+              type="button"
+              disabled={isRunningBatch}
+              onClick={() => setMode('smart')}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap ${
+                mode === 'smart'
+                  ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              ⚡ Quick Text Only (No Photos)
             </button>
           </div>
 
@@ -504,10 +503,16 @@ export function MysteryPreLaunchQaPanel({
               className="px-5 py-2 rounded-xl bg-brand-pink hover:bg-pink-500 text-white text-[11px] font-black uppercase tracking-widest shadow-lg shadow-brand-pink/20 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               {isRunningBatch
-                ? `Running AI Critic (${suite?.completedRunsCount || 0}/${suite?.totalPlannedRuns || selectedSetIds.length})…`
+                ? mode === 'full_visual'
+                  ? `🎨 Generating Pack ${(suite?.completedRunsCount || 0) + 1}/${suite?.totalPlannedRuns || selectedSetIds.length} (Portraits + Clues)…`
+                  : `Running AI Critic (${suite?.completedRunsCount || 0}/${suite?.totalPlannedRuns || selectedSetIds.length})…`
+                : mode === 'full_visual'
+                ? suite?.status === 'completed'
+                  ? `🎨 Re-Run ${selectedSetIds.length}-Pack Full Visual`
+                  : `🎨 Run ${selectedSetIds.length}-Pack Full Visual`
                 : suite?.status === 'completed'
-                ? `🔄 Re-Run ${selectedSetIds.length}-Pack AI Critic`
-                : `🚀 Run ${selectedSetIds.length}-Pack AI Critic`}
+                ? `⚡ Re-Run ${selectedSetIds.length}-Pack Text Check`
+                : `⚡ Run ${selectedSetIds.length}-Pack Text Check`}
             </button>
           </div>
         </div>
@@ -1960,12 +1965,38 @@ export function MysteryPreLaunchQaPanel({
                     </div>
                   )}
 
+                  {/* Visual Generation Callout when viewing Base Selfies only */}
+                  {!selectedRun.visualsGenerated && (
+                    <div className="rounded-2xl bg-amber-500/10 border border-amber-400/40 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="text-xs text-amber-100 space-y-0.5 min-w-0">
+                        <div className="font-black uppercase tracking-wider text-amber-300 text-[10px]">
+                          📷 Showing Base Selfies Only — Stage 1 Costume Portraits &amp; Stage 2 Clue Photos Not Generated Yet
+                        </div>
+                        <p className="text-[11px] text-amber-100/90">
+                          Click the button to generate all 6 in-costume character portraits + cast-depicting CCTV/prop clue photos for Test Pack #{selectedRun.runNumber} (~45s).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isRunningBatch || generatingVisualsForPack !== null}
+                        onClick={() => handleGeneratePackVisuals(selectedRun.runNumber, true)}
+                        className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-sm"
+                      >
+                        {generatingVisualsForPack === selectedRun.runNumber
+                          ? '🎨 Generating Portraits & Clue Photos…'
+                          : `🎨 Generate Photos for Pack #${selectedRun.runNumber}`}
+                      </button>
+                    </div>
+                  )}
+
                   {/* 1. Assigned Cast Strip (Input Base Selfie + Generated In-Costume Portrait) + AI Blind-Detective Verdict */}
                   <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
                     <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 min-w-0">
                       {selectedRun.castAssignments.map((ca) => {
                         const hasGeneratedCostume = Boolean(
-                          ca.portraitUrl && ca.portraitUrl.includes('/qa-packs/')
+                          ca.portraitUrl &&
+                            (ca.portraitUrl.includes('/qa-packs/') ||
+                              ca.portraitUrl.startsWith('data:image/'))
                         );
                         const primaryPhoto = ca.portraitUrl || ca.guest?.avatar_url;
                         const baseSelfie = ca.guest?.avatar_url;
@@ -2112,14 +2143,20 @@ export function MysteryPreLaunchQaPanel({
                     </div>
 
                     {inspectorViewMode === 'visual_cards' ? (
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-h-[680px] overflow-y-auto pr-1">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 items-start gap-4 max-h-[680px] overflow-y-auto pr-1">
                         {selectedRun.evaluatedClues
                           .filter(
                             (ec) =>
                               inspectorRoundFilter === 'all' ||
                               ec.round === inspectorRoundFilter
                           )
-                          .map((ec) => (
+                          .map((ec) => {
+                            const cleanedLogicNote = (ec.blindDetectiveNote || '')
+                              .replace(/\s*\[QA_VERIFIED:[\s\S]*$/i, '')
+                              .trim();
+                            const isPhotoFormat =
+                              ec.format === 'physical_prop' || ec.format === 'cctv';
+                            return (
                             <div
                               key={ec.clueId}
                               className="rounded-2xl bg-white text-slate-900 border border-slate-200 p-4 space-y-3 shadow-md min-w-0 overflow-hidden"
@@ -2150,6 +2187,26 @@ export function MysteryPreLaunchQaPanel({
                                 </span>
                               </div>
 
+                              {isPhotoFormat && !ec.staticImageUrl && (
+                                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-900">
+                                  <span className="font-bold">
+                                    📷 Cast-specific clue photo not generated yet for this synthetic set.
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={isRunningBatch || generatingVisualsForPack !== null}
+                                    onClick={() =>
+                                      handleGeneratePackVisuals(selectedRun.runNumber, true)
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black uppercase cursor-pointer disabled:opacity-50"
+                                  >
+                                    {generatingVisualsForPack === selectedRun.runNumber
+                                      ? 'Generating…'
+                                      : '🎨 Generate Photos'}
+                                  </button>
+                                </div>
+                              )}
+
                               <ClueRenderer
                                 clue={{
                                   id: ec.clueId,
@@ -2169,8 +2226,7 @@ export function MysteryPreLaunchQaPanel({
                                 showImage={true}
                               />
 
-                              {(ec.format === 'physical_prop' || ec.format === 'cctv') &&
-                              ec.visualCriticNote ? (
+                              {isPhotoFormat && ec.visualCriticNote ? (
                                 <div
                                   className={`rounded-xl px-3 py-2 text-[11px] border break-words ${
                                     ec.visualCriticPassed === false
@@ -2183,10 +2239,10 @@ export function MysteryPreLaunchQaPanel({
                                   </strong>{' '}
                                   {ec.visualCriticNote}
                                 </div>
-                              ) : ec.blindDetectiveNote ? (
+                              ) : cleanedLogicNote ? (
                                 <div className="rounded-xl px-3 py-2 text-[11px] border bg-indigo-50/70 border-indigo-200 text-indigo-950 break-words">
                                   <strong>🧠 AI Forensic Logic Critic:</strong>{' '}
-                                  {ec.blindDetectiveNote}
+                                  {cleanedLogicNote}
                                 </div>
                               ) : null}
 
@@ -2215,7 +2271,8 @@ export function MysteryPreLaunchQaPanel({
                                 )}
                               </div>
                             </div>
-                          ))}
+                            );
+                          })}
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 max-h-[520px] overflow-y-auto pr-1">
