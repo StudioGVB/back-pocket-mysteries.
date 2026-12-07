@@ -2319,7 +2319,7 @@ export async function executeSingleQaRun(
     // Check 4: Visual Critic Failure (if side-by-side AI vision flagged a discrepancy)
     if (visualCrit && !visualCrit.passed) {
       issues.push({
-        severity: visualCrit.score === 0 ? 'critical' : 'warning',
+        severity: visualCrit.score < 70 ? 'critical' : 'warning',
         code: 'VISUAL_CRITIC_FLAG',
         targetTitle: `R${rNum} • ${hydratedTitle} (Photo)`,
         targetId: clue.id,
@@ -2645,11 +2645,19 @@ export async function executeSingleQaRun(
       visualPromptScore * 0.25 +
       solvabilityScore * 0.25
   );
+  const failedVisualCluesInRun = evaluatedClues.filter(
+    (c) => c.visualCriticPassed === false
+  ).length;
   const healthScore = Math.max(
     0,
     rawHealth - criticalCount * 20 - warningIssuesCount * 3
   );
-  const passed = aiVerified && r3Correct && healthScore >= 82 && criticalCount === 0;
+  const passed =
+    aiVerified &&
+    r3Correct &&
+    healthScore >= 90 &&
+    criticalCount === 0 &&
+    failedVisualCluesInRun === 0;
 
   const activeNamesSummary = castAssignments
     .filter((ca) => !ca.isDroppedOptional && ca.guest)
@@ -2885,13 +2893,15 @@ export function buildPerformanceReviewFromRuns(
     runs.reduce((acc, r) => acc + r.blindDetective.clueTagAccuracyPct, 0) / n
   );
 
+  const allRunsPassed = runs.every((r) => r.passed);
   const certificationStatus: QaPerformanceReview['certificationStatus'] =
     allRunsAiVerified &&
-    overallReadinessScore >= 85 &&
-    r3KillerSolveRatePct >= 80 &&
+    allRunsPassed &&
+    overallReadinessScore >= 90 &&
+    r3KillerSolveRatePct >= 90 &&
     !hasCriticalUnresolved
       ? 'certified'
-      : allRunsAiVerified && overallReadinessScore >= 70 && !hasCriticalUnresolved
+      : allRunsAiVerified && overallReadinessScore >= 75 && !hasCriticalUnresolved
       ? 'needs_tuning'
       : 'blocked';
 
@@ -3628,7 +3638,7 @@ export function buildPerformanceReviewFromRuns(
   const visualsAndAudioPassed =
     (totalPhotoCluesPerPack === 0 || (visualCluesAuditedCount > 0 && failedVisualCluesCount === 0)) &&
     audioIssuesCount === 0 &&
-    visualAssetStability >= 85;
+    visualAssetStability >= 90;
 
   const preLaunchChecklist: QaChecklistItem[] = [
     {
@@ -3647,7 +3657,7 @@ export function buildPerformanceReviewFromRuns(
       id: 'box-2-gender-flex',
       boxNumber: 2,
       title: 'Bidirectional Gender-Flex & Pronoun Adaptation',
-      passed: genderAffectedTitles.size === 0 && castFlexibility >= 85,
+      passed: genderAffectedTitles.size === 0 && castFlexibility >= 90,
       scorePct: genderAffectedTitles.size === 0 ? 100 : Math.max(40, 100 - genderAffectedTitles.size * 15),
       metricBadge:
         genderAffectedTitles.size === 0
@@ -3665,8 +3675,8 @@ export function buildPerformanceReviewFromRuns(
       passed:
         allRunsAiVerified &&
         r1KillerSolveRatePct <= 25 &&
-        r3KillerSolveRatePct >= 80 &&
-        pacingAndSolvability >= 85,
+        r3KillerSolveRatePct >= 90 &&
+        pacingAndSolvability >= 90,
       scorePct: pacingAndSolvability,
       metricBadge: allRunsAiVerified
         ? `R1: ${r1KillerSolveRatePct}% → R2: ${r2KillerSolveRatePct}% → R3: ${r3KillerSolveRatePct}%`
