@@ -52,29 +52,29 @@ export function AdminInviteForm() {
   };
 
   return (
-    <div className="bg-brand-dark rounded-[32px] p-8 text-white relative overflow-hidden group border-4 border-white shadow-xl">
-      <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="max-w-md text-center lg:text-left">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-pink/20 border border-brand-pink/40 text-brand-pink text-[10px] font-black uppercase tracking-widest mb-2">
-            <span>✉️ Email Invitation &amp; Instant Role Provisioning</span>
+    <div className="bg-brand-dark rounded-3xl p-6 sm:p-7 text-white relative overflow-hidden border border-slate-800 shadow-lg">
+      <div className="relative z-10 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+        <div className="max-w-lg space-y-1.5">
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-brand-pink/15 border border-brand-pink/30 text-brand-pink text-[10px] font-black uppercase tracking-widest">
+            <span>Email Invitation &amp; Role Provisioning</span>
           </div>
-          <h3 className="text-2xl font-black uppercase tracking-tight mb-1.5">
+          <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tight">
             Invite a Super Admin by Email
           </h3>
-          <p className="text-gray-400 text-xs font-bold leading-relaxed">
-            Enter their email address below. They&apos;ll receive an email invite and automatically
-            get full Super Admin &amp; Studio Builder access as soon as they sign in.
+          <p className="text-slate-400 text-xs font-medium leading-relaxed">
+            Enter their email below. They&apos;ll receive an invite and automatically get full
+            Super Admin &amp; Studio Builder access when they sign in.
           </p>
         </div>
 
-        <form onSubmit={handleInvite} className="flex flex-col gap-2.5 w-full lg:w-auto">
-          <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+        <form onSubmit={handleInvite} className="flex flex-col gap-2 w-full xl:w-auto xl:min-w-[520px]">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Name (optional)"
-              className="sm:w-44 px-5 py-3.5 rounded-full bg-white/10 border border-white/20 text-xs font-bold focus:outline-none focus:border-brand-pink transition-all text-white placeholder:text-gray-500"
+              className="sm:col-span-4 px-4 py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-semibold focus:outline-none focus:border-brand-pink focus:ring-2 focus:ring-brand-pink/30 transition-all text-white placeholder:text-slate-400"
               disabled={isLoading}
             />
             <input
@@ -83,20 +83,20 @@ export function AdminInviteForm() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="partner@example.com"
-              className="flex-grow sm:w-72 px-6 py-3.5 rounded-full bg-white/10 border border-white/20 text-xs font-bold focus:outline-none focus:border-brand-pink transition-all text-white placeholder:text-gray-500"
+              className="sm:col-span-5 px-4 py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-semibold focus:outline-none focus:border-brand-pink focus:ring-2 focus:ring-brand-pink/30 transition-all text-white placeholder:text-slate-400"
               disabled={isLoading}
             />
             <button
               type="submit"
               disabled={isLoading || !email.trim()}
-              className="px-7 py-3.5 bg-brand-pink text-white rounded-full font-black uppercase tracking-widest text-[10px] hover:bg-white hover:text-brand-pink transition-all shadow-xl whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+              className="sm:col-span-3 px-4 py-3 bg-brand-pink text-white rounded-xl font-black uppercase tracking-wider text-[11px] hover:bg-pink-500 transition-all shadow-md whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {isLoading ? 'Sending Invite...' : 'Send Super Admin Invite'}
+              {isLoading ? 'Sending…' : 'Send Invite'}
             </button>
           </div>
           {message && (
             <p
-              className={`text-[11px] font-black tracking-wide mt-1 ${
+              className={`text-xs font-bold mt-0.5 ${
                 message.type === 'success' ? 'text-emerald-400' : 'text-rose-400'
               }`}
             >
@@ -105,7 +105,7 @@ export function AdminInviteForm() {
           )}
         </form>
       </div>
-      <div className="absolute inset-0 bg-[radial-gradient(rgba(255,45,85,0.15)_1px,transparent_1px)] [background-size:24px_24px] opacity-20" />
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(rgba(255,45,85,0.12)_1px,transparent_1px)] [background-size:24px_24px] opacity-25" />
     </div>
   );
 }

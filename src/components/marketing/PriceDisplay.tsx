@@ -12,6 +12,7 @@ import {
 } from '@/utils/localization'
 import { useActiveDiscounts } from '@/utils/use-active-discounts'
 import { findBestAutoDiscountForTarget } from '@/utils/discounts'
+import { useLivePricing } from '@/utils/use-live-pricing'
 
 export function PriceDisplay({
   tier,
@@ -33,6 +34,7 @@ export function PriceDisplay({
   const [activeCurrency, setActiveCurrency] = useState(DEFAULT_CURRENCY)
   const [mounted, setMounted] = useState(false)
   const activeDiscounts = useActiveDiscounts()
+  const { regional } = useLivePricing()
 
   useEffect(() => {
     setMounted(true)
@@ -51,7 +53,7 @@ export function PriceDisplay({
   const effectiveCurrency = mounted ? activeCurrency : DEFAULT_CURRENCY
   const intlLocale = locale === 'en' ? 'en-US' : 'fr-FR'
 
-  const baseAmount = getRegionalPrice(tier, effectiveCurrency)
+  const baseAmount = getRegionalPrice(tier, effectiveCurrency, regional)
 
   const autoMatch = mounted
     ? findBestAutoDiscountForTarget(activeDiscounts, baseAmount, {
@@ -85,8 +87,8 @@ export function PriceDisplay({
 
   // Render default currency during SSR to match hydration
   const priceToRender = mounted
-    ? getFormattedPrice(tier, locale, activeCurrency)
-    : getFormattedPrice(tier, locale, DEFAULT_CURRENCY)
+    ? getFormattedPrice(tier, locale, activeCurrency, regional)
+    : getFormattedPrice(tier, locale, DEFAULT_CURRENCY, regional)
 
   return <span className={className}>{priceToRender}</span>
 }

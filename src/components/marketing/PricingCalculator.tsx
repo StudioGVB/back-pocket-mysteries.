@@ -12,6 +12,7 @@ import {
 } from '@/utils/localization'
 import { useActiveDiscounts } from '@/utils/use-active-discounts'
 import { findBestAutoDiscountForTarget } from '@/utils/discounts'
+import { useLivePricing } from '@/utils/use-live-pricing'
 
 type Tier = {
   id: 'basic' | 'premium' | 'grand' | 'subscribe'
@@ -35,6 +36,7 @@ export default function PricingCalculator({
   const [activeCurrency, setActiveCurrency] = useState(DEFAULT_CURRENCY)
   const [mounted, setMounted] = useState(false)
   const activeDiscounts = useActiveDiscounts()
+  const { regional } = useLivePricing()
 
   useEffect(() => {
     setMounted(true)
@@ -52,8 +54,8 @@ export default function PricingCalculator({
 
   const effectiveCurrency = mounted ? activeCurrency : DEFAULT_CURRENCY
 
-  // Flat package pricing calculations based strictly on player count + automatic discounts
-  const basePrice = getRegionalPrice(selectedTierId, effectiveCurrency)
+  // Dynamic package pricing calculations based on Admin Settings + automatic discounts
+  const basePrice = getRegionalPrice(selectedTierId, effectiveCurrency, regional)
 
   const baseDiscountMatch = mounted
     ? findBestAutoDiscountForTarget(activeDiscounts, basePrice, { tier: selectedTierId })
@@ -166,7 +168,7 @@ export default function PricingCalculator({
                 { id: 'premium' as const, name: 'Premium', players: 'Up to 10 Characters (1–10 Players)', tier: premiumTier },
                 { id: 'grand' as const, name: 'Grand', players: 'Up to 16 Characters (1–16 Players)', tier: grandTier },
               ].map((opt) => {
-                const optBase = getRegionalPrice(opt.id, effectiveCurrency)
+                const optBase = getRegionalPrice(opt.id, effectiveCurrency, regional)
                 const optDisc = mounted
                   ? findBestAutoDiscountForTarget(activeDiscounts, optBase, { tier: opt.id })
                   : null

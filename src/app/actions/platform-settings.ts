@@ -298,8 +298,8 @@ export async function getIntegrationHealthAction(): Promise<IntegrationHealthRep
       name: 'Supabase Database & Storage',
       category: 'Core Infrastructure',
       status: dbStatus,
-      mode: `Project: ${hostShort}`,
-      detail: dbDetail,
+      mode: dbStatus === 'connected' ? 'CONNECTED' : 'CHECK',
+      detail: `${dbDetail} · Project ${hostShort}`,
       envKeyHint: 'NEXT_PUBLIC_SUPABASE_URL',
     });
   }

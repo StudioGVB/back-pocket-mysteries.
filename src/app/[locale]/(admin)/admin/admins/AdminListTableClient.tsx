@@ -82,25 +82,26 @@ export function AdminListTableClient({ admins }: { admins: any[] }) {
         </div>
       )}
 
-      <div className="bg-white rounded-[32px] border border-gray-100 shadow-sm overflow-hidden">
-        <table className="w-full text-left">
-          <thead className="bg-gray-50/50 border-b border-gray-100">
+      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+        <table className="w-full text-left min-w-[640px]">
+          <thead className="bg-slate-50/80 border-b border-slate-100">
             <tr>
-              <th className="px-8 py-6 text-[10px] font-black uppercase tracking-widest text-gray-400">
+              <th className="px-6 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400">
                 Super Admin / Email
               </th>
-              <th className="px-8 py-6 text-[10px] font-black uppercase tracking-widest text-gray-400">
+              <th className="px-6 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400">
                 Role
               </th>
-              <th className="px-8 py-6 text-[10px] font-black uppercase tracking-widest text-gray-400">
+              <th className="px-6 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400">
                 Status &amp; Permissions
               </th>
-              <th className="px-8 py-6 text-[10px] font-black uppercase tracking-widest text-gray-400 text-right">
+              <th className="px-6 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400 text-right">
                 Actions
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-50">
+          <tbody className="divide-y divide-slate-100">
             {admins.length > 0 ? (
               admins.map((admin: any) => {
                 const isPending = Boolean(admin.isPendingInvite);
@@ -209,6 +210,7 @@ export function AdminListTableClient({ admins }: { admins: any[] }) {
             )}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

@@ -28,6 +28,7 @@ import {
   convertCurrencyCreditToGbp,
 } from '@/utils/localization'
 import { Locale } from '@/lib/i18n-config'
+import { useLivePricing } from '@/utils/use-live-pricing'
 
 const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || ''
 const isTestPublishableKey = !publishableKey || publishableKey.startsWith('pk_test_')
@@ -637,9 +638,14 @@ export default function CheckoutClient({
     arrivalTime.toLowerCase().includes('asap') ||
     arrivalTime.toLowerCase().includes('tonight')
 
+  const { regional: liveRegionalPrices } = useLivePricing()
   const activeTier: PriceTierKey = initialTier
-  const subtotalCost = getRegionalPrice(initialTier, activeCurrency)
-  const availableCreditInCurrency = convertGbpCreditToCurrency(availableCreditGbp, activeCurrency)
+  const subtotalCost = getRegionalPrice(initialTier, activeCurrency, liveRegionalPrices)
+  const availableCreditInCurrency = convertGbpCreditToCurrency(
+    availableCreditGbp,
+    activeCurrency,
+    liveRegionalPrices
+  )
   const afterPromoCost = Math.max(0, Number((subtotalCost - discountAmount).toFixed(2)))
   const creditAppliedAmount =
     useAccountCredits && availableCreditInCurrency > 0
@@ -647,7 +653,10 @@ export default function CheckoutClient({
       : 0
   const creditAppliedGbp =
     creditAppliedAmount > 0
-      ? Math.min(availableCreditGbp, convertCurrencyCreditToGbp(creditAppliedAmount, activeCurrency))
+      ? Math.min(
+          availableCreditGbp,
+          convertCurrencyCreditToGbp(creditAppliedAmount, activeCurrency, liveRegionalPrices)
+        )
       : 0
   const totalCost = Math.max(0, Number((afterPromoCost - creditAppliedAmount).toFixed(2)))
   const formattedSubtotal = formatCurrency(subtotalCost, activeCurrency, locale)

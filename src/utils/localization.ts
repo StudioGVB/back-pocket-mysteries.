@@ -222,8 +222,67 @@ export function formatCurrency(amount: number, currency: string, locale: string 
   }).format(rounded)
 }
 
-export function getRegionalPrice(tier: PriceTierKey, currency: string) {
-  const prices = REGIONAL_PRICES[currency] || REGIONAL_PRICES[DEFAULT_CURRENCY]
+export interface TierPricesGbp {
+  basic: number
+  premium: number
+  grand: number
+  subscribe: number
+}
+
+export type RegionalPriceMatrix = Record<string, Record<PriceTierKey, number>>
+
+export const CURRENCY_FROM_GBP_MULTIPLIERS: Record<string, number> = {
+  GBP: 1,
+  USD: 1.28,
+  AUD: 1.95,
+  EUR: 1.18,
+  CAD: 1.72,
+  NZD: 2.15,
+}
+
+/**
+ * Derives a complete multi-currency price matrix directly from the Admin Settings GBP pack prices.
+ * When a tier matches the factory GBP baseline (15 / 20 / 25 / 30), preserves the exact hand-tuned
+ * regional pricing; whenever an admin changes any tier price, automatically scales all currencies cleanly.
+ */
+export function buildRegionalPricesFromGbp(
+  gbp?: Partial<TierPricesGbp> | null
+): RegionalPriceMatrix {
+  const cleanGbp: TierPricesGbp = {
+    basic: Number(gbp?.basic) > 0 ? Number(gbp!.basic) : REGIONAL_PRICES.GBP.basic,
+    premium: Number(gbp?.premium) > 0 ? Number(gbp!.premium) : REGIONAL_PRICES.GBP.premium,
+    grand: Number(gbp?.grand) > 0 ? Number(gbp!.grand) : REGIONAL_PRICES.GBP.grand,
+    subscribe: Number(gbp?.subscribe) > 0 ? Number(gbp!.subscribe) : REGIONAL_PRICES.GBP.subscribe,
+  }
+
+  const tiers: PriceTierKey[] = ['basic', 'premium', 'grand', 'subscribe']
+  const matrix: RegionalPriceMatrix = {}
+
+  for (const [currency, mult] of Object.entries(CURRENCY_FROM_GBP_MULTIPLIERS)) {
+    const row = {} as Record<PriceTierKey, number>
+    for (const tier of tiers) {
+      if (currency === 'GBP') {
+        row[tier] = cleanGbp[tier]
+      } else if (cleanGbp[tier] === REGIONAL_PRICES.GBP[tier] && REGIONAL_PRICES[currency]?.[tier]) {
+        row[tier] = REGIONAL_PRICES[currency][tier]
+      } else {
+        row[tier] = Math.max(1, Math.round(cleanGbp[tier] * mult))
+      }
+    }
+    matrix[currency] = row
+  }
+
+  return matrix
+}
+
+export function getRegionalPrice(
+  tier: PriceTierKey,
+  currency: string,
+  priceMatrix?: RegionalPriceMatrix | null
+) {
+  const source = priceMatrix || REGIONAL_PRICES
+  const code = (currency || DEFAULT_CURRENCY).toUpperCase().trim()
+  const prices = source[code] || source[DEFAULT_CURRENCY] || REGIONAL_PRICES[DEFAULT_CURRENCY]
   return prices[tier] ?? REGIONAL_PRICES[DEFAULT_CURRENCY][tier]
 }
 
@@ -233,23 +292,33 @@ export const REFERRAL_CREDIT_GBP = 5
  * Converts a canonical GBP (£) account credit balance into the active checkout currency.
  * When currency is GBP, 1:1 (£5 -> £5). For other currencies, scales proportionally by basic tier price.
  */
-export function convertGbpCreditToCurrency(amountGbp: number, targetCurrency: string): number {
+export function convertGbpCreditToCurrency(
+  amountGbp: number,
+  targetCurrency: string,
+  priceMatrix?: RegionalPriceMatrix | null
+): number {
   const cleanGbp = Math.max(0, Number(amountGbp) || 0)
   if (cleanGbp === 0) return 0
   const code = (targetCurrency || 'GBP').toUpperCase().trim()
   if (code === 'GBP') return Number(cleanGbp.toFixed(2))
-  const gbpBase = REGIONAL_PRICES.GBP.basic || 15
-  const targetBase = (REGIONAL_PRICES[code] || REGIONAL_PRICES.GBP).basic || gbpBase
+  const source = priceMatrix || REGIONAL_PRICES
+  const gbpBase = source.GBP?.basic || 15
+  const targetBase = (source[code] || source.GBP)?.basic || gbpBase
   return Number(((cleanGbp * targetBase) / gbpBase).toFixed(2))
 }
 
-export function convertCurrencyCreditToGbp(amountInCurrency: number, sourceCurrency: string): number {
+export function convertCurrencyCreditToGbp(
+  amountInCurrency: number,
+  sourceCurrency: string,
+  priceMatrix?: RegionalPriceMatrix | null
+): number {
   const cleanAmt = Math.max(0, Number(amountInCurrency) || 0)
   if (cleanAmt === 0) return 0
   const code = (sourceCurrency || 'GBP').toUpperCase().trim()
   if (code === 'GBP') return Number(cleanAmt.toFixed(2))
-  const gbpBase = REGIONAL_PRICES.GBP.basic || 15
-  const sourceBase = (REGIONAL_PRICES[code] || REGIONAL_PRICES.GBP).basic || gbpBase
+  const source = priceMatrix || REGIONAL_PRICES
+  const gbpBase = source.GBP?.basic || 15
+  const sourceBase = (source[code] || source.GBP)?.basic || gbpBase
   return Number(((cleanAmt * gbpBase) / sourceBase).toFixed(2))
 }
 
@@ -262,9 +331,14 @@ export function formatDateTime(
   return new Intl.DateTimeFormat(locale, options).format(d)
 }
 
-export function getFormattedPrice(tier: PriceTierKey, locale: Locale, currency?: string) {
+export function getFormattedPrice(
+  tier: PriceTierKey,
+  locale: Locale,
+  currency?: string,
+  priceMatrix?: RegionalPriceMatrix | null
+) {
   const activeCurrency = currency || getCurrencyForLocale(locale)
-  const amount = getRegionalPrice(tier, activeCurrency)
+  const amount = getRegionalPrice(tier, activeCurrency, priceMatrix)
   return formatCurrency(amount, activeCurrency, locale === 'en' ? 'en-US' : 'fr-FR')
 }
 

@@ -142,14 +142,19 @@ export async function createGiftCheckoutAction(input: CreateGiftCheckoutInput): 
     let productDescription = '';
 
     if (input.giftType === 'pack_pass') {
+      const { getLivePricingServer } = await import('@/lib/live-pricing');
+      const livePricing = await getLivePricingServer();
       const tier: GiftPackTier =
         input.packTier && ['basic', 'premium', 'grand'].includes(input.packTier)
           ? input.packTier
           : 'premium';
       packTier = tier;
       const packMeta = GIFT_PACK_OPTIONS.find((p) => p.tier === tier)!;
-      chargeAmountMajor = REGIONAL_PRICES[currency]?.[tier as PriceTierKey] ?? REGIONAL_PRICES.GBP[tier];
-      creditAmountGbp = packMeta.gbpBaseValue;
+      chargeAmountMajor =
+        livePricing.regional[currency]?.[tier as PriceTierKey] ??
+        livePricing.gbp[tier] ??
+        REGIONAL_PRICES.GBP[tier];
+      creditAmountGbp = livePricing.gbp[tier] ?? packMeta.gbpBaseValue;
       productTitle = `Gift Pass: ${packMeta.name} (${packMeta.players})`;
       productDescription = `Redeemable by ${input.recipientName.trim()} for ANY mystery theme · Never expires`;
     } else {
