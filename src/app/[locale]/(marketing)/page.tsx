@@ -150,61 +150,206 @@ export default async function HomePage(props: {
       />
       <main className="flex-grow">
       <LightsOut />
-      {/* Hero Section: Single-Screen Interactive Mini-Mystery Quiz Flow */}
-      <section className="relative pt-3 pb-6 lg:pt-4 lg:pb-8 overflow-hidden bg-white">
-        <div className="container mx-auto px-4 sm:px-6 max-w-7xl">
-          {/* Compact Hero Top Bar so the entire Hero + Interactive Quiz fits inside 1 screen */}
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 mb-3.5">
-            <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 mb-1.5 text-[9px] font-black tracking-[0.2em] uppercase text-brand-pink bg-brand-pink/5 rounded-full border border-brand-pink/15">
-                <span className="w-1.5 h-1.5 bg-brand-pink rounded-full animate-pulse"></span>
-                {dict.home.hero.badge} · Try Our Interactive Mini-Mystery Below
+      {/* Hero Section: Clean, Editorial Above-the-Fold Showcase */}
+      <section className="relative pt-10 pb-14 lg:pt-16 lg:pb-20 overflow-hidden bg-white">
+        {/* Subtle ambient pink glow behind visual */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 right-[-8%] w-[520px] h-[520px] rounded-full bg-brand-pink/[0.06] blur-3xl"
+        />
+
+        <div className="container mx-auto px-5 sm:px-6 max-w-7xl relative">
+          <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* LEFT 6 COLS: Clear Editorial Headline, Copy, 2 CTAs & Minimal Trust Bar */}
+            <div className="lg:col-span-6 space-y-6">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 text-[10px] font-black tracking-[0.2em] uppercase text-brand-pink bg-brand-pink/[0.07] rounded-full border border-brand-pink/20">
+                <span className="w-1.5 h-1.5 bg-brand-pink rounded-full animate-pulse" />
+                <span>{dict.home.hero.badge}</span>
               </div>
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tighter text-brand-dark leading-none uppercase">
+
+              <h1 className="text-4xl sm:text-6xl lg:text-[4.15rem] font-black tracking-tighter text-brand-dark leading-[0.93] uppercase">
                 {dict.home.hero.title.split(',')[0]},{' '}
-                <span className="text-brand-pink italic">{dict.home.hero.title.split(',')[1]}</span>{' '}
-                {dict.home.hero.title.split(',')[2]}
+                <span className="block text-brand-pink italic">
+                  {dict.home.hero.title.split(',')[1]?.trim()}
+                </span>
+                <span className="block">
+                  {dict.home.hero.title.split(',')[2]?.trim()}
+                </span>
               </h1>
-              <p className="text-xs sm:text-sm text-gray-500 font-semibold mt-1 max-w-3xl">
-                Create a friend below to test our AI suspect portraits, see them appear inside 3 live clues (Text, Photo &amp; Dramatic Voice in their accent), vote the killer &amp; save them to your cast.
+
+              <p className="text-base sm:text-lg text-slate-600 font-medium leading-relaxed max-w-xl">
+                Turn your real friends&apos; names, looks, accents, and inside jokes into an unforgettable dinner-party whodunnit—with AI suspect portraits, leaked texts, CCTV &amp; voice-acted clues ready in ~20 minutes.
               </p>
+
+              {/* 2 Crisp Primary & Secondary CTAs */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Link
+                  href={`/${locale}/themes`}
+                  className="px-7 sm:px-8 py-4 bg-brand-pink hover:bg-brand-dark text-white rounded-full font-black uppercase tracking-widest text-xs transition-all duration-300 shadow-xl shadow-brand-pink/25 hover:shadow-brand-dark/20 hover:-translate-y-0.5"
+                >
+                  {dict.home.hero.ctaPick} →
+                </Link>
+                <a
+                  href="#try-guest-creator"
+                  className="px-6 sm:px-7 py-4 bg-white hover:bg-brand-dark hover:text-white text-brand-dark border-2 border-brand-dark/15 hover:border-brand-dark rounded-full font-black uppercase tracking-widest text-xs transition-all duration-300"
+                >
+                  ✨ Try 60-Sec Live Demo ↓
+                </a>
+              </div>
+
+              {/* Clean 3-Item Trust Bar */}
+              <div className="grid grid-cols-3 gap-4 pt-6 border-t border-slate-100 max-w-lg">
+                <div>
+                  <p className="text-base sm:text-lg font-black text-brand-dark leading-none">
+                    From <PriceDisplay tier="basic" locale={locale as Locale} />
+                  </p>
+                  <p className="text-[11px] font-semibold text-slate-500 mt-1">
+                    Flat rate · 4–16+ players
+                  </p>
+                </div>
+                <div>
+                  <p className="text-base sm:text-lg font-black text-brand-dark leading-none">
+                    Spoiler-Free
+                  </p>
+                  <p className="text-[11px] font-semibold text-slate-500 mt-1">
+                    Host plays as a suspect
+                  </p>
+                </div>
+                <div>
+                  <p className="text-base sm:text-lg font-black text-brand-dark leading-none">
+                    Zero Printing
+                  </p>
+                  <p className="text-[11px] font-semibold text-slate-500 mt-1">
+                    Live clues on phones
+                  </p>
+                </div>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <Link
-                href={`/${locale}/themes`}
-                className="px-4 py-2 bg-brand-dark text-white rounded-full font-black uppercase tracking-widest text-[10px] hover:bg-brand-pink transition-all shadow-md"
-              >
-                {dict.home.hero.ctaPick}
-              </Link>
+            {/* RIGHT 6 COLS: Tactile Editorial Crime-Dinner Visual Stack */}
+            <div className="lg:col-span-6 relative pb-6 sm:pb-8 lg:pl-4">
+              {/* Main Party Photo Card */}
+              <div className="relative aspect-[4/3] sm:aspect-[16/11] rounded-[2rem] overflow-hidden shadow-2xl border-4 border-white ring-1 ring-slate-200/80 bg-brand-dark">
+                <Image
+                  src="/moodboard/christmas/christmas-friends-toast.jpg"
+                  alt="Friends hosting a custom Back Pocket murder mystery dinner party"
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 620px"
+                  className="object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#141013]/85 via-[#141013]/15 to-transparent" />
+
+                {/* Top-Left Exhibit Stamp */}
+                <div className="absolute top-4 left-4 flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-full bg-brand-pink text-white text-[10px] font-black uppercase tracking-[0.18em] shadow-lg">
+                    Exhibit A · Live Playroom
+                  </span>
+                </div>
+
+                {/* Bottom-Right Subtle Caption */}
+                <div className="absolute bottom-4 right-5 text-right hidden sm:block">
+                  <p className="text-[10px] font-black uppercase tracking-[0.2em] text-brand-pink">
+                    Cast Your Real Crew
+                  </p>
+                  <p className="text-sm font-black text-white">
+                    Everyone&apos;s a suspect. Nobody&apos;s safe.
+                  </p>
+                </div>
+              </div>
+
+              {/* Floating Top-Right Suspect Dossier Polaroid */}
+              <div className="hidden sm:flex items-center gap-3 absolute -top-5 -right-2 lg:-right-5 bg-white p-2.5 pr-4 rounded-2xl shadow-2xl border border-slate-200/90 rotate-2 hover:rotate-0 transition-transform duration-300 max-w-[265px]">
+                <div className="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border-2 border-brand-pink/30">
+                  <Image
+                    src="/generated-avatars/gabriella-blyth-front.jpg"
+                    alt="Custom AI suspect portrait example"
+                    fill
+                    sizes="56px"
+                    className="object-cover"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <span className="inline-block px-2 py-0.5 rounded-full bg-brand-pink/10 text-brand-pink text-[9px] font-black uppercase tracking-wider">
+                    Prime Suspect
+                  </span>
+                  <p className="text-xs font-black text-brand-dark truncate mt-0.5">
+                    Gabby · The Sister-in-Law
+                  </p>
+                  <p className="text-[10px] text-slate-500 font-semibold italic truncate">
+                    &ldquo;Obsessed with espresso martinis&rdquo;
+                  </p>
+                </div>
+              </div>
+
+              {/* Floating Bottom-Left Live Audio & Text Clue Toast */}
               <a
-                href="#how-it-works"
-                className="px-4 py-2 bg-gray-100 text-brand-dark rounded-full font-black uppercase tracking-widest text-[10px] hover:bg-brand-pink/10 hover:text-brand-pink transition-all"
+                href="#try-guest-creator"
+                className="group relative sm:absolute sm:bottom-0 sm:-left-3 lg:-left-6 mt-3 sm:mt-0 bg-[#141013] text-white px-4 py-3.5 rounded-2xl shadow-2xl border border-brand-pink/40 flex items-center gap-3.5 max-w-sm hover:border-brand-pink transition-all"
               >
-                {dict.home.hero.ctaHow} ↓
+                <div className="w-10 h-10 rounded-xl bg-brand-pink flex items-center justify-center shrink-0 shadow-lg shadow-brand-pink/30 group-hover:scale-105 transition-transform">
+                  <span className="text-base">🎙️</span>
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-brand-pink animate-pulse" />
+                    <span className="text-[9px] font-black uppercase tracking-[0.18em] text-brand-pink">
+                      Live Wiretap &amp; Leaked Texts
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold text-white/95 leading-snug mt-0.5">
+                    Put 1 friend in a live clue &amp; hear their accent →
+                  </p>
+                </div>
               </a>
-              <span className="hidden xl:inline-block text-[10px] text-gray-400 font-bold pl-1">
-                From <PriceDisplay tier="basic" locale={locale as Locale} /> · Ready in ~20m
-              </span>
             </div>
           </div>
-
-          {/* Unified Single-Screen 4-Step Quiz Mini-Mystery Flow */}
-          <LandingGuestCreator locale={locale} />
         </div>
       </section>
 
       {/* Social proof bar */}
-      <section className="py-6 bg-brand-dark border-y-4 border-brand-pink overflow-hidden">
+      <section className="py-4 bg-brand-dark border-y-4 border-brand-pink overflow-hidden">
         <div className="container mx-auto px-6">
-          <div className="flex flex-wrap items-center justify-center gap-x-16 gap-y-4 text-[11px] font-black uppercase tracking-[0.2em] text-gray-400">
+          <div className="flex flex-wrap items-center justify-center gap-x-8 xl:gap-x-10 gap-y-2.5 text-[11px] font-black uppercase tracking-[0.18em] text-gray-300">
             {Object.values(dict.home.occasions.items).map((occ: any, i) => (
-              <span key={i} className="flex items-center gap-3">
+              <span key={i} className="flex items-center gap-2.5 whitespace-nowrap">
                 <span className="w-1.5 h-1.5 bg-brand-pink rounded-full"></span>
                 {occ.title}
               </span>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* Dedicated Interactive Mini-Mystery Demo Section (Below the Fold) */}
+      <section
+        id="try-guest-creator"
+        className="py-16 lg:py-24 bg-slate-50 border-b border-slate-200/70 scroll-mt-24"
+      >
+        <div className="container mx-auto px-4 sm:px-6 max-w-7xl space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1 text-[10px] font-black tracking-[0.2em] uppercase text-brand-pink bg-brand-pink/10 rounded-full">
+                <span className="w-1.5 h-1.5 bg-brand-pink rounded-full animate-pulse" />
+                <span>Interactive 60-Second Test Drive · Free</span>
+              </div>
+              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-brand-dark uppercase leading-[0.95]">
+                Put One Friend in the{' '}
+                <span className="text-brand-pink italic">Crime Scene.</span>
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 font-medium max-w-2xl">
+                Build a friend below to test our AI suspect portraits, watch them appear inside 3 live clues (Text, Photo &amp; Dramatic Voice in their accent), vote the killer &amp; save them to your cast.
+              </p>
+            </div>
+            <a
+              href="#how-it-works"
+              className="text-xs font-black uppercase tracking-widest text-slate-500 hover:text-brand-pink transition-colors shrink-0"
+            >
+              Skip to How It Works ↓
+            </a>
+          </div>
+
+          <LandingGuestCreator locale={locale} />
         </div>
       </section>
 
