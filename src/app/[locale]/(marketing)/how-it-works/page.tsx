@@ -251,8 +251,8 @@ export default async function HowItWorksPage(props: { params: Promise<{ locale: 
                     <div className="relative aspect-[16/10]">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src="/moodboard/christmas/main-promo-murder.jpg"
-                        alt="Mystery Theme"
+                        src="/moodboard/christmas/main-christmas-cabin.jpg"
+                        alt="Christmas Nightmare Mystery Theme"
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-brand-dark via-brand-dark/20 to-transparent" />
