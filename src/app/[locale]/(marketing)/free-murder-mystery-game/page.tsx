@@ -6,6 +6,7 @@ import PriceDisplay from '@/components/marketing/PriceDisplay';
 import { Locale } from '@/lib/i18n-config';
 import { getPublicMarketingMysteries } from '@/services/mysteries';
 import { OCCASION_SEO_PAGES } from '@/data/occasion-seo-pages';
+import { getLivePricingServer } from '@/lib/live-pricing';
 
 export async function generateMetadata(props: {
   params: Promise<{ locale: string }>;
@@ -231,9 +232,12 @@ const COMPARISON_ROWS = [
 export default async function FreeMurderMysteryGamePage(props: {
   params: Promise<{ locale: string }>;
 }) {
-  const { locale } = await props.params;
+  const [{ locale }, publicMysteries, livePricing] = await Promise.all([
+    props.params,
+    getPublicMarketingMysteries(),
+    getLivePricingServer(),
+  ]);
   const pageUrl = `https://backpocketmysteries.com/${locale}/free-murder-mystery-game`;
-  const publicMysteries = await getPublicMarketingMysteries();
 
   const faqEntries = [
     {
@@ -321,7 +325,7 @@ export default async function FreeMurderMysteryGamePage(props: {
             unitText: 'Founding Host VIP Spots',
           },
           description:
-            '100% Free 6-Player Custom Murder Mystery Game Pack voucher (Basic Tier • £15 / $19 USD retail value) for the first 50 pre-launch VIP email sign-ups.',
+            `100% Free 6-Player Custom Murder Mystery Game Pack voucher (Basic Tier • £${livePricing.gbp.basic} / $${livePricing.regional.USD?.basic ?? 19} USD retail value) for the first 50 pre-launch VIP email sign-ups.`,
         },
       },
       {

@@ -6,6 +6,7 @@ import { Locale } from '@/lib/i18n-config';
 import JsonLd from '@/components/marketing/JsonLd';
 import FAQSearch from '@/components/marketing/FAQSearch';
 import { faqsData } from '@/data/faqs';
+import { getLivePricingServer } from '@/lib/live-pricing';
 
 export async function generateMetadata(props: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const params = await props.params;
@@ -42,14 +43,26 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
 export default async function FAQPage(props: {
   params: Promise<{ locale: string }>;
 }) {
-  const params = await props.params;
-  const locale = params.locale;
+  const [{ locale }, livePricing] = await Promise.all([
+    props.params,
+    getLivePricingServer(),
+  ]);
   const dict = await getDictionary(locale as Locale);
+
+  const liveFaqs = faqsData.map((faq) => {
+    if (faq.a.includes('£15 / $19')) {
+      return {
+        ...faq,
+        a: `We charge a one-time pack price per event based on the mystery's character cast bracket: Basic (up to 6 characters • 3 rounds — £${livePricing.gbp.basic} / $${livePricing.regional.USD?.basic ?? 19}), Premium (up to 10 characters • 4 rounds — £${livePricing.gbp.premium} / $${livePricing.regional.USD?.premium ?? 25}), or Grand (up to 16 characters • 5 rounds — £${livePricing.gbp.grand} / $${livePricing.regional.USD?.grand ?? 33}). There are zero per-player add-on fees and no subscriptions required.`,
+      };
+    }
+    return faq;
+  });
 
   const jsonLdData = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    "mainEntity": faqsData.map((faq) => ({
+    "mainEntity": liveFaqs.map((faq) => ({
       "@type": "Question",
       "name": faq.q,
       "acceptedAnswer": {
@@ -86,7 +99,7 @@ export default async function FAQPage(props: {
       <div className="container mx-auto px-6 py-16 lg:py-24">
         <div className="max-w-5xl mx-auto">
           
-          <FAQSearch faqs={faqsData} />
+          <FAQSearch faqs={liveFaqs} />
 
           {/* Still Have Questions / Support Ticket Callout */}
           <div className="mt-20 p-10 lg:p-14 rounded-[2.5rem] bg-brand-dark text-white border-2 border-brand-pink/30 relative overflow-hidden">

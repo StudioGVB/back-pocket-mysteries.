@@ -4,8 +4,10 @@ import React, { useState } from 'react';
 import { createMysteryAction } from '../actions';
 import { useParams } from 'next/navigation';
 import { ThemeCombobox } from '@/components/ui/ThemeCombobox';
+import { useLivePricing } from '@/utils/use-live-pricing';
 
 export function CreateMysteryButton() {
+  const { gbp, regional } = useLivePricing();
   const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const [selectedMaxPlayers, setSelectedMaxPlayers] = useState<number>(6);
@@ -13,9 +15,9 @@ export function CreateMysteryButton() {
   const locale = (params?.locale as string) || 'en';
 
   const packageOptions = [
-    { max: 6, label: 'Basic Package', range: '4–6 Players', sub: '$19 Base • Requires 6 Characters' },
-    { max: 10, label: 'Premium Package', range: '4–10 Players', sub: '$25 Base • Requires 10 Characters' },
-    { max: 16, label: 'Grand Package', range: '4–16 Players', sub: '$33 Base • Requires 16 Characters' },
+    { max: 6, label: 'Basic Package', range: '5–6 Players', sub: `£${gbp.basic} / $${regional.USD?.basic ?? 19} Base • Requires 6 Characters` },
+    { max: 10, label: 'Premium Package', range: '7–10 Players', sub: `£${gbp.premium} / $${regional.USD?.premium ?? 25} Base • Requires 10 Characters` },
+    { max: 16, label: 'Grand Package', range: '11–16 Players', sub: `£${gbp.grand} / $${regional.USD?.grand ?? 33} Base • Requires 16 Characters` },
   ];
 
   return (

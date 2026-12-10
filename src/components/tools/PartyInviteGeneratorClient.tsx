@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { sendFreeToolPlanEmailAction } from '@/app/actions/marketing';
+import { useLivePricing } from '@/utils/use-live-pricing';
 
 type TemplateStyleId =
   | 'evidence-receipt'
@@ -205,6 +206,7 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number, ma
 }
 
 export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?: string }) {
+  const { gbp: liveGbp } = useLivePricing();
   const [presetId, setPresetId] = useState('christmas-nightmare');
   const [styleId, setStyleId] = useState<TemplateStyleId>('manor-supper');
   const [aspect, setAspect] = useState<AspectFormat>('4:5');
@@ -1214,7 +1216,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
       kicker: 'FREE INVITE STUDIO • BACK POCKET MYSTERIES',
       headline: `Your ${partyTitle} Invite Pack Is Ready!`,
       summaryHtml,
-      ctaText: 'Turn This Dinner Into A Custom Murder Mystery (From £15) →',
+      ctaText: `Turn This Dinner Into A Custom Murder Mystery (From £${liveGbp.basic}) →`,
       ctaUrl: `https://backpocketmysteries.com/${locale}/themes?utm_source=tool_invite_generator&utm_medium=email`,
     });
 
@@ -2043,7 +2045,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
                 🍽️ Next: Food, Booze &amp; Cost Split →
               </Link>
               <Link href={`/${locale}/themes`} className="text-brand-pink hover:underline">
-                Turn This Night Into A Murder Mystery (From £15) →
+                Turn This Night Into A Murder Mystery (From £{liveGbp.basic}) →
               </Link>
             </div>
           </div>

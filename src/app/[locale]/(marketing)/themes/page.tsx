@@ -7,6 +7,7 @@ import JsonLd from '@/components/marketing/JsonLd';
 import PriceDisplay from '@/components/marketing/PriceDisplay';
 import { MysteryMoodboard } from '@/components/mysteries/MysteryMoodboard';
 import { getPublicMarketingMysteries } from '@/services/mysteries';
+import { getLivePricingServer } from '@/lib/live-pricing';
 
 export async function generateMetadata(props: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const params = await props.params;
@@ -62,9 +63,11 @@ export default async function ThemesPage(props: {
 }) {
   const params = await props.params;
   const locale = params.locale;
-  const dict = await getDictionary(locale as Locale);
-
-  const activeMysteries = await getPublicMarketingMysteries();
+  const [dict, activeMysteries, livePricing] = await Promise.all([
+    getDictionary(locale as Locale),
+    getPublicMarketingMysteries(),
+    getLivePricingServer(),
+  ]);
 
   const structuredData = {
     '@context': 'https://schema.org',
@@ -107,8 +110,8 @@ export default async function ThemesPage(props: {
             },
             offers: {
               '@type': 'AggregateOffer',
-              lowPrice: '15.00',
-              highPrice: '25.00',
+              lowPrice: livePricing.gbp.basic.toFixed(2),
+              highPrice: livePricing.gbp.grand.toFixed(2),
               priceCurrency: 'GBP',
               availability: 'https://schema.org/InStock',
               url: `https://backpocketmysteries.com/${locale}/themes/${m.slug}`,

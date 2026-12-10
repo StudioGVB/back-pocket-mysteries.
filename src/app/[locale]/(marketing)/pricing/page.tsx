@@ -3,7 +3,7 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { getDictionary } from '@/lib/get-dictionary';
 import { Locale } from '@/lib/i18n-config';
-import { getFormattedPrice } from '@/utils/localization';
+import { getLivePricingServer } from '@/lib/live-pricing';
 import PricingCalculator from '@/components/marketing/PricingCalculator';
 import PriceDisplay from '@/components/marketing/PriceDisplay';
 import PricingComparison from '@/components/marketing/PricingComparison';
@@ -12,9 +12,12 @@ import JsonLd from '@/components/marketing/JsonLd';
 export async function generateMetadata(props: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const params = await props.params;
   const locale = params.locale;
-  const dict = await getDictionary(locale as Locale);
+  const [dict, livePricing] = await Promise.all([
+    getDictionary(locale as Locale),
+    getLivePricingServer(),
+  ]);
   
-  const title = `Pricing — One-Time Pack Pricing From £15 (Guests Pay £0) | Back Pocket Mysteries`;
+  const title = `Pricing — One-Time Pack Pricing From £${livePricing.gbp.basic} (Guests Pay £0) | Back Pocket Mysteries`;
   const description = dict.pricing.subtitle;
   const canonicalUrl = `https://backpocketmysteries.com/en/pricing`;
 

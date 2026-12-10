@@ -39,6 +39,7 @@ import {
   consumeUserPackPassEntitlement,
   deductUserGiftCreditGbp,
 } from '@/lib/gift-store';
+import { getLivePricingServer } from '@/lib/live-pricing';
 
 function isStripeLiveConfigured(): boolean {
   const key = process.env.STRIPE_SECRET_KEY || '';
@@ -193,8 +194,11 @@ export async function createCheckoutSessionAction({
   try {
     const targetSlug = slug || mysterySlug || mysteryId || '';
     const currency = sanitizeCurrency(rawCurrency);
-    const tier = await resolveAuthoritativeTier(requestedTier, mysteryId, targetSlug);
-    const basePrice = getRegionalPrice(tier, currency);
+    const [tier, livePricing] = await Promise.all([
+      resolveAuthoritativeTier(requestedTier, mysteryId, targetSlug),
+      getLivePricingServer(),
+    ]);
+    const basePrice = getRegionalPrice(tier, currency, livePricing.regional);
     const subtotal = basePrice;
     const discountInfo = await resolveDiscountForCheckout({
       subtotal,
@@ -289,9 +293,11 @@ export async function createCheckoutSessionAction({
     const stripe = getStripe();
     const syncedPriceId = STRIPE_PRICE_IDS[tier]?.[currency];
     const syncedProductId = STRIPE_PRODUCT_IDS[tier];
+    const matchesStaticStripePrice =
+      Boolean(syncedPriceId) && basePrice === REGIONAL_PRICES[currency]?.[tier];
 
     const lineItem =
-      discountInfo.discountAmount === 0 && syncedPriceId
+      discountInfo.discountAmount === 0 && matchesStaticStripePrice
         ? {
             price: syncedPriceId,
             quantity: 1,
@@ -375,10 +381,13 @@ export async function createPaymentIntentAction({
   try {
     const targetSlug = slug || mysterySlug || mysteryId;
     const currency = sanitizeCurrency(rawCurrency);
-    const tier = skipTierLookup
-      ? requestedTier
-      : await resolveAuthoritativeTier(requestedTier, mysteryId, targetSlug);
-    const basePrice = getRegionalPrice(tier, currency);
+    const [tier, livePricing] = await Promise.all([
+      skipTierLookup
+        ? Promise.resolve(requestedTier)
+        : resolveAuthoritativeTier(requestedTier, mysteryId, targetSlug),
+      getLivePricingServer(),
+    ]);
+    const basePrice = getRegionalPrice(tier, currency, livePricing.regional);
     const subtotal = basePrice;
 
     const supabase = await createClient();
@@ -416,12 +425,15 @@ export async function createPaymentIntentAction({
         const passCoveragePrice =
           (rank[bestPassTier] || 1) >= (rank[tier] || 1)
             ? subtotal
-            : getRegionalPrice(bestPassTier, currency);
+            : getRegionalPrice(bestPassTier, currency, livePricing.regional);
         packPassCreditInCurrency = Math.min(subtotal, passCoveragePrice);
       }
     }
     const availableCreditInCurrency = Number(
-      (convertGbpCreditToCurrency(availableCreditGbp, currency) + packPassCreditInCurrency).toFixed(2)
+      (
+        convertGbpCreditToCurrency(availableCreditGbp, currency, livePricing.regional) +
+        packPassCreditInCurrency
+      ).toFixed(2)
     );
 
     // If the promo code itself is a friend referral code that hasn't been claimed into credits yet,
@@ -433,7 +445,10 @@ export async function createPaymentIntentAction({
       discountInfo.discountAmount === 5 &&
       currency !== 'GBP'
     ) {
-      effectivePromoDiscountAmount = Math.min(subtotal, convertGbpCreditToCurrency(5, currency));
+      effectivePromoDiscountAmount = Math.min(
+        subtotal,
+        convertGbpCreditToCurrency(5, currency, livePricing.regional)
+      );
     }
 
     const afterPromoCost = Math.max(0, Number((subtotal - effectivePromoDiscountAmount).toFixed(2)));
@@ -443,7 +458,10 @@ export async function createPaymentIntentAction({
         : 0;
     const creditAppliedGbp =
       creditAppliedAmount > 0
-        ? Math.min(availableCreditGbp, convertCurrencyCreditToGbp(creditAppliedAmount, currency))
+        ? Math.min(
+            availableCreditGbp,
+            convertCurrencyCreditToGbp(creditAppliedAmount, currency, livePricing.regional)
+          )
         : 0;
 
     const totalCost = Math.max(0, Number((afterPromoCost - creditAppliedAmount).toFixed(2)));
@@ -665,9 +683,11 @@ export async function confirmMysteryOrderAction({
         }
       }
 
+      const livePricing = await getLivePricingServer();
+
       // Also allow 100%-off discount / promo codes or full account credit coverage verified server-side
       if (!verifiedWithStripe) {
-        const basePrice = getRegionalPrice(authoritativeTier, cleanCurrency);
+        const basePrice = getRegionalPrice(authoritativeTier, cleanCurrency, livePricing.regional);
         const discountInfo = await resolveDiscountForCheckout({
           subtotal: basePrice,
           tier: authoritativeTier,
@@ -692,15 +712,15 @@ export async function confirmMysteryOrderAction({
             passCoverage =
               (rank[bestPassTier] || 1) >= (rank[authoritativeTier] || 1)
                 ? basePrice
-                : getRegionalPrice(bestPassTier, cleanCurrency);
+                : getRegionalPrice(bestPassTier, cleanCurrency, livePricing.regional);
           }
           creditInCurrency =
-            convertGbpCreditToCurrency(combinedGbp, cleanCurrency) + passCoverage;
+            convertGbpCreditToCurrency(combinedGbp, cleanCurrency, livePricing.regional) + passCoverage;
           const remainingAfterPromo = Math.max(0, basePrice - discountInfo.discountAmount);
           const usedInCurrency = Math.min(remainingAfterPromo, creditInCurrency);
           resolvedCreditAppliedGbp = Math.min(
-            combinedGbp + convertCurrencyCreditToGbp(passCoverage, cleanCurrency),
-            convertCurrencyCreditToGbp(usedInCurrency, cleanCurrency)
+            combinedGbp + convertCurrencyCreditToGbp(passCoverage, cleanCurrency, livePricing.regional),
+            convertCurrencyCreditToGbp(usedInCurrency, cleanCurrency, livePricing.regional)
           );
         }
         if (basePrice - discountInfo.discountAmount - creditInCurrency <= 0) {
@@ -717,7 +737,9 @@ export async function confirmMysteryOrderAction({
       }
     }
 
-    const finalAmount = amount ?? getRegionalPrice(authoritativeTier, cleanCurrency);
+    const orderLivePricing = await getLivePricingServer();
+    const finalAmount =
+      amount ?? getRegionalPrice(authoritativeTier, cleanCurrency, orderLivePricing.regional);
 
     // Resolve mystery title & customer name
     let resolvedMysteryTitle = slug || mysteryId;
@@ -935,9 +957,13 @@ export async function confirmMysteryOrderAction({
             const passTier = (chosenPass.pack_tier || 'basic') as PriceTierKey;
             const passCoveredInCurrency =
               (rank[passTier] || 1) >= (rank[authoritativeTier] || 1)
-                ? getRegionalPrice(authoritativeTier, cleanCurrency)
-                : getRegionalPrice(passTier, cleanCurrency);
-            const passCoveredGbp = convertCurrencyCreditToGbp(passCoveredInCurrency, cleanCurrency);
+                ? getRegionalPrice(authoritativeTier, cleanCurrency, orderLivePricing.regional)
+                : getRegionalPrice(passTier, cleanCurrency, orderLivePricing.regional);
+            const passCoveredGbp = convertCurrencyCreditToGbp(
+              passCoveredInCurrency,
+              cleanCurrency,
+              orderLivePricing.regional
+            );
             remainingToDeductGbp = Math.max(0, Number((remainingToDeductGbp - passCoveredGbp).toFixed(2)));
           }
         }
@@ -958,8 +984,8 @@ export async function confirmMysteryOrderAction({
         // 3. Deduct any remaining credit from legacy referral/account credit balance
         if (remainingToDeductGbp <= 0 && useAccountCredits && giftWallet.activePackPasses.length === 0 && giftWallet.giftCreditBalanceGbp === 0) {
           const creditInfo = await getSystemCustomerCreditInfo(user.id);
-          const basePrice = getRegionalPrice(authoritativeTier, cleanCurrency);
-          const maxGbpForOrder = convertCurrencyCreditToGbp(basePrice, cleanCurrency);
+          const basePrice = getRegionalPrice(authoritativeTier, cleanCurrency, orderLivePricing.regional);
+          const maxGbpForOrder = convertCurrencyCreditToGbp(basePrice, cleanCurrency, orderLivePricing.regional);
           remainingToDeductGbp = Math.min(creditInfo.creditBalanceGbp, maxGbpForOrder);
         }
         if (remainingToDeductGbp > 0) {

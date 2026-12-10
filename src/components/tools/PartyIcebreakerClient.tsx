@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { sendFreeToolPlanEmailAction } from '@/app/actions/marketing';
+import { useLivePricing } from '@/utils/use-live-pricing';
 
 type CrowdFilter = 'all' | 'christmas' | 'office-sfw' | 'family' | 'nye' | 'mystery';
 type SpiceFilter = 'clean' | 'mild' | 'spicy';
@@ -56,6 +57,7 @@ const PROMPTS: IcebreakerPrompt[] = [
 ];
 
 export default function PartyIcebreakerClient({ locale = 'en' }: { locale?: string }) {
+  const { gbp: liveGbp } = useLivePricing();
   const [crowd, setCrowd] = useState<CrowdFilter>('all');
   const [spice, setSpice] = useState<SpiceFilter>('clean');
   const [cardIndex, setCardIndex] = useState(0);
@@ -121,7 +123,7 @@ export default function PartyIcebreakerClient({ locale = 'en' }: { locale?: stri
       kicker: `FREE TABLE DECK • ${spice.toUpperCase()} MODE`,
       headline: `Your ${deck.length}-Card Party Icebreaker Deck!`,
       summaryHtml: `<p style="margin:0 0 14px 0;color:#334155;font-size:14px;">Keep these prompts handy on your phone for Christmas dinner, office socials, or NYE drinks:</p><ol style="margin:0 0 16px 18px;padding:0;color:#1e191c;font-size:13px;line-height:1.6;">${cardsHtml}</ol>`,
-      ctaText: 'Upgrade Dinner To A Full Custom Murder Mystery (From £15) →',
+      ctaText: `Upgrade Dinner To A Full Custom Murder Mystery (From £${liveGbp.basic}) →`,
       ctaUrl: `https://backpocketmysteries.com/${locale}/themes/christmas-nightmare?utm_source=tool_icebreaker_deck&utm_medium=email`,
     });
 
@@ -298,13 +300,13 @@ export default function PartyIcebreakerClient({ locale = 'en' }: { locale?: stri
               Turn Your Real Friends Into Suspects In ~20 Mins
             </h3>
             <p className="text-xs text-slate-600 font-medium leading-relaxed">
-              Pick Clean (SFW/Family), Mild, Spicy, or Filthy drama—cast 5 to 16 guests with illustrated portraits, leaked group chats, and voice-acted clues, with one-time packs from £15 (Basic) to £25 (Grand).
+              Pick Clean (SFW/Family), Mild, Spicy, or Filthy drama—cast 5 to 16 guests with illustrated portraits, leaked group chats, and voice-acted clues, with one-time packs from £{liveGbp.basic} (Basic) to £{liveGbp.grand} (Grand).
             </p>
             <Link
               href={`/${locale}/themes/christmas-nightmare`}
               className="w-full py-3.5 px-4 rounded-xl bg-brand-pink hover:bg-brand-dark text-white font-black uppercase tracking-widest text-xs transition-all flex items-center justify-center gap-2 shadow-lg"
             >
-              <span>🎄 Explore Christmas Nightmare (From £15) →</span>
+              <span>🎄 Explore Christmas Nightmare (From £{liveGbp.basic}) →</span>
             </Link>
           </div>
         </div>

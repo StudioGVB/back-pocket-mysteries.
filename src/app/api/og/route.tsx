@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 import fs from 'fs';
 import path from 'path';
+import { getLivePricingServer } from '@/lib/live-pricing';
 
 let cachedFontBold: Buffer | null = null;
 let cachedFontBlack: Buffer | null = null;
@@ -62,7 +63,11 @@ export async function GET(request: Request) {
       searchParams.get('subtitle') ||
       'Personalised around your real friends with custom portraits, CCTV stills & audio clues.'
     ).slice(0, 125);
-    const price = (searchParams.get('price') || 'From £15').slice(0, 24);
+    const explicitPrice = searchParams.get('price');
+    const defaultPrice = explicitPrice
+      ? explicitPrice
+      : `From £${(await getLivePricingServer()).gbp.basic}`;
+    const price = defaultPrice.slice(0, 24);
     const chip = (searchParams.get('chip') || '4–16 Players (+ Free Detectives)').slice(0, 42);
 
     const fontBold = getFontBold();

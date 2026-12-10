@@ -11,6 +11,13 @@ import {
   IntegrationHealthReport,
   IntegrationStatusItem,
 } from '@/utils/platform-settings';
+import {
+  invalidateLivePricingServerCache,
+  PLATFORM_SETTINGS_STORAGE_BUCKET,
+  PLATFORM_SETTINGS_STORAGE_PATH,
+  PLATFORM_SETTINGS_VERSIONED_DIR,
+  readCloudStoragePlatformSettings,
+} from '@/lib/live-pricing';
 
 const VERIFIED_FALLBACK_FROM = 'Back Pocket Mysteries <support@lancii.com>';
 
@@ -78,42 +85,100 @@ function writeLocalSettingsStore(settings: PlatformSettings): void {
   }
 }
 
+async function writeCloudStoragePlatformSettings(
+  supabase: any,
+  settings: PlatformSettings
+): Promise<void> {
+  if (!supabase?.storage) return;
+  try {
+    const payloadBuf = Buffer.from(JSON.stringify(settings, null, 2), 'utf-8');
+    const versionedPath = `${PLATFORM_SETTINGS_VERSIONED_DIR}/settings-${Date.now()}.json`;
+
+    await supabase.storage
+      .from(PLATFORM_SETTINGS_STORAGE_BUCKET)
+      .upload(versionedPath, payloadBuf, {
+        contentType: 'application/json',
+        cacheControl: '0',
+        upsert: true,
+      });
+
+    await supabase.storage
+      .from(PLATFORM_SETTINGS_STORAGE_BUCKET)
+      .upload(PLATFORM_SETTINGS_STORAGE_PATH, payloadBuf, {
+        contentType: 'application/json',
+        cacheControl: '0',
+        upsert: true,
+      });
+
+    const { data: vFiles } = await supabase.storage
+      .from(PLATFORM_SETTINGS_STORAGE_BUCKET)
+      .list(PLATFORM_SETTINGS_VERSIONED_DIR, {
+        limit: 20,
+        sortBy: { column: 'name', order: 'desc' },
+      });
+    const oldFiles = (vFiles || [])
+      .filter((f: any) => f?.name && f.name.startsWith('settings-') && f.name.endsWith('.json'))
+      .slice(2)
+      .map((f: any) => `${PLATFORM_SETTINGS_VERSIONED_DIR}/${f.name}`);
+    if (oldFiles.length > 0) {
+      await supabase.storage.from(PLATFORM_SETTINGS_STORAGE_BUCKET).remove(oldFiles);
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+}
+
 /**
- * Loads the current Platform Settings (merging defaults -> local JSON store -> Supabase `platform_settings` table if present).
+ * Loads the current Platform Settings (merging defaults -> local JSON store ->
+ * Supabase Storage mirror -> Supabase `platform_settings` table, newest `updatedAt` wins).
  */
 export async function getPlatformSettingsAction(): Promise<PlatformSettings> {
   let merged: PlatformSettings = { ...DEFAULT_PLATFORM_SETTINGS };
+  let newestTs = '';
 
-  const localData = readLocalSettingsStore();
-  if (localData) {
+  const applyNewer = (candidate: Partial<PlatformSettings> | null | undefined, tsOverride?: string) => {
+    if (!candidate || typeof candidate !== 'object') return;
+    const ts = tsOverride || candidate.updatedAt || '';
+    if (newestTs && ts && ts < newestTs) return;
     merged = {
       ...merged,
-      ...localData,
+      ...candidate,
+      updatedAt: ts || merged.updatedAt,
     };
-  }
+    if (ts) newestTs = ts;
+  };
 
-  try {
-    const supabase = await createClient();
-    const { data, error } = await (supabase as any)
-      .from('platform_settings')
-      .select('config_json, updated_at, updated_by')
-      .eq('id', 'global')
-      .maybeSingle();
+  applyNewer(readLocalSettingsStore());
 
-    if (!error && data?.config_json && typeof data.config_json === 'object') {
-      const dbUpdated = data.updated_at || '';
-      const localUpdated = merged.updatedAt || '';
-      if (!localData || dbUpdated >= localUpdated) {
-        merged = {
-          ...merged,
-          ...data.config_json,
-          updatedAt: data.updated_at || merged.updatedAt,
-          updatedBy: data.updated_by || merged.updatedBy,
-        };
+  const [storageCfg, dbRow] = await Promise.all([
+    readCloudStoragePlatformSettings(),
+    (async () => {
+      try {
+        const supabase = await createClient();
+        const { data, error } = await (supabase as any)
+          .from('platform_settings')
+          .select('config_json, updated_at, updated_by')
+          .eq('id', 'global')
+          .maybeSingle();
+        if (!error && data?.config_json && typeof data.config_json === 'object') {
+          return data;
+        }
+      } catch {
+        // Table optional; Storage mirror + local store handle persistence seamlessly
       }
-    }
-  } catch {
-    // Table optional; local JSON store handles persistence seamlessly
+      return null;
+    })(),
+  ]);
+
+  if (storageCfg) applyNewer(storageCfg);
+  if (dbRow?.config_json) {
+    applyNewer(
+      {
+        ...dbRow.config_json,
+        updatedBy: dbRow.updated_by || merged.updatedBy,
+      },
+      dbRow.updated_at || ''
+    );
   }
 
   return merged;
@@ -186,22 +251,29 @@ export async function savePlatformSettingsAction(
     writeLocalSettingsStore(nextSettings);
 
     if (supabase) {
-      try {
-        await (supabase as any).from('platform_settings').upsert(
-          {
-            id: 'global',
-            config_json: nextSettings,
-            updated_at: nowIso,
-            updated_by: adminEmail,
-          },
-          { onConflict: 'id' }
-        );
-      } catch {
-        // Non-fatal if table not created yet
-      }
+      await Promise.all([
+        writeCloudStoragePlatformSettings(supabase, nextSettings),
+        (async () => {
+          try {
+            await (supabase as any).from('platform_settings').upsert(
+              {
+                id: 'global',
+                config_json: nextSettings,
+                updated_at: nowIso,
+                updated_by: adminEmail,
+              },
+              { onConflict: 'id' }
+            );
+          } catch {
+            // Non-fatal if table not created yet — Supabase Storage mirror handles persistence
+          }
+        })(),
+      ]);
     }
 
+    invalidateLivePricingServerCache();
     revalidatePath('/en/admin/settings');
+    revalidatePath('/api/pricing');
     revalidatePath('/', 'layout');
 
     return {
@@ -232,19 +304,28 @@ export async function resetPlatformSettingsToDefaultsAction(): Promise<{
   };
   writeLocalSettingsStore(fresh);
 
-  try {
-    await (supabase as any).from('platform_settings').upsert(
-      {
-        id: 'global',
-        config_json: fresh,
-        updated_at: fresh.updatedAt,
-        updated_by: fresh.updatedBy,
-      },
-      { onConflict: 'id' }
-    );
-  } catch {}
+  if (supabase) {
+    await Promise.all([
+      writeCloudStoragePlatformSettings(supabase, fresh),
+      (async () => {
+        try {
+          await (supabase as any).from('platform_settings').upsert(
+            {
+              id: 'global',
+              config_json: fresh,
+              updated_at: fresh.updatedAt,
+              updated_by: fresh.updatedBy,
+            },
+            { onConflict: 'id' }
+          );
+        } catch {}
+      })(),
+    ]);
+  }
 
+  invalidateLivePricingServerCache();
   revalidatePath('/en/admin/settings');
+  revalidatePath('/api/pricing');
   revalidatePath('/', 'layout');
 
   return {

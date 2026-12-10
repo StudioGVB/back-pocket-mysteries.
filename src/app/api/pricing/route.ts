@@ -3,7 +3,7 @@ import { getLivePricingServer } from '@/lib/live-pricing';
 
 export async function GET() {
   try {
-    const pricing = await getLivePricingServer();
+    const pricing = await getLivePricingServer({ bypassCache: true });
     return NextResponse.json(pricing, {
       headers: {
         'Cache-Control': 'no-store, max-age=0',

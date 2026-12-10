@@ -16,6 +16,7 @@ import { REGIONAL_PRICES, PriceTierKey } from '@/utils/localization';
 import { createGiftCheckoutAction } from '@/app/actions/gifts';
 import BespokeGiftCard from '@/components/marketing/BespokeGiftCard';
 import ThemedSelect from '@/components/ui/ThemedSelect';
+import { useLivePricing } from '@/utils/use-live-pricing';
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   GBP: '£',
@@ -46,6 +47,7 @@ export default function GiftBuilderClient({
   initialUserName?: string;
   initialUserEmail?: string;
 }) {
+  const { regional: liveRegionalPrices } = useLivePricing();
   const [currency, setCurrency] = useState<string>('GBP');
   const [giftType, setGiftType] = useState<GiftType>('pack_pass');
   const [packTier, setPackTier] = useState<GiftPackTier>('premium');
@@ -96,7 +98,9 @@ export default function GiftBuilderClient({
 
   const displayPrice =
     giftType === 'pack_pass'
-      ? REGIONAL_PRICES[currency]?.[packTier as PriceTierKey] ?? REGIONAL_PRICES.GBP[packTier]
+      ? liveRegionalPrices[currency]?.[packTier as PriceTierKey] ??
+        liveRegionalPrices.GBP?.[packTier] ??
+        REGIONAL_PRICES.GBP[packTier]
       : selectedCredit.regionalPrices[currency] ?? selectedCredit.gbpAmount;
 
   const giftHeadlineValue =
@@ -220,7 +224,8 @@ export default function GiftBuilderClient({
             <div className="grid sm:grid-cols-3 gap-3">
               {GIFT_PACK_OPTIONS.map((opt) => {
                 const price =
-                  REGIONAL_PRICES[currency]?.[opt.tier as PriceTierKey] ??
+                  liveRegionalPrices[currency]?.[opt.tier as PriceTierKey] ??
+                  liveRegionalPrices.GBP?.[opt.tier] ??
                   REGIONAL_PRICES.GBP[opt.tier];
                 const active = packTier === opt.tier;
                 return (

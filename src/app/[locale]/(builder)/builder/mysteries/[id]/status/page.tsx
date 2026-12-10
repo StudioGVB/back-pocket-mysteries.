@@ -4,6 +4,7 @@ import { getMysteryById } from '@/services/mysteries';
 import { createClient } from '@/utils/supabase/server';
 import { getPackageInfoForMaxPlayers } from '@/utils/localization';
 import { getAllPlatformReviews } from '@/app/actions/reviews';
+import { getLivePricingServer } from '@/lib/live-pricing';
 
 export const unstable_instant = false;
 
@@ -32,7 +33,7 @@ export default async function MysterySalesPage({
   const { id, locale } = await params;
   const supabase = await createClient();
 
-  const [mystery, { data: allMysteries }, { data: allOrders }, allReviews] =
+  const [mystery, { data: allMysteries }, { data: allOrders }, allReviews, livePricing] =
     await Promise.all([
       getMysteryById(id),
       supabase
@@ -44,6 +45,7 @@ export default async function MysterySalesPage({
         .select('*')
         .order('created_at', { ascending: false }),
       getAllPlatformReviews(supabase).catch(() => []),
+      getLivePricingServer(),
     ]);
 
   if (!mystery) return null;
@@ -85,35 +87,37 @@ export default async function MysterySalesPage({
         String(r.mystery_title || '').trim().toLowerCase() === normalizedTitle)
   );
 
-  // Compute package tier breakdown for THIS mystery
+  // Compute package tier breakdown for THIS mystery using live Admin Settings pricing
   const tierStats = {
     basic: {
       id: 'basic',
       label: 'Basic Package',
-      range: '4–6 Players • 3 Rounds',
-      priceLabel: '£15 / $19',
+      range: '5–6 Players • 3 Rounds',
+      priceLabel: `£${livePricing.gbp.basic} / $${livePricing.regional.USD?.basic ?? 19}`,
       count: 0,
       revenueGbp: 0,
     },
     premium: {
       id: 'premium',
       label: 'Premium Package',
-      range: '4–10 Players • 4 Rounds',
-      priceLabel: '£20 / $25',
+      range: '7–10 Players • 4 Rounds',
+      priceLabel: `£${livePricing.gbp.premium} / $${livePricing.regional.USD?.premium ?? 25}`,
       count: 0,
       revenueGbp: 0,
     },
     grand: {
       id: 'grand',
       label: 'Grand Package',
-      range: '4–16 Players • 5 Rounds',
-      priceLabel: '£25 / $33',
+      range: '11–16 Players • 5 Rounds',
+      priceLabel: `£${livePricing.gbp.grand} / $${livePricing.regional.USD?.grand ?? 33}`,
       count: 0,
       revenueGbp: 0,
     },
   };
 
   let totalRevenueGbp = 0;
+  const grandThresholdGbp = (livePricing.gbp.premium + livePricing.gbp.grand) / 2;
+  const premiumThresholdGbp = (livePricing.gbp.basic + livePricing.gbp.premium) / 2;
 
   const enrichedOrders = mysteryOrders.map((o) => {
     const amountGbp = normalizeOrderAmountToGbp(o.amount, o.currency);
@@ -121,9 +125,9 @@ export default async function MysterySalesPage({
 
     let tierKey: 'basic' | 'premium' | 'grand' = 'basic';
     const orderMaxPlayers = Number(o.max_players || mystery.max_players || 6);
-    if (amountGbp >= 23 || orderMaxPlayers > 10) {
+    if (amountGbp >= grandThresholdGbp || orderMaxPlayers > 10) {
       tierKey = 'grand';
-    } else if (amountGbp >= 18 || orderMaxPlayers > 6) {
+    } else if (amountGbp >= premiumThresholdGbp || orderMaxPlayers > 6) {
       tierKey = 'premium';
     } else {
       tierKey = 'basic';

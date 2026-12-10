@@ -167,9 +167,11 @@ export function AdminSettingsClient({
       if (res.success && res.settings) {
         setSettings(res.settings);
         setSavedSnapshot(res.settings);
+        invalidateLivePricingCache();
         setToast({
           type: 'success',
-          message: 'All platform settings saved and published across Back Pocket Mysteries.',
+          message:
+            'Settings saved & published live across Storefront, Pricing, Checkout, Stripe, Gifts & Free Tools.',
         });
       } else {
         setToast({
@@ -195,9 +197,10 @@ export function AdminSettingsClient({
       if (res.success && res.settings) {
         setSettings(res.settings);
         setSavedSnapshot(res.settings);
+        invalidateLivePricingCache();
         setToast({
           type: 'success',
-          message: 'Platform settings restored to factory defaults.',
+          message: 'Platform settings restored to factory defaults across the site.',
         });
       }
     } finally {
@@ -527,7 +530,7 @@ export function AdminSettingsClient({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
                 <div>
-                  <label className={LABEL_CLASS}>Basic 4–6 (£)</label>
+                  <label className={LABEL_CLASS}>Basic 5–6 (£)</label>
                   <input
                     type="number"
                     min={1}
@@ -537,7 +540,7 @@ export function AdminSettingsClient({
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Premium 4–10 (£)</label>
+                  <label className={LABEL_CLASS}>Premium 7–10 (£)</label>
                   <input
                     type="number"
                     min={1}
@@ -547,7 +550,7 @@ export function AdminSettingsClient({
                   />
                 </div>
                 <div>
-                  <label className={LABEL_CLASS}>Grand 4–16 (£)</label>
+                  <label className={LABEL_CLASS}>Grand 11–16 (£)</label>
                   <input
                     type="number"
                     min={1}
@@ -579,6 +582,33 @@ export function AdminSettingsClient({
                   />
                 </div>
               </div>
+
+              {(() => {
+                const preview = buildRegionalPricesFromGbp({
+                  basic: settings.basicTierPriceGbp,
+                  premium: settings.premiumTierPriceGbp,
+                  grand: settings.grandTierPriceGbp,
+                  subscribe: settings.unlimitedPassPriceGbp,
+                });
+                return (
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 px-4 py-3 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-[0.18em] text-brand-pink">
+                        ⚡ Live Single Source of Truth
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-500">
+                        Feeds Storefront, Pricing, Checkout, Stripe, Gifts &amp; Free Tools
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-slate-700">
+                      <span>GBP: £{preview.GBP.basic} / £{preview.GBP.premium} / £{preview.GBP.grand}</span>
+                      <span>USD: ${preview.USD.basic} / ${preview.USD.premium} / ${preview.USD.grand}</span>
+                      <span>AUD: A${preview.AUD.basic} / A${preview.AUD.premium} / A${preview.AUD.grand}</span>
+                      <span>EUR: €{preview.EUR.basic} / €{preview.EUR.premium} / €{preview.EUR.grand}</span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="space-y-3">
                 <ToggleSwitch

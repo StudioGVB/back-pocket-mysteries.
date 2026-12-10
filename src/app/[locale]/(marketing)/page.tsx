@@ -11,6 +11,7 @@ import InteractivePackPreview from '@/components/marketing/InteractivePackPrevie
 import LandingGuestCreator from '@/components/marketing/LandingGuestCreator';
 import HowItWorksVideoShowcase from '@/components/marketing/HowItWorksVideoShowcase';
 import { getPublicMarketingMysteries } from '@/services/mysteries';
+import { getLivePricingServer } from '@/lib/live-pricing';
 
 export async function generateMetadata(props: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const params = await props.params;
@@ -20,7 +21,7 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
   return {
     title: 'Custom Murder Mystery Party Games for Adults (100% Online & Personalised) | Back Pocket Mysteries',
     description:
-      'Host a custom murder mystery party built around your actual friends. Personalised character dossiers, inside jokes, CCTV & text evidence, and voice-acted audio clues ready in ~20 minutes for 4–16 players.',
+      'Host a custom murder mystery party built around your actual friends. Personalised character dossiers, inside jokes, CCTV & text evidence, and voice-acted audio clues ready in ~20 minutes for 5–16 players.',
     keywords: [
       'murder mystery party game',
       'custom murder mystery game',
@@ -60,8 +61,11 @@ export default async function HomePage(props: {
 }) {
   const params = await props.params;
   const locale = params.locale;
-  const dict = await getDictionary(locale as Locale);
-  const publicMysteries = await getPublicMarketingMysteries();
+  const [dict, publicMysteries, livePricing] = await Promise.all([
+    getDictionary(locale as Locale),
+    getPublicMarketingMysteries(),
+    getLivePricingServer(),
+  ]);
   const featuredMystery = publicMysteries[0];
 
   const homeStructuredData = [
@@ -70,7 +74,7 @@ export default async function HomePage(props: {
       '@type': 'Product',
       name: 'Back Pocket Custom Murder Mystery Party Game Pack',
       description:
-        'Personalised murder mystery dinner party kit for 4 to 16 players, tailored to your real friends with custom digital character dossiers, crime scene evidence, and interactive audio briefings.',
+        'Personalised murder mystery dinner party kit for 5 to 16 players, tailored to your real friends with custom digital character dossiers, crime scene evidence, and interactive audio briefings.',
       image: ['https://backpocketmysteries.com/og-image.png'],
       brand: {
         '@type': 'Brand',
@@ -79,8 +83,8 @@ export default async function HomePage(props: {
       offers: {
         '@type': 'AggregateOffer',
         priceCurrency: 'GBP',
-        lowPrice: '15.00',
-        highPrice: '25.00',
+        lowPrice: livePricing.gbp.basic.toFixed(2),
+        highPrice: livePricing.gbp.grand.toFixed(2),
         offerCount: '3',
         availability: 'https://schema.org/InStock',
       },

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { getDictionary } from '@/lib/get-dictionary';
 import { Locale } from '@/lib/i18n-config';
 import { competitors } from '@/data/competitors';
+import { getLivePricingServer } from '@/lib/live-pricing';
 
 export async function generateMetadata(props: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const params = await props.params;
@@ -215,9 +216,19 @@ function StatusBadge({
 }
 
 export default async function CompareHubPage(props: { params: Promise<{ locale: string }> }) {
-  const params = await props.params;
-  const locale = params.locale;
+  const [{ locale }, livePricing] = await Promise.all([
+    props.params,
+    getLivePricingServer(),
+  ]);
   await getDictionary(locale as Locale);
+  const comparisonRows = FEATURE_COMPARISON_ROWS.map((row, idx) =>
+    idx === 0
+      ? {
+          ...row,
+          bpm: `From £${livePricing.gbp.basic} / $${livePricing.regional.USD?.basic ?? 19} (~£${(livePricing.gbp.basic / 6).toFixed(2)}/guest)`,
+        }
+      : row
+  );
 
   return (
     <div className="bg-white">
@@ -320,7 +331,7 @@ export default async function CompareHubPage(props: { params: Promise<{ locale: 
               </thead>
 
               <tbody className="divide-y divide-gray-100">
-                {FEATURE_COMPARISON_ROWS.map((row, idx) => (
+                {comparisonRows.map((row, idx) => (
                   <tr key={row.feature} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/40'}>
                     <td className="p-5 sm:p-6 align-top">
                       <div className="text-sm font-black text-brand-dark leading-snug">

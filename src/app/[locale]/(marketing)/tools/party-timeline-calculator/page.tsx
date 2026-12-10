@@ -2,6 +2,7 @@ import React from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import PartyCalculatorClient from '@/components/tools/PartyCalculatorClient';
+import { getLivePricingServer } from '@/lib/live-pricing';
 
 export async function generateMetadata(props: {
   params: Promise<{ locale: string }>;
@@ -54,28 +55,31 @@ export async function generateMetadata(props: {
   };
 }
 
-const CALCULATOR_FAQS = [
-  {
-    question: 'How much alcohol should I buy for a murder mystery dinner party?',
-    answer:
-      'For a standard 3-hour dinner party buzz, plan ~4 drinks per guest (roughly 0.8 bottles of wine/prosecco per person, or a mix of 2 welcome cocktails + half a bottle of wine each). If your crew is aiming for a late New Year’s Eve or Friendsmas session, bump up to 6–8 drinks per person and always grab 0.5 kg of ice per guest.',
-  },
-  {
-    question: 'How do I time dinner so I’m not stuck in the kitchen during the mystery?',
-    answer:
-      'Pick a resting-friendly main (like Glazed Roast Ham, Beef Bourguignon, or Baked Lasagne) that comes out of the oven 20–30 minutes before serving. Always lock in a 45-minute panic buffer for unexpected errands plus a 35-minute no-cooking Host Get-Ready window right before doors open.',
-  },
-  {
-    question: 'How do I split dinner party & murder mystery costs with friends politely?',
-    answer:
-      'Use our Per-Head Split calculator above to combine food, booze, decor, and the one-time £15–£25 Back Pocket Mystery pack, then tap “WhatsApp Split” to send a friendly, transparent menu & cost-per-person message ahead of the night.',
-  },
-];
-
 export default async function PartyTimelineCalculatorPage(props: {
   params: Promise<{ locale: string }>;
 }) {
-  const { locale } = await props.params;
+  const [{ locale }, livePricing] = await Promise.all([
+    props.params,
+    getLivePricingServer(),
+  ]);
+
+  const CALCULATOR_FAQS = [
+    {
+      question: 'How much alcohol should I buy for a murder mystery dinner party?',
+      answer:
+        'For a standard 3-hour dinner party buzz, plan ~4 drinks per guest (roughly 0.8 bottles of wine/prosecco per person, or a mix of 2 welcome cocktails + half a bottle of wine each). If your crew is aiming for a late New Year’s Eve or Friendsmas session, bump up to 6–8 drinks per person and always grab 0.5 kg of ice per guest.',
+    },
+    {
+      question: 'How do I time dinner so I’m not stuck in the kitchen during the mystery?',
+      answer:
+        'Pick a resting-friendly main (like Glazed Roast Ham, Beef Bourguignon, or Baked Lasagne) that comes out of the oven 20–30 minutes before serving. Always lock in a 45-minute panic buffer for unexpected errands plus a 35-minute no-cooking Host Get-Ready window right before doors open.',
+    },
+    {
+      question: 'How do I split dinner party & murder mystery costs with friends politely?',
+      answer:
+        `Use our Per-Head Split calculator above to combine food, booze, decor, and the one-time £${livePricing.gbp.basic}–£${livePricing.gbp.grand} Back Pocket Mystery pack, then tap “WhatsApp Split” to send a friendly, transparent menu & cost-per-person message ahead of the night.`,
+    },
+  ];
 
   const jsonLd = [
     {

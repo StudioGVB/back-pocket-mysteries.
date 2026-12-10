@@ -20,6 +20,7 @@ import {
 } from '@/app/actions/ai-guests';
 import { generateLandingDemoVoiceClueAction } from '@/app/actions/audio-generator';
 import ThemedSelect from '@/components/ui/ThemedSelect';
+import { useLivePricing } from '@/utils/use-live-pricing';
 
 export const PENDING_LANDING_GUEST_STORAGE_KEY = 'bpm_pending_landing_guest_v1';
 const LANDING_DEMO_GEN_COUNT_KEY = 'bpm_landing_demo_gen_count_v1';
@@ -170,6 +171,7 @@ export default function LandingGuestCreator({
 }: {
   locale?: string;
 }) {
+  const { gbp: liveGbp, regional: liveRegional } = useLivePricing();
   // 4-step quiz state: 1 = Create Suspect, 2 = 3 Live Clues (Text, Photo, Voice), 3 = Table Vote, 4 = Killer Reveal & Save
   const [quizStep, setQuizStep] = useState<1 | 2 | 3 | 4>(1);
   const [activeClueTab, setActiveClueTab] = useState<'text' | 'photo' | 'voice'>(
@@ -1954,7 +1956,7 @@ export default function LandingGuestCreator({
                   </div>
 
                   <p className="text-[10px] text-center text-white/60 font-bold">
-                    Send {displayFirstName}&apos;s suspect card to your group chat · Packs from £15 / $19 (~£2.50/guest)
+                    Send {displayFirstName}&apos;s suspect card to your group chat · Packs from £{liveGbp.basic} / ${liveRegional.USD?.basic ?? 19} (~£{(liveGbp.basic / 6).toFixed(2)}/guest)
                   </p>
                 </div>
               </div>

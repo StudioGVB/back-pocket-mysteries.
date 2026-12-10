@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { sendFreeToolPlanEmailAction } from '@/app/actions/marketing';
 import ThemedSelect from '@/components/ui/ThemedSelect';
+import { useLivePricing } from '@/utils/use-live-pricing';
 import {
   PARTY_THEMES,
   DIETARY_OPTIONS,
@@ -107,23 +108,23 @@ function getAppetiteBadge(guests: number, eatFor: number): { emoji: string; labe
 }
 
 function getMysteryTierForGuests(guests: number): {
+  tierKey: 'basic' | 'premium' | 'grand';
   tierName: string;
-  priceGbp: number;
   rounds: number;
   note: string;
 } {
   if (guests <= 6) {
-    return { tierName: 'Basic Pack (5–6 Suspects)', priceGbp: 15, rounds: 3, note: '3 investigation rounds' };
+    return { tierKey: 'basic', tierName: 'Basic Pack (5–6 Suspects)', rounds: 3, note: '3 investigation rounds' };
   }
   if (guests <= 10) {
-    return { tierName: 'Premium Pack (Up to 10 Suspects)', priceGbp: 20, rounds: 4, note: '4 investigation rounds' };
+    return { tierKey: 'premium', tierName: 'Premium Pack (Up to 10 Suspects)', rounds: 4, note: '4 investigation rounds' };
   }
   if (guests <= 16) {
-    return { tierName: 'Grand Pack (Up to 16 Suspects)', priceGbp: 25, rounds: 5, note: '5 investigation rounds' };
+    return { tierKey: 'grand', tierName: 'Grand Pack (Up to 16 Suspects)', rounds: 5, note: '5 investigation rounds' };
   }
   return {
+    tierKey: 'grand',
     tierName: `Grand Pack (16 Suspects + ${guests - 16} Free Extra Detectives)`,
-    priceGbp: 25,
     rounds: 5,
     note: '5 rounds + extra friends join £0 free!',
   };
@@ -135,6 +136,7 @@ function formatPortions(val: number): string {
 }
 
 export default function PartyCalculatorClient({ locale = 'en' }: { locale?: string }) {
+  const { getPrice: getLiveTierPrice } = useLivePricing();
   const [themeId, setThemeId] = useState<ThemeId>('christmas-nightmare');
   const [diningStyle, setDiningStyle] = useState<DiningStyle>('sit-down');
   const [dishIdx, setDishIdx] = useState(0);
@@ -524,7 +526,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
     (drinkingGuests * drunk.boozeCostPerHeadGbp + (guests - drinkingGuests) * 4.5) * budgetMult * curr.mult
   );
   const autoDecorCost = Math.round((budgetTier === 'budget' ? 12 : budgetTier === 'classic' ? 20 : 38) * curr.mult);
-  const mysteryCost = Math.round(mysteryTier.priceGbp * curr.mult);
+  const mysteryCost = getLiveTierPrice(mysteryTier.tierKey, currency);
 
   const foodCost = customFoodOverride !== '' && !isNaN(Number(customFoodOverride)) ? Math.max(0, Number(customFoodOverride)) : autoFoodCost;
   const boozeCost = customBoozeOverride !== '' && !isNaN(Number(customBoozeOverride)) ? Math.max(0, Number(customBoozeOverride)) : autoBoozeCost;

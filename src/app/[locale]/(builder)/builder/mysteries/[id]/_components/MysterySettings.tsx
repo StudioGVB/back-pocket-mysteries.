@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { useLivePricing } from '@/utils/use-live-pricing';
 
 type MysterySettingsProps = {
   mysteryId?: string;
@@ -23,6 +24,7 @@ export function MysterySettings({
   initialMinPlayers = 4,
   initialMaxPlayers = 10,
 }: MysterySettingsProps) {
+  const { gbp, regional } = useLivePricing();
   const params = useParams();
   const locale = (params?.locale as string) || 'en';
 
@@ -39,9 +41,9 @@ export function MysterySettings({
   const [status, setStatus] = useState(initialStatus || 'draft');
 
   const packageBrackets = [
-    { max: 6, rounds: 3, name: 'Basic Package', label: 'Basic (4–6 Players • 3 Rounds)', sub: '$19 Base • Requires 6 Characters & 3 Investigation Rounds' },
-    { max: 10, rounds: 4, name: 'Premium Package', label: 'Premium (4–10 Players • 4 Rounds)', sub: '$25 Base • Requires 10 Characters & 4 Investigation Rounds' },
-    { max: 16, rounds: 5, name: 'Grand Package', label: 'Grand (4–16 Players • 5 Rounds)', sub: '$33 Base • Requires 16 Characters & 5 Investigation Rounds' },
+    { max: 6, rounds: 3, name: 'Basic Package', label: 'Basic (5–6 Players • 3 Rounds)', sub: `£${gbp.basic} / $${regional.USD?.basic ?? 19} Base • Requires 6 Characters & 3 Investigation Rounds` },
+    { max: 10, rounds: 4, name: 'Premium Package', label: 'Premium (7–10 Players • 4 Rounds)', sub: `£${gbp.premium} / $${regional.USD?.premium ?? 25} Base • Requires 10 Characters & 4 Investigation Rounds` },
+    { max: 16, rounds: 5, name: 'Grand Package', label: 'Grand (11–16 Players • 5 Rounds)', sub: `£${gbp.grand} / $${regional.USD?.grand ?? 33} Base • Requires 16 Characters & 5 Investigation Rounds` },
   ];
 
   const selectedPkg = packageBrackets.find((p) => p.max === maxPlayers) || packageBrackets[0];
