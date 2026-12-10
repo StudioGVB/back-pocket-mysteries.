@@ -68,7 +68,7 @@ const CALCULATOR_FAQS = [
   {
     question: 'How do I split dinner party & murder mystery costs with friends politely?',
     answer:
-      'Use our Per-Head Split calculator above to combine food, booze, decor, and the flat-rate £15–£25 Back Pocket Mystery pack, then tap “WhatsApp Split” to send a friendly, transparent menu & cost-per-person message ahead of the night.',
+      'Use our Per-Head Split calculator above to combine food, booze, decor, and the one-time £15–£25 Back Pocket Mystery pack, then tap “WhatsApp Split” to send a friendly, transparent menu & cost-per-person message ahead of the night.',
   },
 ];
 

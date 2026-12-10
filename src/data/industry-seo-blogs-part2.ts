@@ -57,7 +57,7 @@ export const industrySeoBlogsPart2: BlogPost[] = [
               <td>$30 - $120 per box</td>
               <td>$45 - $85 + ~$25 printing/envelopes</td>
               <td>$950 - $2,800+ private booking</td>
-              <td><strong>£15 - £25 ($19 - $29) Flat Fee</strong></td>
+              <td><strong>£15–£25 ($19–$33) One-Time Pack</strong></td>
             </tr>
             <tr>
               <td><strong>Cost Per Guest (12 Guests)</strong></td>

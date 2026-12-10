@@ -1214,7 +1214,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
       kicker: 'FREE INVITE STUDIO • BACK POCKET MYSTERIES',
       headline: `Your ${partyTitle} Invite Pack Is Ready!`,
       summaryHtml,
-      ctaText: 'Turn This Dinner Into A Custom Murder Mystery (£15) →',
+      ctaText: 'Turn This Dinner Into A Custom Murder Mystery (From £15) →',
       ctaUrl: `https://backpocketmysteries.com/${locale}/themes?utm_source=tool_invite_generator&utm_medium=email`,
     });
 
@@ -2043,7 +2043,7 @@ export default function PartyInviteGeneratorClient({ locale = 'en' }: { locale?:
                 🍽️ Next: Food, Booze &amp; Cost Split →
               </Link>
               <Link href={`/${locale}/themes`} className="text-brand-pink hover:underline">
-                Turn This Night Into A Murder Mystery (£15) →
+                Turn This Night Into A Murder Mystery (From £15) →
               </Link>
             </div>
           </div>

@@ -38,7 +38,7 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
       type: 'website',
       images: [
         {
-          url: 'https://backpocketmysteries.com/moodboard/christmas/main-promo-murder.jpg',
+          url: 'https://backpocketmysteries.com/moodboard/christmas/main-christmas-cabin.jpg',
           width: 1200,
           height: 630,
           alt: 'Christmas Nightmare - Holiday Dinner Party Murder Mystery Theme',
@@ -49,7 +49,7 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
       card: 'summary_large_image',
       title,
       description,
-      images: ['https://backpocketmysteries.com/moodboard/christmas/main-promo-murder.jpg'],
+      images: ['https://backpocketmysteries.com/moodboard/christmas/main-christmas-cabin.jpg'],
     },
     alternates: {
       canonical: `https://backpocketmysteries.com/en/themes`,

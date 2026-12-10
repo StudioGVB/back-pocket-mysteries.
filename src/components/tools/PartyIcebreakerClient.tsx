@@ -121,7 +121,7 @@ export default function PartyIcebreakerClient({ locale = 'en' }: { locale?: stri
       kicker: `FREE TABLE DECK • ${spice.toUpperCase()} MODE`,
       headline: `Your ${deck.length}-Card Party Icebreaker Deck!`,
       summaryHtml: `<p style="margin:0 0 14px 0;color:#334155;font-size:14px;">Keep these prompts handy on your phone for Christmas dinner, office socials, or NYE drinks:</p><ol style="margin:0 0 16px 18px;padding:0;color:#1e191c;font-size:13px;line-height:1.6;">${cardsHtml}</ol>`,
-      ctaText: 'Upgrade Dinner To A Full Custom Murder Mystery (£15) →',
+      ctaText: 'Upgrade Dinner To A Full Custom Murder Mystery (From £15) →',
       ctaUrl: `https://backpocketmysteries.com/${locale}/themes/christmas-nightmare?utm_source=tool_icebreaker_deck&utm_medium=email`,
     });
 
@@ -298,7 +298,7 @@ export default function PartyIcebreakerClient({ locale = 'en' }: { locale?: stri
               Turn Your Real Friends Into Suspects In ~20 Mins
             </h3>
             <p className="text-xs text-slate-600 font-medium leading-relaxed">
-              Pick Clean (SFW/Family), Mild, or Spicy drama—cast 4 to 16 guests with illustrated portraits, leaked group chats, and voice-acted clues from just £15 flat.
+              Pick Clean (SFW/Family), Mild, Spicy, or Filthy drama—cast 5 to 16 guests with illustrated portraits, leaked group chats, and voice-acted clues, with one-time packs from £15 (Basic) to £25 (Grand).
             </p>
             <Link
               href={`/${locale}/themes/christmas-nightmare`}

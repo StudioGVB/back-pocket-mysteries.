@@ -878,7 +878,7 @@ export const OCCASION_SEO_PAGES: OccasionSeoPageData[] = [
     ],
     recommendedThemeSlug: 'christmas-nightmare',
     groupSizeLabel: '6 to 16 Teammates (+ Unlimited Free Detectives)',
-    prepTimeLabel: 'Clean (100% SFW) Tier • From £15 Flat Team Rate',
+    prepTimeLabel: 'Clean (100% SFW) Tier • One-Time Pack From £15',
     whyTitle: 'HR-Safe Holiday Fun Your Team Will Actually Look Forward To',
     whyParagraphs: [
       'Planning a work Christmas party is a minefield: you want something hilarious and memorable that works for introverts and extroverts alike, without risking awkward romantic subplots or questionable humour in front of management.',
@@ -896,9 +896,9 @@ export const OCCASION_SEO_PAGES: OccasionSeoPageData[] = [
           'Running a hybrid or remote holiday social? Everyone joins the synced 6-digit Game PIN lobby from their laptop or phone alongside your Zoom or Microsoft Teams call.',
       },
       {
-        title: 'Flat Team Rate (Fraction of Event Agency Pricing)',
+        title: 'One-Time Pack Pricing (Fraction of Event Agency Costs)',
         description:
-          'Skip £1,500+ corporate event actors. One flat £15–£25 pack covers up to 16 core suspects plus unlimited extra colleagues joining free as Guest Detectives.',
+          'Skip £1,500+ corporate event actors. One £15–£25 pack (priced by cast size) covers up to 16 core suspects plus unlimited extra colleagues joining free as Guest Detectives.',
       },
     ],
     faqs: [
@@ -936,7 +936,7 @@ export const OCCASION_SEO_PAGES: OccasionSeoPageData[] = [
       'custom friendsmas game online',
     ],
     recommendedThemeSlug: 'christmas-nightmare',
-    groupSizeLabel: '4 to 16 Friends (Only ~£2.50 / Guest)',
+    groupSizeLabel: '5 to 16 Friends (Only ~£2.50 / Guest)',
     prepTimeLabel: 'Ready in ~20 Mins • Built Around Your Group Chat',
     whyTitle: 'Why Friendsmas Was Practically Invented for a Custom Murder Mystery',
     whyParagraphs: [
@@ -947,7 +947,7 @@ export const OCCASION_SEO_PAGES: OccasionSeoPageData[] = [
       {
         title: 'Costs Less Than a Bottle of Prosecco (~£2.50/Guest)',
         description:
-          'Split a £15 Basic pack across 6 friends (or £19 across 8–10 friends) and every guest gets a custom illustrated dossier, voice-acted clues, and 2–3 hours of chaos.',
+          'Split a £15 Basic pack across 6 friends (or £20 Premium across 7–10 friends) and every guest gets a custom illustrated dossier, voice-acted clues, and 2–3 hours of chaos.',
       },
       {
         title: 'Built Around Courses & Mulled Wine Refills',
@@ -1060,7 +1060,7 @@ export const OCCASION_SEO_PAGES: OccasionSeoPageData[] = [
     whyTitle: 'Why a Personalised Murder Mystery Is the Best Last-Minute Christmas Gift',
     whyParagraphs: [
       'The best Christmas gifts create a memory everyone talks about all year—not another gadget gathering dust in January. A Back Pocket Mystery pack gives your recipient an entire hosted dinner party night built around their real friends’ names, quirks, and inside jokes.',
-      'Even if it’s December 23rd, Christmas Eve, or Christmas morning, there are zero postal delays or wrapping stress. One £15–£25 flat-rate pack covers up to 16 core guests (plus unlimited extra detectives), and can be played over Christmas week, Boxing Day, or saved for New Year’s Eve or a January dinner party.',
+      'Even if it’s December 23rd, Christmas Eve, or Christmas morning, there are zero postal delays or wrapping stress. One £15–£25 pack (priced by group size) covers up to 16 core guests (plus unlimited extra detectives), and can be played over Christmas week, Boxing Day, or saved for New Year’s Eve or a January dinner party.',
     ],
     highlights: [
       {

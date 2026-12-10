@@ -552,7 +552,7 @@ export default async function HomePage(props: {
                 num: '02',
                 tag: 'Choose the Vibe',
                 title: 'Pick Your Theme',
-                desc: 'Choose a human-written storyline, difficulty, and spice level — from work-friendly Clean to Spicy.',
+                desc: 'Choose a human-written storyline, difficulty, and spice level — from work-friendly Clean to Mild, Spicy & Filthy.',
                 style: 'bg-white text-brand-dark shadow-[6px_6px_0px_#120914]',
                 numStyle: 'bg-brand-dark text-white',
                 tagStyle: 'text-brand-pink',
@@ -645,7 +645,7 @@ export default async function HomePage(props: {
               </h2>
             </div>
             <p className="text-gray-500 font-medium text-sm sm:text-base max-w-sm leading-relaxed">
-              From intimate four-to-six-person dining tables to sixteen-guest milestone weekends, every dossier is tailored to the room.
+              From intimate five-to-six-person dining tables to sixteen-guest milestone weekends, every dossier is tailored to the room.
             </p>
           </div>
 
@@ -653,42 +653,42 @@ export default async function HomePage(props: {
             {[
               {
                 num: 'I',
-                meta: '4–16 Guests · Milestone Nights',
+                meta: '5–16+ Guests · Milestone Nights',
                 title: dict.home.occasions.items.birthdays.title,
                 desc: dict.home.occasions.items.birthdays.desc,
                 href: `/${locale}/occasions/birthday-murder-mystery-party-games`,
               },
               {
                 num: 'II',
-                meta: '4–16 Guests · Weekend Away',
+                meta: '5–16+ Guests · Weekend Away',
                 title: dict.home.occasions.items.hens.title,
                 desc: dict.home.occasions.items.hens.desc,
                 href: `/${locale}/occasions/hen-party-bachelorette-murder-mystery-games`,
               },
               {
                 num: 'III',
-                meta: '4–10 Guests · Hosted at Home',
+                meta: '5–10 Guests · Hosted at Home',
                 title: dict.home.occasions.items.dinner.title,
                 desc: dict.home.occasions.items.dinner.desc,
                 href: `/${locale}/occasions/dinner-party-murder-mystery-games-for-adults`,
               },
               {
                 num: 'IV',
-                meta: '4–16 Guests · 90-Min Run Sheet',
+                meta: '5–16+ Guests · 90-Min Run Sheet',
                 title: dict.home.occasions.items.corporate.title,
                 desc: dict.home.occasions.items.corporate.desc,
                 href: `/${locale}/custom-murder-mystery`,
               },
               {
                 num: 'V',
-                meta: '4–10 Guests · Annual Hosting',
+                meta: '5–10 Guests · Annual Hosting',
                 title: dict.home.occasions.items.friends.title,
                 desc: dict.home.occasions.items.friends.desc,
                 href: `/${locale}/occasions/small-group-murder-mystery-games-4-6-8-players`,
               },
               {
                 num: 'VI',
-                meta: '4–16 Guests · Family & Friends',
+                meta: '5–16+ Guests · Family & Friends',
                 title: dict.home.occasions.items.engagement.title,
                 desc: dict.home.occasions.items.engagement.desc,
                 href: `/${locale}/occasions/dinner-party-murder-mystery-games-for-adults`,
@@ -760,7 +760,7 @@ export default async function HomePage(props: {
                   [dict.home.compare.table.f2, '✓ (AI-tailored)', '✓ (Manual & slow)', '✓ (Basic)'],
                   [dict.home.compare.table.f3, '✓', '✗', '✗'],
                   [dict.home.compare.table.f4, '~20 min', '3–21 days', 'Hours of prompting'],
-                  [dict.home.compare.table.f5, <PriceDisplay key="p1" tier="basic" locale={locale as Locale} />, '$60–$150+', '$20/mo + DIY layout'],
+                  [dict.home.compare.table.f5, <span key="p1"><PriceDisplay tier="basic" locale={locale as Locale} />–<PriceDisplay tier="grand" locale={locale as Locale} /></span>, '$60–$150+', '$20/mo + DIY layout'],
                   [dict.home.compare.table.f6, '✓', 'Depends', '✗'],
                 ].map(([feat, bpm, etsy, ai], i) => (
                   <tr key={i} className={i % 2 === 0 ? 'bg-white' : 'bg-brand-gray'}>
@@ -960,7 +960,7 @@ export default async function HomePage(props: {
                 Be One of Our First 50 Sign-Ups &amp; Get a 6-Player Custom Mystery <span className="text-brand-pink italic">100% Free</span>
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 font-medium leading-relaxed">
-                Lock in one of the first 50 VIP spots in 10 seconds (no credit card needed) and we&apos;ll email you a <strong>single-use 100%-off Founding Host voucher code</strong> good for any 6-Player (Basic Tier • 4–6 suspects) custom murder mystery pack (valued at <PriceDisplay tier="basic" locale={locale as Locale} />).
+                Lock in one of the first 50 VIP spots in 10 seconds (no credit card needed) and we&apos;ll email you a <strong>single-use 100%-off Founding Host voucher code</strong> good for any 6-Player (Basic Tier • 5–6 suspects) custom murder mystery pack (valued at <PriceDisplay tier="basic" locale={locale as Locale} />).
               </p>
             </div>
             <div className="flex flex-col sm:flex-row items-center gap-3 shrink-0 relative z-10 w-full lg:w-auto">
@@ -986,7 +986,8 @@ export default async function HomePage(props: {
                 {dict.home.ctaSection.title.split('better')[1]}
               </h2>
               <p className="text-gray-400 text-xl lg:text-2xl mb-4 font-bold max-w-xl mx-auto">
-                {dict.home.ctaSection.desc.replace('{{price}}', '')} <PriceDisplay tier="basic" locale={locale as Locale} /> - ready in ~20 mins.
+                {dict.home.ctaSection.desc.replace('{{price}}.', '').replace('{{price}}', '').trim()}{' '}
+                <PriceDisplay tier="basic" locale={locale as Locale} /> · ready in ~20 mins.
               </p>
               <p className="text-gray-500 text-sm font-bold mb-12 uppercase tracking-widest">{dict.home.ctaSection.meta}</p>
               <Link href={`/${locale}/login`} className="inline-block px-14 py-6 bg-brand-pink text-white rounded-full font-black uppercase tracking-[0.2em] text-sm hover:bg-white hover:text-brand-pink transition-all shadow-2xl hover:translate-y-[-4px] active:scale-95">

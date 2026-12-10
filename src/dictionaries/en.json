@@ -128,7 +128,7 @@
   },
   "pricing": {
     "title": "One pack. Your whole night.",
-    "subtitle": "Priced flat by character cast size - $0 extra per-player fees and $0 subscriptions required. Play as a full-cast dinner party OR solve it solo, as a couple, or in a small group!",
+    "subtitle": "One-time pack pricing by character cast size — zero per-player fees and no subscriptions required. Play as a full-cast dinner party OR solve it solo, as a couple, or in a small group!",
     "mostPopular": "Most Popular",
     "event": "/ event",
     "bestFor": "Best for:",
@@ -208,7 +208,7 @@
     },
     "cta": {
       "title": "Ready to build, your mystery?",
-      "desc": "Pick a theme, add your guests, and download your personalised pack. From {{price}}.",
+      "desc": "Pick a theme, add your guests, and launch your personalised mystery. Packs from {{price}}.",
       "ctaThemes": "Browse Themes",
       "ctaPricing": "See Pricing"
     }

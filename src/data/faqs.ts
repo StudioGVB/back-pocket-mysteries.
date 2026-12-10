@@ -79,7 +79,7 @@ export const faqsData: FAQ[] = [
   {
     category: "Pricing & Purchasing",
     q: "How much does a custom mystery cost?",
-    a: "We charge a single flat one-time price per event based on the mystery's character cast bracket: Basic (up to 6 characters • 3 rounds), Premium (up to 10 characters • 4 rounds), or Grand (up to 16 characters • 5 rounds). There are $0 per-player add-on fees and no subscriptions required."
+    a: "We charge a one-time pack price per event based on the mystery's character cast bracket: Basic (up to 6 characters • 3 rounds — £15 / $19), Premium (up to 10 characters • 4 rounds — £20 / $25), or Grand (up to 16 characters • 5 rounds — £25 / $33). There are zero per-player add-on fees and no subscriptions required."
   },
   {
     category: "Pricing & Purchasing",
@@ -104,12 +104,12 @@ export const faqsData: FAQ[] = [
   {
     category: "Pricing & Purchasing",
     q: "Can I buy a mystery as a gift for someone else?",
-    a: "Yes! You can purchase a pack and use the '🔁 Transfer Host' button inside My Mysteries to transfer full host ownership to the recipient's email address."
+    a: "Yes! Visit our Gift Builder (/en/gift) to send a Mystery Pack Pass or flexible Store Credit with a custom themed card—deliver instantly or schedule for Christmas morning / their birthday, plus print a keepsake card for under the tree. You can also transfer any pack you already own via the '🔁 Transfer Host' button inside My Mysteries."
   },
   {
     category: "Pricing & Purchasing",
     q: "Do you offer refunds?",
-    a: "Because our products are highly customized digital downloads generated specifically for your cast upon purchase, we generally cannot offer refunds once the pack is generated. However, if there is a technical issue with your pack, contact us and we will fix it immediately."
+    a: "Because our products are highly customized digital game packs generated specifically for your cast upon purchase, we generally cannot offer refunds once the pack is generated. However, if there is a technical issue with your pack, contact us and we will fix it immediately."
   },
   {
     category: "Pricing & Purchasing",
@@ -124,7 +124,7 @@ export const faqsData: FAQ[] = [
   {
     category: "Pricing & Purchasing",
     q: "Are there any hidden fees?",
-    a: "None. The single flat package price you see on the Pricing page for your character cast bracket is the final price."
+    a: "None. The one-time package price you see on the Pricing page for your character cast bracket is the final price—and your guests pay £0 / $0 to join."
   },
 
   // Gameplay & Hosting

@@ -53,7 +53,7 @@ export default async function GiftPage(props: {
               Gift a <span className="text-brand-pink italic">Murder Mystery</span> Night
             </h1>
             <p className="text-sm sm:text-base text-gray-500 font-medium mt-2.5 max-w-2xl leading-relaxed">
-              Gift a generic Mystery Pack Pass or flexible Store Credit, choose a card theme, schedule delivery for Christmas morning or any date, and print a keepsake card for under the tree.
+              Gift a Mystery Pack Pass or flexible Store Credit, choose a card theme, schedule delivery for Christmas morning or any date, and print a keepsake card for under the tree.
             </p>
           </div>
           <Link

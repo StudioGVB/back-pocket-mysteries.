@@ -19,6 +19,11 @@ import {
   stripFormatTagFromNotes,
   stripAllInternalMetadataTags,
 } from '@/utils/clue-format';
+import {
+  compileCluePromptSpecDeterministically,
+  embedCluePromptSpec,
+  inferClueModality,
+} from '@/utils/clue-prompt-spec';
 import { recommendDifficultyFromPlotAndClues } from '@/utils/architect-difficulty-recommender';
 import {
   cacheMysterySnapshot,
@@ -1966,7 +1971,17 @@ export async function transferBlueprintToDraftMysteryBaseAction(params: {
         ]
           .filter(Boolean)
           .join(' ');
-        const internalNotesWithFormat = embedFormatTagInNotes(notesBody, fmt);
+        const compiledSpec = compileCluePromptSpecDeterministically({
+          modality: inferClueModality(fmt, { format: fmt, title: c.title, description: c.description }),
+          clueFormat: fmt,
+          clueTitle: c.title,
+          clueDescription: c.description,
+          shortPrompt: c.generationPrompt || c.title,
+          roundNumber: c.roundNumber || 1,
+          spiceCeiling: (normalizedSpice as any) || 'mild',
+        });
+        const internalNotesWithSpec = embedCluePromptSpec(notesBody, compiledSpec);
+        const internalNotesWithFormat = embedFormatTagInNotes(internalNotesWithSpec, fmt);
 
         const validClueType =
           fmt === 'physical_prop' || fmt === 'cctv'
@@ -2008,7 +2023,7 @@ export async function transferBlueprintToDraftMysteryBaseAction(params: {
           linked_plot_beat_id: linkedPlotBeatId,
           linked_subplot_beat_id: linkedSubplotBeatId,
           internal_notes: stripFormatTagFromNotes(internalNotesWithFormat),
-          generation_prompt: c.generationPrompt || '',
+          generation_prompt: compiledSpec.fullAiPrompt,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         });
@@ -2028,7 +2043,7 @@ export async function transferBlueprintToDraftMysteryBaseAction(params: {
           linked_plot_beat_id: linkedPlotBeatId,
           linked_subplot_beat_id: linkedSubplotBeatId,
           internal_notes: internalNotesWithFormat,
-          generation_prompt: c.generationPrompt || '',
+          generation_prompt: compiledSpec.fullAiPrompt,
         };
       });
 

@@ -76,7 +76,7 @@ export const industrySeoBlogsPart1: BlogPost[] = [
           <tbody>
             <tr>
               <td><strong>Custom AI Reality-TV Mystery (<a href="/en/themes">Love On The Rocks</a>)</strong></td>
-              <td><strong>$24 / £20 Flat Total</strong></td>
+              <td><strong>$25 / £20 One-Time Pack</strong></td>
               <td><strong>~$2.40 / £2.00</strong></td>
               <td>~30 mins (AI generates scripts, audio wiretaps &amp; live 6-digit PIN lobby)</td>
               <td><strong>10/10</strong> - Role-only casting uses real names; zero script memorization</td>
@@ -375,7 +375,7 @@ export const industrySeoBlogsPart1: BlogPost[] = [
                 <td><strong>AI-Personalized Hybrid Mysteries (<a href="/en/custom-murder-mystery">Back Pocket Mysteries</a>)</strong></td>
                 <td>Fastest-growing digital party category</td>
                 <td>Combines custom guest storytelling + mobile PIN lobby + dinner party hospitality</td>
-                <td>None - scales from 4 to 16 suspects for a single flat fee of £15–£25 ($19–$29).</td>
+                <td>None - scales from 5 to 16 suspects for a one-time pack price of £15–£25 ($19–$33).</td>
               </tr>
             </tbody>
           </table>

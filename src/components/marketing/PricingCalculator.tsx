@@ -275,7 +275,7 @@ export default function PricingCalculator({
             <div className="border-t border-white/20 pt-6 mb-10 flex justify-between items-end">
               <div>
                 <span className="block text-xs font-black uppercase tracking-[0.2em] text-gray-400 mb-1">
-                  Flat Total Due
+                  One-Time Pack Total
                 </span>
                 <div className="flex items-baseline gap-3">
                   <span className="text-5xl font-black tracking-tighter text-white">

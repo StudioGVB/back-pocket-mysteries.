@@ -9,6 +9,12 @@ import {
   shuffleCluesAcrossRounds,
 } from '@/utils/clue-format';
 import { findBracketedJsonTagSpans } from '@/utils/json-tag-codec';
+import {
+  compileCluePromptSpecDeterministically,
+  embedCluePromptSpec,
+  extractCluePromptSpec,
+  inferClueModality,
+} from '@/utils/clue-prompt-spec';
 import { getCharacterRoleTitle, hydrateTextWithCharacters, stripEmDashes } from '@/utils/hydration';
 import {
   LOTR_GOSSIP_MOODBOARD,
@@ -2467,8 +2473,33 @@ function normalizeClueList(
   const normalized = clues.filter((c: any) => !isLiveCarrierClue(c)).map((c: any) => {
     const cleanTitle = replaceLegacyNamesWithRoleTokens(c.title, dynamicRules);
     const cleanDesc = replaceLegacyNamesWithRoleTokens(c.description, dynamicRules);
-    const cleanRawNotes = c.internal_notes ? replaceLegacyNamesWithRoleTokens(c.internal_notes, dynamicRules) : c.internal_notes;
+    let cleanRawNotes = c.internal_notes ? replaceLegacyNamesWithRoleTokens(c.internal_notes, dynamicRules) : c.internal_notes;
     const cleanPrompt = c.prompt_template ? replaceLegacyNamesWithRoleTokens(c.prompt_template, dynamicRules) : c.prompt_template;
+
+    const canonicalChristmasSpec = CHRISTMAS_NIGHTMARE_CLUES.find((cc) => cc.legacyId === c.id);
+    const resolvedFormat =
+      c.format || extractFormatTagFromNotes(cleanRawNotes) || canonicalChristmasSpec?.format || null;
+
+    // Ensure every live clue has a compiled two-layer [PROMPT_SPEC] (Short Prompt + Full AI Prompt)
+    let resolvedGenerationPrompt = c.generation_prompt || '';
+    const existingPromptSpec = extractCluePromptSpec(cleanRawNotes);
+    if (!existingPromptSpec && (cleanTitle || cleanDesc)) {
+      const compiledSpec = compileCluePromptSpecDeterministically({
+        modality: inferClueModality(resolvedFormat, {
+          ...c,
+          title: cleanTitle,
+          description: cleanDesc,
+          format: resolvedFormat,
+        }),
+        clueFormat: resolvedFormat,
+        clueTitle: cleanTitle,
+        clueDescription: cleanDesc,
+        shortPrompt: c.generation_prompt || cleanTitle,
+        roundNumber: Number(c.round_number) || undefined,
+      });
+      cleanRawNotes = embedCluePromptSpec(cleanRawNotes || '', compiledSpec);
+      resolvedGenerationPrompt = compiledSpec.fullAiPrompt;
+    }
 
     if (
       supabase &&
@@ -2476,7 +2507,8 @@ function normalizeClueList(
       (cleanTitle !== c.title ||
         cleanDesc !== c.description ||
         cleanRawNotes !== c.internal_notes ||
-        cleanPrompt !== c.prompt_template)
+        cleanPrompt !== c.prompt_template ||
+        resolvedGenerationPrompt !== (c.generation_prompt || ''))
     ) {
       supabase
         .from('clues')
@@ -2485,12 +2517,12 @@ function normalizeClueList(
           description: cleanDesc,
           internal_notes: cleanRawNotes,
           prompt_template: cleanPrompt,
+          generation_prompt: resolvedGenerationPrompt,
         })
         .eq('id', c.id)
         .then(() => {}, () => {});
     }
 
-    const canonicalChristmasSpec = CHRISTMAS_NIGHTMARE_CLUES.find((cc) => cc.legacyId === c.id);
     const rawAudioUrl =
       c.audio_url || extractAudioUrlFromNotes(cleanRawNotes) || canonicalChristmasSpec?.audio_url || null;
     const resolvedAudioUrl = resolveLocalMysteryAudioUrl(c.mystery_id, c.id, rawAudioUrl);
@@ -2500,7 +2532,8 @@ function normalizeClueList(
       title: cleanTitle,
       description: cleanDesc,
       prompt_template: cleanPrompt,
-      format: c.format || extractFormatTagFromNotes(cleanRawNotes) || canonicalChristmasSpec?.format || null,
+      generation_prompt: resolvedGenerationPrompt,
+      format: resolvedFormat,
       audio_url: resolvedAudioUrl,
       voice_region: c.voice_region || extractVoiceRegionFromNotes(cleanRawNotes) || canonicalChristmasSpec?.voice_region || (resolvedAudioUrl ? 'en-AU' : null),
       internal_notes: stripFormatTagFromNotes(cleanRawNotes),
@@ -2543,15 +2576,34 @@ export const getCluesByMysteryId = cache(async (mysteryId: string) => {
 
 export async function createClue(clue: Database['public']['Tables']['clues']['Insert']) {
   const supabase = await createClient();
+
+  let clueToInsert = clue;
+  if (!extractCluePromptSpec(clue.internal_notes) && (clue.title || clue.description)) {
+    const fmt = (clue as any).format || extractFormatTagFromNotes(clue.internal_notes) || null;
+    const compiledSpec = compileCluePromptSpecDeterministically({
+      modality: inferClueModality(fmt, clue),
+      clueFormat: fmt,
+      clueTitle: clue.title || '',
+      clueDescription: clue.description || '',
+      shortPrompt: clue.generation_prompt || clue.title || '',
+      roundNumber: Number((clue as any).round_number) || undefined,
+    });
+    clueToInsert = {
+      ...clue,
+      internal_notes: embedCluePromptSpec(clue.internal_notes || '', compiledSpec),
+      generation_prompt: compiledSpec.fullAiPrompt,
+    };
+  }
+
   const { data, error } = await supabase
     .from('clues')
-    .insert(clue)
+    .insert(clueToInsert)
     .select()
     .single();
 
   if (error) {
     if (
-      (clue.format !== undefined || clue.audio_url !== undefined || clue.voice_region !== undefined) &&
+      (clueToInsert.format !== undefined || clueToInsert.audio_url !== undefined || clueToInsert.voice_region !== undefined) &&
       (error.message?.includes('format') ||
         error.message?.includes('audio_url') ||
         error.message?.includes('voice_region') ||
@@ -2559,10 +2611,10 @@ export async function createClue(clue: Database['public']['Tables']['clues']['In
         error.code === '42703' ||
         error.code === '23514')
     ) {
-      const { format, audio_url, voice_region, ...rest } = clue;
+      const { format, audio_url, voice_region, ...rest } = clueToInsert;
       const fallbackPayload = {
         ...rest,
-        internal_notes: embedFormatTagInNotes(clue.internal_notes, format, {
+        internal_notes: embedFormatTagInNotes(clueToInsert.internal_notes, format, {
           audioUrl: audio_url,
           voiceRegion: voice_region,
         }),

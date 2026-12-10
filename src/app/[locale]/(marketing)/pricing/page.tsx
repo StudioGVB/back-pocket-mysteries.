@@ -14,7 +14,7 @@ export async function generateMetadata(props: { params: Promise<{ locale: string
   const locale = params.locale;
   const dict = await getDictionary(locale as Locale);
   
-  const title = `Pricing — Flat Group Rate From £15 (Guests Pay £0) | Back Pocket Mysteries`;
+  const title = `Pricing — One-Time Pack Pricing From £15 (Guests Pay £0) | Back Pocket Mysteries`;
   const description = dict.pricing.subtitle;
   const canonicalUrl = `https://backpocketmysteries.com/en/pricing`;
 
@@ -69,7 +69,7 @@ export default async function PricingPage(props: {
       ],
       cta: 'Browse Mysteries',
       featured: false,
-      bestFor: 'INTIMATE PARTIES (4–6 PLAYERS + EXTRA DETECTIVES) OR SOLO/COUPLE CASE FILES',
+      bestFor: 'INTIMATE PARTIES (5–6 SUSPECTS + EXTRA DETECTIVES) OR SOLO/COUPLE CASE FILES',
       billingPeriod: 'event' as const
     },
     {
@@ -147,7 +147,7 @@ export default async function PricingPage(props: {
               Get Our 6-Player Basic Mystery Pack <span className="text-brand-pink italic">100% Free</span>
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 font-medium leading-relaxed">
-              The first 50 hosts on our pre-launch VIP list receive a single-use 100%-off promo code on launch day good for any 6-Player (Basic Tier • 4–6 suspects) custom mystery pack (valued at <PriceDisplay tier="basic" locale={locale as Locale} />).
+              The first 50 hosts on our pre-launch VIP list receive a single-use 100%-off promo code on launch day good for any 6-Player (Basic Tier • 5–6 suspects) custom mystery pack (valued at <PriceDisplay tier="basic" locale={locale as Locale} />).
             </p>
           </div>
           <Link
