@@ -266,8 +266,14 @@ export function runDeterministicClueChecks({
   // 1. Raw Token Leak Check (catches BOTH unresolved {{...}} after hydration AND unknown/typo'd {{Role}} tokens in raw text)
   const hydratedTokenMatches = combinedHydrated.match(/\{\{[^}]+\}\}/g) || [];
   const rawTokenMatches = `${rawTitle}\n${rawDesc}`.match(/\{\{([^}]+)\}\}/g) || [];
-  const knownRoleRoots = new Set(
-    characters.flatMap((c: any) => {
+  const knownRoleRoots = new Set([
+    'victim',
+    'the victim',
+    'killer',
+    'the killer',
+    'assistant',
+    'the accomplice',
+    ...characters.flatMap((c: any) => {
       const baseRole = getBaseCharacterRoleTitle(c).toLowerCase().trim();
       const role = getCharacterRoleTitle(c).toLowerCase().trim();
       const rawRoleProp = String(c?.profile_data?.role_title || '').toLowerCase().trim();
@@ -284,12 +290,15 @@ export function runDeterministicClueChecks({
         rawName.replace(/^the\s+/, ''),
         guest,
       ].filter(Boolean);
-    })
-  );
+    }),
+  ]);
   const unknownRawTokens = rawTokenMatches.filter((tok) => {
     const inner = tok.slice(2, -2).trim().toLowerCase();
     const root = inner
-      .replace(/_(he|him|his|himself|she|her|hers|herself|sibling|spouse|inlaw|possessive|role|name|first)$/i, '')
+      .replace(
+        /(?:_|\s+)(he|him|his|hes|himself|she|her|hers|herself|sibling|spouse|inlaw|possessive|role|name|first|firstname|last|lastname|surname|full|fullname|initial|outfit)$/i,
+        ''
+      )
       .trim();
     if (!root) return true;
     const stripped = root.replace(/^the\s+/, '');
@@ -777,8 +786,14 @@ export function validateTextClueDeterministically(input: {
   }
 
   // Unknown {{token}} leak check
-  const knownRoots = new Set(
-    (input.characters || []).flatMap((c: any) => {
+  const knownRoots = new Set([
+    'victim',
+    'the victim',
+    'killer',
+    'the killer',
+    'assistant',
+    'the accomplice',
+    ...(input.characters || []).flatMap((c: any) => {
       const baseRole = getBaseCharacterRoleTitle(c).toLowerCase().trim();
       const r = getCharacterRoleTitle(c).toLowerCase().trim();
       const rawRoleProp = String(c?.profile_data?.role_title || '').toLowerCase().trim();
@@ -795,13 +810,13 @@ export function validateTextClueDeterministically(input: {
         rawName.replace(/^the\s+/, ''),
         n,
       ].filter(Boolean);
-    })
-  );
+    }),
+  ]);
   const rawTokens = rawDesc.match(/\{\{([^}]+)\}\}/g) || [];
   const unknownTokens = rawTokens.filter((tok) => {
     const inner = tok.slice(2, -2).trim().toLowerCase();
     const root = inner.replace(
-      /_(he|him|his|himself|she|her|hers|herself|sibling|spouse|inlaw|possessive|role|name|first|outfit)$/i,
+      /(?:_|\s+)(he|him|his|hes|himself|she|her|hers|herself|sibling|spouse|inlaw|possessive|role|name|first|firstname|last|lastname|surname|full|fullname|initial|outfit)$/i,
       ''
     );
     return knownRoots.size > 0 && !knownRoots.has(root) && !knownRoots.has(root.replace(/^the\s+/, ''));

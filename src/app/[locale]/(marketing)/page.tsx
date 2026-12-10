@@ -204,7 +204,7 @@ export default async function HomePage(props: {
                     From <PriceDisplay tier="basic" locale={locale as Locale} />
                   </p>
                   <p className="text-[11px] font-semibold text-slate-500 mt-1">
-                    Flat rate · 4–16+ players
+                    Per pack · 5–16+ players
                   </p>
                 </div>
                 <div>

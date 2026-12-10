@@ -256,12 +256,21 @@ export async function synthesizeSpeechLine({
 
   const url = `${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`;
 
-  const resolvedSettings: Record<string, any> = {
-    stability: voiceSettings?.stability ?? emotionPreset.stability ?? 0.44,
-    similarity_boost: voiceSettings?.similarity_boost ?? emotionPreset.similarity_boost ?? 0.88,
-    style: voiceSettings?.style ?? emotionPreset.style ?? 0.38,
-    use_speaker_boost: voiceSettings?.use_speaker_boost ?? true,
-  };
+  const resolvedSettings: Record<string, any> = isV3
+    ? {
+        // ElevenLabs v3 expects discrete stability (0.0 Creative / 0.5 Natural / 1.0 Robust)
+        // and style=0 so inline [emotion] vocal cues drive acting without drifting AU/GB accents to en-US.
+        stability: voiceSettings?.stability ?? 0.5,
+        similarity_boost: voiceSettings?.similarity_boost ?? 0.96,
+        style: voiceSettings?.style ?? 0.0,
+        use_speaker_boost: voiceSettings?.use_speaker_boost ?? true,
+      }
+    : {
+        stability: voiceSettings?.stability ?? emotionPreset.stability ?? 0.44,
+        similarity_boost: voiceSettings?.similarity_boost ?? emotionPreset.similarity_boost ?? 0.88,
+        style: voiceSettings?.style ?? emotionPreset.style ?? 0.38,
+        use_speaker_boost: voiceSettings?.use_speaker_boost ?? true,
+      };
   if (typeof (voiceSettings?.speed ?? emotionPreset.speed) === 'number' && !isV3) {
     const spd = voiceSettings?.speed ?? emotionPreset.speed ?? 1.0;
     if (spd >= 0.7 && spd <= 1.2 && spd !== 1.0) {

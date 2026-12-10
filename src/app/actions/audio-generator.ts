@@ -590,7 +590,10 @@ export async function generateAudioClueAction({
     const MAX_AUDIO_ATTEMPTS = 4;
     const accumulatedPhoneticOverrides: Record<string, string> = {};
     let expressiveBoost = false;
-    let activeModel: ElevenLabsModelId = modelId;
+    let activeModel: ElevenLabsModelId =
+      modelId === DEFAULT_ELEVENLABS_MODEL && (voiceRegion === 'en-AU' || voiceRegion === 'en-GB')
+        ? 'eleven_v3'
+        : modelId;
 
     let mergedMp3Buffer = await renderFullAudioTake({
       activeModelId: activeModel,
@@ -638,10 +641,15 @@ export async function generateAudioClueAction({
         }
       }
 
-      // 2. If tone/emotion sounded flat, boost expressiveness (and upgrade to eleven_v3 on attempt 3!)
+      // 2. If accent drifted (e.g. multilingual_v2 flattening en-AU/en-GB toward en-US), immediately upgrade to eleven_v3
+      if (!audioListenVerification.accentMatch && activeModel !== 'eleven_v3') {
+        activeModel = 'eleven_v3';
+      }
+
+      // 2b. If tone/emotion sounded flat, boost expressiveness (and upgrade to eleven_v3 on later attempts)
       if (audioListenVerification.toneTooFlat || !audioListenVerification.toneAndEmotionMatch) {
         expressiveBoost = true;
-        if (attempt === MAX_AUDIO_ATTEMPTS && activeModel !== 'eleven_v3') {
+        if (attempt >= MAX_AUDIO_ATTEMPTS - 1 && activeModel !== 'eleven_v3') {
           activeModel = 'eleven_v3';
         }
       }

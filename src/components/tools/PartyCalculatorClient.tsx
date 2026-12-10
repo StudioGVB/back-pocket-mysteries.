@@ -113,19 +113,19 @@ function getMysteryTierForGuests(guests: number): {
   note: string;
 } {
   if (guests <= 6) {
-    return { tierName: 'Basic Pack (Up to 6 Core Roles)', priceGbp: 15, rounds: 3, note: '3 investigation rounds' };
+    return { tierName: 'Basic Pack (5–6 Suspects)', priceGbp: 15, rounds: 3, note: '3 investigation rounds' };
   }
   if (guests <= 10) {
-    return { tierName: 'Premium Pack (Up to 10 Core Roles)', priceGbp: 19, rounds: 4, note: '4 investigation rounds' };
+    return { tierName: 'Premium Pack (Up to 10 Suspects)', priceGbp: 20, rounds: 4, note: '4 investigation rounds' };
   }
   if (guests <= 16) {
-    return { tierName: 'Grand Pack (Up to 16 Core Roles)', priceGbp: 25, rounds: 5, note: '5 investigation rounds' };
+    return { tierName: 'Grand Pack (Up to 16 Suspects)', priceGbp: 25, rounds: 5, note: '5 investigation rounds' };
   }
   return {
-    tierName: `Grand Pack (16 Core + ${guests - 16} Free Extra Detectives)`,
+    tierName: `Grand Pack (16 Suspects + ${guests - 16} Free Extra Detectives)`,
     priceGbp: 25,
     rounds: 5,
-    note: '5 rounds + unlimited extra friends join £0 free!',
+    note: '5 rounds + extra friends join £0 free!',
   };
 }
 
@@ -989,7 +989,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
       kicker: `FREE HOST RUN-SHEET • ${theme.label.toUpperCase()}`,
       headline: `Your Panic-Proof ${theme.label} Party Plan!`,
       summaryHtml,
-      ctaText: `Launch ${theme.mysteryTitle} (${curr.symbol}${mysteryCost} Flat Rate) →`,
+      ctaText: `Launch ${theme.mysteryTitle} (${curr.symbol}${mysteryCost} One-Time Pack) →`,
       ctaUrl: `https://backpocketmysteries.com/${locale}/themes/${theme.mysterySlug}?utm_source=tool_party_calculator&utm_medium=email`,
     });
 
@@ -2021,7 +2021,7 @@ export default function PartyCalculatorClient({ locale = 'en' }: { locale?: stri
                 <span>{theme.emoji}</span>
                 <span>
                   Explore {theme.mysteryTitle} ({curr.symbol}
-                  {mysteryCost} Flat Rate) →
+                  {mysteryCost} One-Time Pack) →
                 </span>
               </Link>
             </div>

@@ -1027,11 +1027,12 @@ Respond with VALID JSON ONLY:
 
       const expAge = normAge(exp.age);
       const obsAge = normAge(obs.heardAgeBracket);
-      // Fail clear age clashes (e.g. young vs old, or old vs young; allow mild young/middle_aged border only if expected unspecified)
+      // Fail clear generational age clashes (20s young vs 65+ old, or vice versa).
+      // Allow natural 20s-30s adult boundary (young <-> middle_aged) since heated/threatening delivery naturally deepens pitch.
       const hardAgeClash =
         (expAge === 'young' && obsAge === 'old') ||
         (expAge === 'old' && obsAge === 'young') ||
-        (Boolean(exp.age) && expAge !== obsAge && !(expAge === 'middle_aged' && obsAge === 'young'));
+        (expAge === 'old' && obsAge === 'middle_aged');
       if (hardAgeClash) {
         ageMatch = false;
         ageMismatchSpeakers.push(exp.speaker);
@@ -1044,8 +1045,10 @@ Respond with VALID JSON ONLY:
       const expAccent = String(exp.accent || 'en-AU').trim();
       const obsAccent = String(obs.heardAccent || '').trim();
       const obsConf = String(obs.heardAccentConfidence || 'medium').toLowerCase().trim();
+      const perSpeakerAvgWords =
+        expectedWords.length / Math.max(1, speakersManifest.length);
       const isShortNonRhoticCommonwealthOverlap =
-        expectedWords.length < 28 &&
+        perSpeakerAvgWords < 28 &&
         ((expAccent === 'en-AU' && obsAccent === 'en-GB') ||
           (expAccent === 'en-GB' && obsAccent === 'en-AU'));
       if (
