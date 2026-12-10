@@ -1,4 +1,5 @@
 import { ClueFormat } from '@/types/database';
+import { stripBracketedJsonTag } from '@/utils/json-tag-codec';
 
 export type { ClueFormat };
 
@@ -148,11 +149,10 @@ export function stripFormatTagFromNotes(notes?: string | null): string {
 
 export function stripAllInternalMetadataTags(notes?: string | null): string {
   if (!notes) return '';
-  return stripFormatTagFromNotes(notes)
-    .replace(/\[QA_VERIFIED:\{[\s\S]*?\}\]/gi, '')
-    .replace(/\[PROMPT_SPEC:\{[\s\S]*?\}\]/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+  let cleaned = stripFormatTagFromNotes(notes);
+  cleaned = stripBracketedJsonTag(cleaned, 'QA_VERIFIED');
+  cleaned = stripBracketedJsonTag(cleaned, 'PROMPT_SPEC');
+  return cleaned.replace(/\s{2,}/g, ' ').trim();
 }
 
 export function embedFormatTagInNotes(

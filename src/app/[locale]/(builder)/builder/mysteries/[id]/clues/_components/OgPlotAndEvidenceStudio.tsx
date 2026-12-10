@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams } from 'next/navigation';
 import { Database, ClueFormat } from '@/types/database';
@@ -66,6 +66,9 @@ export function OgPlotAndEvidenceStudio({
   const locale = (params?.locale as string) || 'en';
 
   const [clues, setClues] = useState<Clue[]>(initialClues);
+  useEffect(() => {
+    setClues(initialClues);
+  }, [initialClues]);
   const [activeSection, setActiveSection] = useState<
     'all' | 'plot_beats' | 'red_herrings' | 'evidence_deck'
   >('all');

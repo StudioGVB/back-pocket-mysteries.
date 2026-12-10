@@ -1044,12 +1044,17 @@ Respond with VALID JSON ONLY:
       const expAccent = String(exp.accent || 'en-AU').trim();
       const obsAccent = String(obs.heardAccent || '').trim();
       const obsConf = String(obs.heardAccentConfidence || 'medium').toLowerCase().trim();
+      const isShortNonRhoticCommonwealthOverlap =
+        expectedWords.length < 28 &&
+        ((expAccent === 'en-AU' && obsAccent === 'en-GB') ||
+          (expAccent === 'en-GB' && obsAccent === 'en-AU'));
       if (
         obsAccent &&
         obsAccent !== 'ambiguous' &&
         expAccent &&
         obsAccent !== expAccent &&
-        obsConf === 'high'
+        obsConf === 'high' &&
+        !isShortNonRhoticCommonwealthOverlap
       ) {
         accentMatch = false;
         accentMismatchSpeakers.push(exp.speaker);

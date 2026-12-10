@@ -1,9 +1,15 @@
 import {
   findInvolvedCharactersInText,
+  getBaseCharacterRoleTitle,
   getCharacterDisplayName,
   getCharacterRoleTitle,
   hydrateTextWithCharacters,
 } from '@/utils/hydration';
+import {
+  embedBracketedJsonTag,
+  extractBracketedJsonTag,
+  stripBracketedJsonTag,
+} from '@/utils/json-tag-codec';
 import {
   inferClueFormat,
   parseCallSheetClue,
@@ -143,33 +149,21 @@ export interface ClueVerificationStamp {
   };
 }
 
-const QA_STAMP_REGEX = /\[QA_VERIFIED:(\{[\s\S]*?\})\]/i;
-
 export function extractClueVerificationStamp(
   internalNotes?: string | null
 ): ClueVerificationStamp | null {
-  if (!internalNotes) return null;
-  const match = internalNotes.match(QA_STAMP_REGEX);
-  if (!match || !match[1]) return null;
-  try {
-    return JSON.parse(match[1]) as ClueVerificationStamp;
-  } catch {
-    return null;
-  }
+  return extractBracketedJsonTag<ClueVerificationStamp>(internalNotes, 'QA_VERIFIED');
 }
 
 export function embedClueVerificationStamp(
   existingNotes: string | null | undefined,
   stamp: ClueVerificationStamp
 ): string {
-  const cleanNotes = (existingNotes || '').replace(QA_STAMP_REGEX, '').trim();
-  const serialized = `[QA_VERIFIED:${JSON.stringify(stamp)}]`;
-  return cleanNotes ? `${cleanNotes} ${serialized}` : serialized;
+  return embedBracketedJsonTag(existingNotes, 'QA_VERIFIED', stamp);
 }
 
 export function stripQaStampFromNotes(notes?: string | null): string {
-  if (!notes) return '';
-  return notes.replace(QA_STAMP_REGEX, '').trim();
+  return stripBracketedJsonTag(notes, 'QA_VERIFIED');
 }
 
 export function resolveStampStatus(stamp?: ClueVerificationStamp | null): VerificationStatus {
@@ -274,10 +268,22 @@ export function runDeterministicClueChecks({
   const rawTokenMatches = `${rawTitle}\n${rawDesc}`.match(/\{\{([^}]+)\}\}/g) || [];
   const knownRoleRoots = new Set(
     characters.flatMap((c: any) => {
+      const baseRole = getBaseCharacterRoleTitle(c).toLowerCase().trim();
       const role = getCharacterRoleTitle(c).toLowerCase().trim();
+      const rawRoleProp = String(c?.profile_data?.role_title || '').toLowerCase().trim();
       const rawName = String(c?.name || '').toLowerCase().trim();
       const guest = getCharacterDisplayName(c).toLowerCase().trim();
-      return [role, role.replace(/^the\s+/, ''), rawName, rawName.replace(/^the\s+/, ''), guest].filter(Boolean);
+      return [
+        baseRole,
+        baseRole.replace(/^the\s+/, ''),
+        role,
+        role.replace(/^the\s+/, ''),
+        rawRoleProp,
+        rawRoleProp.replace(/^the\s+/, ''),
+        rawName,
+        rawName.replace(/^the\s+/, ''),
+        guest,
+      ].filter(Boolean);
     })
   );
   const unknownRawTokens = rawTokenMatches.filter((tok) => {
@@ -773,9 +779,22 @@ export function validateTextClueDeterministically(input: {
   // Unknown {{token}} leak check
   const knownRoots = new Set(
     (input.characters || []).flatMap((c: any) => {
+      const baseRole = getBaseCharacterRoleTitle(c).toLowerCase().trim();
       const r = getCharacterRoleTitle(c).toLowerCase().trim();
+      const rawRoleProp = String(c?.profile_data?.role_title || '').toLowerCase().trim();
+      const rawName = String(c?.name || '').toLowerCase().trim();
       const n = getCharacterDisplayName(c).toLowerCase().trim();
-      return [r, r.replace(/^the\s+/, ''), n].filter(Boolean);
+      return [
+        baseRole,
+        baseRole.replace(/^the\s+/, ''),
+        r,
+        r.replace(/^the\s+/, ''),
+        rawRoleProp,
+        rawRoleProp.replace(/^the\s+/, ''),
+        rawName,
+        rawName.replace(/^the\s+/, ''),
+        n,
+      ].filter(Boolean);
     })
   );
   const rawTokens = rawDesc.match(/\{\{([^}]+)\}\}/g) || [];

@@ -305,12 +305,16 @@ export async function generateAudioClueAction({
       ? hydrateCluePromptSpec(savedPromptSpec, characters)
       : null;
 
-    // 1. Parse transcript into ordered speaker lines & resolve distinct voice IDs per speaker
-    const parsedLines = parseAudioTranscript(hydratedAudioTranscript, {
+    // 1. Parse transcript into ordered speaker lines & filter out non-spoken pure stage-direction lines
+    const rawParsedLines = parseAudioTranscript(hydratedAudioTranscript, {
       voiceRegion: resolvedRegion,
       title: resolvedTitle,
       internalNotes: resolvedInternalNotes,
       characters,
+    });
+    const parsedLines = rawParsedLines.filter((line) => {
+      const ex = extractEmotionCueAndCleanSpokenText(line.spokenDialogue || line.dialogue || '');
+      return ex.cleanSpokenText.length > 0;
     });
 
     if (parsedLines.length === 0) {

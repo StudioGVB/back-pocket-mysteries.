@@ -1,10 +1,17 @@
 import { ClueFormat } from '@/types/database';
 import { inferClueFormat } from '@/utils/clue-format';
 import {
+  adaptOutfitForGuestGender,
+  getBaseCharacterRoleTitle,
   getCharacterDisplayName,
   getCharacterRoleTitle,
   hydrateTextWithCharacters,
 } from '@/utils/hydration';
+import {
+  embedBracketedJsonTag,
+  extractBracketedJsonTag,
+  stripBracketedJsonTag,
+} from '@/utils/json-tag-codec';
 
 export type CluePromptModality = 'photo' | 'audio' | 'text';
 
@@ -43,8 +50,6 @@ export interface CluePromptSpec {
   syncedAt: string;
   isCustomAiPrompt?: boolean;
 }
-
-const PROMPT_SPEC_TAG_REGEX = /\[PROMPT_SPEC:(\{[\s\S]*?\})\]/i;
 
 export function inferClueModality(clueFormat?: ClueFormat | string | null, clue?: any): CluePromptModality {
   const fmt = String(clueFormat || (clue ? inferClueFormat(clue) : '') || '').toLowerCase();
@@ -120,7 +125,7 @@ Header: VENUE SCHEDULE & CALL SHEET
 - 9:30 PM: Scheduled event or staff directive
 - 10:00 PM: Key location/access directive involving {{Role}}
 - 10:15 PM: Timeline checkpoint
-Sticky Note: Urgent handwritten sticky note warning or secret reminder. — {{Role}}`;
+Sticky Note: Urgent handwritten sticky note warning or secret reminder. - {{Role}}`;
 
     case 'cctv':
       return `Format as a security camera log entry:
@@ -150,37 +155,27 @@ Write 2 to 4 crisp sentences of concrete in-world evidence linking {{Role}} to t
 export function extractCluePromptSpec(
   internalNotes?: string | null
 ): CluePromptSpec | null {
-  if (!internalNotes) return null;
-  const match = internalNotes.match(PROMPT_SPEC_TAG_REGEX);
-  if (!match || !match[1]) return null;
-  try {
-    const parsed = JSON.parse(match[1]) as CluePromptSpec;
-    if (!parsed || typeof parsed !== 'object') return null;
-    if (!parsed.shortPrompt && !parsed.fullAiPrompt) return null;
-    return {
-      ...parsed,
-      version: 1,
-      castRoles: Array.isArray(parsed.castRoles) ? parsed.castRoles : [],
-      mustHaveProps: Array.isArray(parsed.mustHaveProps) ? parsed.mustHaveProps : undefined,
-      lineDirections: Array.isArray(parsed.lineDirections) ? parsed.lineDirections : undefined,
-    };
-  } catch {
-    return null;
-  }
+  const parsed = extractBracketedJsonTag<CluePromptSpec>(internalNotes, 'PROMPT_SPEC');
+  if (!parsed || typeof parsed !== 'object') return null;
+  if (!parsed.shortPrompt && !parsed.fullAiPrompt) return null;
+  return {
+    ...parsed,
+    version: 1,
+    castRoles: Array.isArray(parsed.castRoles) ? parsed.castRoles : [],
+    mustHaveProps: Array.isArray(parsed.mustHaveProps) ? parsed.mustHaveProps : undefined,
+    lineDirections: Array.isArray(parsed.lineDirections) ? parsed.lineDirections : undefined,
+  };
 }
 
 export function embedCluePromptSpec(
   existingNotes: string | null | undefined,
   spec: CluePromptSpec
 ): string {
-  const cleanNotes = (existingNotes || '').replace(PROMPT_SPEC_TAG_REGEX, '').trim();
-  const serialized = `[PROMPT_SPEC:${JSON.stringify(spec)}]`;
-  return cleanNotes ? `${cleanNotes} ${serialized}` : serialized;
+  return embedBracketedJsonTag(existingNotes, 'PROMPT_SPEC', spec);
 }
 
 export function stripCluePromptSpecFromNotes(notes?: string | null): string {
-  if (!notes) return '';
-  return notes.replace(PROMPT_SPEC_TAG_REGEX, '').trim();
+  return stripBracketedJsonTag(notes, 'PROMPT_SPEC');
 }
 
 /**
@@ -266,7 +261,7 @@ export function compileCluePromptSpecDeterministically(input: {
         : 'Natural, dramatic in-character dialogue');
 
     // Auto-extract per-line emotion directions from transcript if not explicitly provided
-    let lineDirections = input.lineDirections && input.lineDirections.length > 0
+    const lineDirections = input.lineDirections && input.lineDirections.length > 0
       ? input.lineDirections
       : [];
 
@@ -566,22 +561,38 @@ export function hydrateCluePromptSpec(
   if (!characters || characters.length === 0) return spec;
   const h = (txt?: string) => (txt ? hydrateTextWithCharacters(txt, characters, 'print') : txt);
 
-  // Also resolve {{Role_outfit}} tokens cleanly if present
+  // Also resolve {{Role_outfit}} tokens cleanly with bidirectional gender-flex adaptation
   const resolveOutfitTokens = (txt?: string) => {
     if (!txt) return txt;
     return txt.replace(/\{\{([^}]+)_outfit\}\}/gi, (_match, rawRole) => {
       const target = String(rawRole || '').trim().toLowerCase();
+      const targetStripped = target.replace(/^the\s+/, '');
       const matched = characters.find((c: any) => {
+        const baseRole = getBaseCharacterRoleTitle(c).toLowerCase();
         const r = getCharacterRoleTitle(c).toLowerCase();
         const n = getCharacterDisplayName(c).toLowerCase();
-        return r === target || r.replace(/^the\s+/, '') === target.replace(/^the\s+/, '') || n === target;
+        const rawRoleProp = String(c?.profile_data?.role_title || c?.name || '').toLowerCase();
+        return (
+          baseRole === target ||
+          baseRole.replace(/^the\s+/, '') === targetStripped ||
+          r === target ||
+          r.replace(/^the\s+/, '') === targetStripped ||
+          rawRoleProp === target ||
+          rawRoleProp.replace(/^the\s+/, '') === targetStripped ||
+          n === target
+        );
       });
-      const outfit =
+      const rawOutfit =
         matched?.profile_data?.outfit ||
         matched?.profile_data?.costume ||
         matched?.profile_data?.attire ||
         'their signature party outfit';
-      return String(outfit);
+      const guestGender =
+        matched?.profile_data?.selected_gender ||
+        matched?.profile_data?.gender ||
+        matched?.gender ||
+        null;
+      return adaptOutfitForGuestGender(String(rawOutfit), guestGender);
     });
   };
 

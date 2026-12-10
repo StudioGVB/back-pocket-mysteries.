@@ -62,10 +62,14 @@ export function extractEmotionCueAndCleanSpokenText(
     return ' ';
   });
 
-  // Capture & strip (parenthetical) stage directions like (whispers), (slams glass)
-  working = working.replace(/\(([^)]+)\)/g, (_m, inner) => {
+  // Capture & strip (parenthetical) stage directions like (whispers), (slams glass),
+  // while preserving phone area codes like (555) and short ALL-CAPS acronyms like (VIP) / (CEO) / (CCTV)
+  working = working.replace(/\(([^)]+)\)/g, (fullMatch, inner) => {
     const val = String(inner || '').trim();
-    if (val) cues.push(val);
+    if (!val) return ' ';
+    if (/^\d{2,5}$/.test(val)) return fullMatch;
+    if (/^[A-Z0-9]{2,5}$/.test(val)) return val;
+    cues.push(val);
     return ' ';
   });
 
@@ -117,7 +121,7 @@ export function getVoiceSettingsForEmotion(
   const cue = `${emotionHint || ''} ${spokenText || ''}`.toLowerCase();
 
   let stability = 0.48;
-  let similarity_boost = 0.92;
+  const similarity_boost = 0.92;
   let style = 0.32;
   let speed = 1.0;
   let gapAfterMs = 300;

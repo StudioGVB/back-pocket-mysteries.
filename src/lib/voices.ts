@@ -1542,6 +1542,17 @@ export function parseAudioTranscript(
         usedVoiceIds.add(resolved.voiceId);
       }
 
+      // Skip pure non-spoken stage-direction lines like "Marcus: (door slams)" or "Gabby: *sighs*"
+      const spokenWordsOnly = cleanedDialogue
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\((?!\d{2,5}\))[^)]*\)/g, ' ')
+        .replace(/\*[^*]*\*/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!spokenWordsOnly) {
+        continue;
+      }
+
       const deliveryTag = inferLineDeliveryDirection(
         rawDialogue,
         cleanedDialogue,

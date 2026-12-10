@@ -230,8 +230,10 @@ export function adaptOutfitForGuestGender(
       .replace(/\b(?:midi|cocktail|sweater|evening|slip|halter)\s+dress\b/gi, 'tailored evening jacket')
       .replace(/\bsatin blouse\b/gi, 'satin dress shirt')
       .replace(/\bsilk blouse\b/gi, 'silk dress shirt')
-      .replace(/\b(?:statement|strappy|resort|evening)\s+heels\b/gi, 'polished leather dress shoes')
+      .replace(/\b(?:statement|strappy|resort|evening|gold|silver|black|red|crystal|sparkly|satin|velvet|suede|high)\s+heels\b/gi, 'polished leather dress shoes')
+      .replace(/\b(?:stilettos|high\s+heels)\b/gi, 'polished leather dress shoes')
       .replace(/\band heels\b/gi, 'and polished dress shoes')
+      .replace(/\bheels\b/gi, 'polished leather dress shoes')
       .replace(/\bsparkling drop earrings\b/gi, 'a luxury dress watch')
       .replace(/\bdark berry lipstick\b/gi, 'sharp holiday grooming')
       .replace(/\bbold holiday makeup\b/gi, 'sharp tailored holiday styling');
