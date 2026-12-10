@@ -3107,10 +3107,8 @@ export function PackScreenerClient({
           }> = [];
 
           const cleanInternalNoteProof = (rawNotes?: string | null, fallbackDesc?: string | null) => {
-            const stripped = stripFormatTagFromNotes(rawNotes || '')
+            const stripped = stripAllInternalMetadataTags(rawNotes || '')
               .replace(/\[CODE:[^\]]+\]/gi, '')
-              .replace(/\[AUDIO_URL:[^\]]+\]/gi, '')
-              .replace(/\[VOICE_REGION:[^\]]+\]/gi, '')
               .trim()
               .replace(
                 /^(REAL\s*\/\s*CANON|Fake\s*Arc\s*Step\s*\d+(?:\s*&\s*Fatal\s*Hole)?)\s*(?:\([^)]*\))?\s*[-—:]?\s*/i,
@@ -4011,7 +4009,7 @@ export function PackScreenerClient({
           (b: any) => b.id === selectedRevealClue.linked_plot_beat_id
         );
         const cleanNotes = hydrate(
-          stripFormatTagFromNotes(selectedRevealClue.internal_notes)
+          stripAllInternalMetadataTags(selectedRevealClue.internal_notes)
         );
 
         return (

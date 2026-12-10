@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {
   inferClueFormat,
   stripCustomerFacingTitle,
-  stripFormatTagFromNotes,
+  stripAllInternalMetadataTags as stripFormatTagFromNotes,
   shuffleRoundCluesDeterministically,
 } from '@/utils/clue-format';
 import {

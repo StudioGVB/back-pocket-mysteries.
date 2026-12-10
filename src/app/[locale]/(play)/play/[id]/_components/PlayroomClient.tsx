@@ -14,6 +14,7 @@ import {
   ClueFormat,
   CLUE_FORMAT_OPTIONS,
   inferClueFormat,
+  stripAllInternalMetadataTags,
   stripCustomerFacingTitle,
 } from '@/utils/clue-format';
 import { extractMentionedCharactersInClue } from '@/utils/clue-speaker-avatar';
@@ -5805,8 +5806,8 @@ export function PlayroomClient({
                                                 rawTitle.length <= 4
                                                   ? `Recovered Text Thread (${rawTitle})`
                                                   : rawTitle;
-                                              const rawProofNote = String(
-                                                (bc as any).internal_notes || ''
+                                              const rawProofNote = stripAllInternalMetadataTags(
+                                                String((bc as any).internal_notes || '')
                                               )
                                                 .replace(/^\[CODE:[^\]]+\]\s*/i, '')
                                                 .replace(/^(REAL|FAKE)\s*\/\s*(CANON|RED\s*HERRING)\s*/i, '')

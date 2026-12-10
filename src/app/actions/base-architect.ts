@@ -17,6 +17,7 @@ import {
   embedFormatTagInNotes,
   extractFormatTagFromNotes,
   stripFormatTagFromNotes,
+  stripAllInternalMetadataTags,
 } from '@/utils/clue-format';
 import { recommendDifficultyFromPlotAndClues } from '@/utils/architect-difficulty-recommender';
 import {
@@ -2769,7 +2770,7 @@ export async function loadExistingDraftIntoArchitectAction(params: {
           timestampLabel: mappedBeats.find((mb) => mb.beatNumber === bNum)?.timeWindow || '8:19 PM',
           description: c.description || '',
           generationPrompt: c.generation_prompt || c.description || '',
-          pointsTo: stripFormatTagFromNotes(c.internal_notes) || 'Core evidence loaded from draft mystery base.',
+          pointsTo: stripAllInternalMetadataTags(c.internal_notes) || 'Core evidence loaded from draft mystery base.',
           involvedRoles: [],
           isRedHerring: false,
           beatNumber: bNum,
@@ -2795,7 +2796,7 @@ export async function loadExistingDraftIntoArchitectAction(params: {
           timestampLabel: '8:19 PM',
           description: c.description || '',
           generationPrompt: c.generation_prompt || c.description || '',
-          pointsTo: stripFormatTagFromNotes(c.internal_notes) || 'Red-herring decoy clue loaded from draft mystery base.',
+          pointsTo: stripAllInternalMetadataTags(c.internal_notes) || 'Red-herring decoy clue loaded from draft mystery base.',
           involvedRoles: [],
           isRedHerring: true,
           previewImageUrl: c.static_image_url || undefined,

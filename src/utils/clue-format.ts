@@ -1719,7 +1719,8 @@ export function extractPrimaryClueTimestamp(
   description?: string | null,
   internalNotes?: string | null
 ): string | null {
-  const combined = `${title || ''}\n${description || ''}\n${internalNotes || ''}`;
+  const cleanNotes = stripAllInternalMetadataTags(internalNotes);
+  const combined = `${title || ''}\n${description || ''}\n${cleanNotes}`;
   const match = combined.match(/\b(\d{1,2}[:.]\d{2}(?::\d{2})?\s*(?:AM|PM))\b/i);
   if (!match) return null;
   return match[1]

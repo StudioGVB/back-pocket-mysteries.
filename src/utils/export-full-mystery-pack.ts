@@ -1,7 +1,7 @@
 import {
   inferClueFormat,
   stripCustomerFacingTitle,
-  stripFormatTagFromNotes,
+  stripAllInternalMetadataTags as stripFormatTagFromNotes,
 } from '@/utils/clue-format';
 import {
   getCharacterRoleTitle,

@@ -1262,6 +1262,9 @@ export function hydrateTextWithCharacters(
       mode === 'role' ? getRoleInitial(c) : getCharacterInitial(c, charList);
     const cKey = String(c.id || c.name || idxKey);
 
+    const genericPronouns = getCharacterPronouns(c);
+    const isFemaleGeneric = genericPronouns.he === 'she';
+
     for (const al of aliases) {
       tokenMap.set(al, subFirst);
       subsequentTokenMap.set(al, subNext);
@@ -1274,6 +1277,14 @@ export function hydrateTextWithCharacters(
       tokenMap.set(`${al}_lastname`, lastDisp);
       tokenMap.set(`${al}_surname`, lastDisp);
       tokenMap.set(`${al}_initial`, init);
+      tokenMap.set(`${al}_he`, genericPronouns.he);
+      tokenMap.set(`${al}_him`, genericPronouns.him);
+      tokenMap.set(`${al}_his`, genericPronouns.his);
+      tokenMap.set(`${al}_hes`, genericPronouns.hes);
+      tokenMap.set(`${al}_sibling`, isFemaleGeneric ? 'sister' : 'brother');
+      tokenMap.set(`${al}_spouse`, isFemaleGeneric ? 'wife' : 'husband');
+      tokenMap.set(`${al}_inlaw`, isFemaleGeneric ? 'sister-in-law' : 'brother-in-law');
+      tokenMap.set(`${al}_himself`, isFemaleGeneric ? 'herself' : 'himself');
       handleMap.set(al, toHandleSlug(fullDisp));
     }
   };
@@ -1422,9 +1433,10 @@ export function tokenizeTextWithCharacterRoles(
   if (charList.length === 0) return stripEmDashes(text);
 
   // Build alias-to-roleTitle map so suffix tokens like {{Dane_Initial}} become {{The Ex_Initial}}
+  // Always use the canonical base role title so gender-flexed casts never corrupt canonical DB tokens.
   const aliasToRole = new Map<string, string>();
   charList.forEach((char) => {
-    const roleTitle = getCharacterRoleTitle(char);
+    const roleTitle = getBaseCharacterRoleTitle(char);
     if (!roleTitle) return;
     getCharacterCandidateKeys(char, charList).forEach((k) => {
       aliasToRole.set(k.toLowerCase(), roleTitle);

@@ -149,7 +149,7 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
     return () => clearInterval(timer);
   }, [isGeneratingAudio]);
   
-  const [focusedInput, setFocusedInput] = useState<'description' | 'generation_prompt'>('description');
+  const [focusedInput, setFocusedInput] = useState<'description' | 'short_prompt' | 'generation_prompt'>('description');
   const [showDetails, setShowDetails] = useState(false);
 
   const defaultLinkedBeat = clue.evidence_status === 'fake' || (!clue.linked_plot_beat_id && !clue.linked_subplot_beat_id)
@@ -358,7 +358,12 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
       : [];
 
   const handleInsertTag = (tag: string) => {
-    const inputId = focusedInput === 'description' ? 'clue-description' : 'clue-generation-prompt';
+    const inputId =
+      focusedInput === 'description'
+        ? 'clue-description'
+        : focusedInput === 'short_prompt'
+        ? 'clue-short-prompt'
+        : 'clue-generation-prompt';
     const textarea = document.getElementById(inputId) as HTMLTextAreaElement;
     if (!textarea) return;
 
@@ -371,6 +376,29 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
 
     if (focusedInput === 'description') {
       setDescription(newText);
+    } else if (focusedInput === 'short_prompt') {
+      setShortPrompt(newText);
+      const compiled = compileCluePromptSpecDeterministically({
+        modality: inferClueModality(format, clue),
+        clueFormat: format,
+        clueTitle: title,
+        clueDescription: description,
+        shortPrompt: newText,
+        roundNumber: Number((clue as any).round_number) || undefined,
+        setting: promptSpec.setting,
+        actionEmotion: promptSpec.actionEmotion,
+        mustHaveProps: promptSpec.mustHaveProps,
+        cameraStyle: promptSpec.cameraStyle,
+        recordingType: promptSpec.recordingType,
+        overallTone: promptSpec.overallTone,
+        lineDirections: promptSpec.lineDirections,
+        keyFactsToInclude: promptSpec.keyFactsToInclude,
+        mustAvoidSpoilers: promptSpec.mustAvoidSpoilers,
+        voiceTone: promptSpec.voiceTone,
+        spiceCeiling: promptSpec.spiceCeiling,
+      });
+      setPromptSpec(compiled);
+      setGenerationPrompt(compiled.fullAiPrompt);
     } else {
       setGenerationPrompt(newText);
     }
@@ -428,11 +456,16 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                 evidence_status = 'fake';
               }
 
-              const rawInternalNotes = (formData.get('internal_notes') as string) || '';
+              const formNotesValue = formData.get('internal_notes');
+              const rawInternalNotes =
+                formNotesValue !== null
+                  ? String(formNotesValue)
+                  : stripAllInternalMetadataTags(clue.internal_notes || '');
               const tokenizedShort = tokenizeTextWithCharacterRoles(shortPrompt, characters) || shortPrompt;
               const tokenizedFull = tokenizeTextWithCharacterRoles(generationPrompt, characters) || generationPrompt;
               const tokenizedDesc = tokenizeTextWithCharacterRoles(description, characters) || description;
               const tokenizedTitle = tokenizeTextWithCharacterRoles(title, characters) || title;
+              const resolvedRoundNumber = Number(formData.get('round_number')) || clue.round_number || 1;
 
               const finalSpec: CluePromptSpec = {
                 ...compileCluePromptSpecDeterministically({
@@ -441,6 +474,7 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                   clueTitle: tokenizedTitle,
                   clueDescription: tokenizedDesc,
                   shortPrompt: tokenizedShort,
+                  roundNumber: resolvedRoundNumber,
                   setting: promptSpec.setting,
                   actionEmotion: promptSpec.actionEmotion,
                   mustHaveProps: promptSpec.mustHaveProps,
@@ -448,6 +482,10 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                   recordingType: promptSpec.recordingType,
                   overallTone: promptSpec.overallTone,
                   lineDirections: promptSpec.lineDirections,
+                  keyFactsToInclude: promptSpec.keyFactsToInclude,
+                  mustAvoidSpoilers: promptSpec.mustAvoidSpoilers,
+                  voiceTone: promptSpec.voiceTone,
+                  spiceCeiling: promptSpec.spiceCeiling,
                 }),
                 fullAiPrompt: tokenizedFull || promptSpec.fullAiPrompt,
                 syncedAt: new Date().toISOString(),
@@ -466,7 +504,7 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                 title: tokenizedTitle,
                 description: tokenizedDesc,
                 format,
-                round_number: Number(formData.get('round_number')) || clue.round_number || 1,
+                round_number: resolvedRoundNumber,
                 audio_url: audioUrl,
                 voice_region: voiceRegion,
                 generation_prompt: finalSpec.fullAiPrompt,
@@ -476,7 +514,9 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                 evidence_status,
                 clue_type: (formData.get('clue_type') as ClueType) || clue.clue_type,
                 implication_type: (formData.get('implication_type') as ImplicationType) || clue.implication_type,
-                is_essential: formData.get('is_essential') === 'on',
+                is_essential: showDetails
+                  ? formData.get('is_essential') === 'on'
+                  : Boolean(clue.is_essential),
                 internal_notes: mergedNotes,
                 asset_mode: (formData.get('asset_mode') as any) || clue.asset_mode,
               };
@@ -1101,6 +1141,7 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                   <textarea
                     id="clue-short-prompt"
                     value={shortPrompt}
+                    onFocus={() => setFocusedInput('short_prompt')}
                     onChange={(e) => {
                       const nextShort = e.target.value;
                       setShortPrompt(nextShort);
@@ -1110,6 +1151,7 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                         clueTitle: title,
                         clueDescription: description,
                         shortPrompt: nextShort,
+                        roundNumber: Number((clue as any).round_number) || undefined,
                         setting: promptSpec.setting,
                         actionEmotion: promptSpec.actionEmotion,
                         mustHaveProps: promptSpec.mustHaveProps,
@@ -1117,6 +1159,10 @@ export function ClueEditor({ clue, mysteryId, beats, characters, subplots = [], 
                         recordingType: promptSpec.recordingType,
                         overallTone: promptSpec.overallTone,
                         lineDirections: promptSpec.lineDirections,
+                        keyFactsToInclude: promptSpec.keyFactsToInclude,
+                        mustAvoidSpoilers: promptSpec.mustAvoidSpoilers,
+                        voiceTone: promptSpec.voiceTone,
+                        spiceCeiling: promptSpec.spiceCeiling,
                       });
                       setPromptSpec(compiled);
                       setGenerationPrompt(compiled.fullAiPrompt);

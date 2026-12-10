@@ -3,6 +3,7 @@ import { getMysteryById, getCluesByMysteryId, getCharactersByMysteryId, getPlotB
 import { getRelationshipsByMysteryId } from '@/services/relationships';
 import { getSubplotsByMysteryId } from '@/services/subplots';
 import { getCharacterDisplayName, hydrateTextWithCharacters } from '@/utils/hydration';
+import { stripAllInternalMetadataTags } from '@/utils/clue-format';
 import { RelationshipGraph } from '@/app/[locale]/(builder)/builder/mysteries/[id]/relationships/_components/RelationshipGraph';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
@@ -278,17 +279,20 @@ export default async function PrintRevealPage({
                       <div className="bg-slate-900/40 border border-slate-900 p-4 rounded-2xl space-y-3 print:bg-slate-50 print:border-slate-300 print:p-3">
                         <span className="block text-[10px] font-black text-red-500 uppercase tracking-widest">Linked Clues for this beat:</span>
                         <div className="grid grid-cols-1 gap-3">
-                          {linkedClues.map(c => (
+                          {linkedClues.map(c => {
+                            const cleanHostNote = stripAllInternalMetadataTags(c.internal_notes);
+                            return (
                             <div key={c.id} className="border-l-2 border-red-600 pl-4 space-y-1">
                               <strong className="text-sm text-white print:text-slate-900 block">{hydrateTextWithCharacters(c.title, characters, 'print')}</strong>
                               <p className="text-xs text-slate-400 print:text-slate-600 leading-relaxed">{hydrateTextWithCharacters(c.description || '', characters, 'print')}</p>
-                              {c.internal_notes && (
+                              {cleanHostNote && (
                                 <p className="text-[10px] italic text-[#FF1493] bg-slate-950 p-2 rounded-lg border border-slate-900/50 print:bg-white print:border-slate-200">
-                                  <strong>Host note:</strong> {hydrateTextWithCharacters(c.internal_notes, characters, 'print')}
+                                  <strong>Host note:</strong> {hydrateTextWithCharacters(cleanHostNote, characters, 'print')}
                                 </p>
                               )}
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -382,17 +386,20 @@ export default async function PrintRevealPage({
                           🚨 Fake Clues / Red Herring Cards:
                         </span>
                         <div className="grid grid-cols-1 gap-4">
-                          {linkedClues.map(c => (
+                          {linkedClues.map(c => {
+                            const cleanFakeNote = stripAllInternalMetadataTags(c.internal_notes);
+                            return (
                             <div key={c.id} className="space-y-1">
                               <span className="text-xs font-bold text-white print:text-slate-900 block">{hydrateTextWithCharacters(c.title, characters, 'print')}</span>
                               <p className="text-xs text-slate-400 print:text-slate-600 leading-relaxed">{hydrateTextWithCharacters(c.description || '', characters, 'print')}</p>
-                              {c.internal_notes && (
+                              {cleanFakeNote && (
                                 <p className="text-[10px] italic text-amber-500 print:text-slate-700">
-                                  <strong>How this misleads:</strong> {hydrateTextWithCharacters(c.internal_notes, characters, 'print')}
+                                  <strong>How this misleads:</strong> {hydrateTextWithCharacters(cleanFakeNote, characters, 'print')}
                                 </p>
                               )}
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}

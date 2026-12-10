@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { ClueRenderer } from '@/components/clues/ClueRenderer';
-import type { ClueFormat } from '@/utils/clue-format';
+import { stripAllInternalMetadataTags, type ClueFormat } from '@/utils/clue-format';
 import type {
   MysteryQaSuiteState,
   QaSingleRunResult,
@@ -2190,9 +2190,9 @@ export function MysteryPreLaunchQaPanel({
                               ec.round === inspectorRoundFilter
                           )
                           .map((ec) => {
-                            const cleanedLogicNote = (ec.blindDetectiveNote || '')
-                              .replace(/\s*\[QA_VERIFIED:[\s\S]*$/i, '')
-                              .trim();
+                            const cleanedLogicNote = stripAllInternalMetadataTags(
+                              ec.blindDetectiveNote || ''
+                            );
                             const isPhotoFormat =
                               ec.format === 'physical_prop' || ec.format === 'cctv';
                             return (

@@ -8,6 +8,7 @@ import {
   embedFormatTagInNotes,
   shuffleCluesAcrossRounds,
 } from '@/utils/clue-format';
+import { findBracketedJsonTagSpans } from '@/utils/json-tag-codec';
 import { getCharacterRoleTitle, hydrateTextWithCharacters, stripEmDashes } from '@/utils/hydration';
 import {
   LOTR_GOSSIP_MOODBOARD,
@@ -1540,7 +1541,33 @@ export function replaceLegacyNamesWithRoleTokens(
   extraRules?: Array<[RegExp, string]>
 ): string {
   if (!text) return '';
-  let updated = text;
+
+  // Protect structured JSON tags ([QA_VERIFIED:{...}], [PROMPT_SPEC:{...}]) and URL/metadata tags
+  // ([AUDIO_URL:...], [FORMAT:...], [VOICE_REGION:...]) so legacy name rules never corrupt
+  // audio URLs (e.g. /audio/gabby-voicemail.mp3) or verified guest names inside JSON metadata.
+  const savedTags: string[] = [];
+  let working = text;
+  if (working.includes('[')) {
+    for (const jsonTag of ['QA_VERIFIED', 'PROMPT_SPEC']) {
+      const spans = findBracketedJsonTagSpans(working, jsonTag);
+      for (let i = spans.length - 1; i >= 0; i--) {
+        const span = spans[i];
+        const placeholder = `___PROTECTED_META_TAG_${savedTags.length}___`;
+        savedTags.push(working.slice(span.start, span.end));
+        working = working.slice(0, span.start) + placeholder + working.slice(span.end);
+      }
+    }
+    working = working.replace(
+      /\[(?:AUDIO_URL|FORMAT|VOICE_REGION):[^\]]+\]/gi,
+      (match) => {
+        const placeholder = `___PROTECTED_META_TAG_${savedTags.length}___`;
+        savedTags.push(match);
+        return placeholder;
+      }
+    );
+  }
+
+  let updated = working;
   if (Array.isArray(extraRules)) {
     for (const [re, rep] of extraRules) {
       updated = updated.replace(re, rep);
@@ -1549,7 +1576,15 @@ export function replaceLegacyNamesWithRoleTokens(
   for (const [re, rep] of LEGACY_TOKEN_REPLACEMENTS) {
     updated = updated.replace(re, rep);
   }
-  return stripEmDashes(updated);
+  updated = stripEmDashes(updated);
+
+  if (savedTags.length > 0) {
+    updated = updated.replace(/___PROTECTED_META_TAG_(\d+)___/g, (_, idxStr) => {
+      const idx = Number(idxStr);
+      return savedTags[idx] ?? '';
+    });
+  }
+  return updated;
 }
 
 let cachedGeneratedAvatarFiles: string[] | null = null;

@@ -12,6 +12,7 @@ import {
   inferClueFormat,
   stripCustomerFacingTitle,
   stripFormatTagFromNotes,
+  stripAllInternalMetadataTags,
   shuffleRoundCluesDeterministically,
 } from '@/utils/clue-format';
 import { buildFullMysteryPackHtml } from '@/utils/export-full-mystery-pack';
@@ -1205,10 +1206,10 @@ export function sanitizeStaleQaSuiteAssets(
 
     let anyPhotoClueMissing = false;
     for (const ec of run.evaluatedClues || []) {
-      if (ec.blindDetectiveNote && /\[QA_VERIFIED:/i.test(ec.blindDetectiveNote)) {
-        ec.blindDetectiveNote = ec.blindDetectiveNote
-          .replace(/\s*\[QA_VERIFIED:[\s\S]*$/i, '')
-          .trim() || 'Evaluated during blind-solver pass.';
+      if (ec.blindDetectiveNote && /\[(?:QA_VERIFIED|PROMPT_SPEC|FORMAT|AUDIO_URL|VOICE_REGION):/i.test(ec.blindDetectiveNote)) {
+        ec.blindDetectiveNote =
+          stripAllInternalMetadataTags(ec.blindDetectiveNote) ||
+          'Evaluated during blind-solver pass.';
         mutated = true;
       }
 
@@ -2381,8 +2382,9 @@ export async function executeSingleQaRun(
       });
     }
 
-    const tsList = extractTimestampsFromClue(`${rawTitle} ${rawDesc} ${rawNotes}`);
-    const rawCombinedForRoles = `${rawTitle} ${rawDesc} ${rawPrompt} ${rawNotes}`.toLowerCase();
+    const cleanRawNotes = stripAllInternalMetadataTags(rawNotes);
+    const tsList = extractTimestampsFromClue(`${rawTitle} ${rawDesc} ${cleanRawNotes}`);
+    const rawCombinedForRoles = `${rawTitle} ${rawDesc} ${rawPrompt} ${cleanRawNotes}`.toLowerCase();
     const involvedRoleTitles: string[] = [];
     for (const rc of rawCharacters) {
       const rt = getCharacterRoleTitle(rc) || rc.name || '';
@@ -2391,11 +2393,8 @@ export async function executeSingleQaRun(
       }
     }
 
-    const cleanNote = stripFormatTagFromNotes(rawNotes)
-      .replace(/\s*\[QA_VERIFIED:[\s\S]*$/i, '')
+    const cleanNote = cleanRawNotes
       .replace(/\[CODE:[^\]]+\]/gi, '')
-      .replace(/\[AUDIO_URL:[^\]]+\]/gi, '')
-      .replace(/\[VOICE_REGION:[^\]]+\]/gi, '')
       .trim();
 
     evaluatedClues.push({

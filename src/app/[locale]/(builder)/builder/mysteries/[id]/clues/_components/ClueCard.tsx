@@ -6,7 +6,7 @@ import { Database, ClueFormat } from '@/types/database';
 import { updateClueAction, removeClueAction } from '../actions';
 import { ClueEditor } from './ClueEditor';
 import { hydrateTextWithCharacters } from '@/utils/hydration';
-import { CLUE_FORMAT_OPTIONS, inferClueFormat, stripCustomerFacingTitle } from '@/utils/clue-format';
+import { CLUE_FORMAT_OPTIONS, inferClueFormat, stripAllInternalMetadataTags, stripCustomerFacingTitle } from '@/utils/clue-format';
 import { ChatClueView } from '@/components/clues/ChatClueView';
 import { ReceiptClueView } from '@/components/clues/ReceiptClueView';
 import { DocumentClueView } from '@/components/clues/DocumentClueView';
@@ -226,7 +226,9 @@ export function ClueCard({
         <div className="flex flex-col gap-2 mt-4 pt-3 border-t border-slate-900 px-1">
           {clue.internal_notes && (() => {
             const cleanNote = hydrateTextWithCharacters(
-              clue.internal_notes.replace(/\[CODE:[^\]]+\]\s*/gi, '').trim(),
+              stripAllInternalMetadataTags(clue.internal_notes)
+                .replace(/\[CODE:[^\]]+\]\s*/gi, '')
+                .trim(),
               characters,
               'role'
             );
